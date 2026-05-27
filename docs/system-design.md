@@ -16,7 +16,7 @@
                        ▼                           ▼
 ┌──────────────────────────────┐   ┌──────────────────────────────────┐
 │        apps/api              │   │       WebSocket Server           │
-│  Fastify HTTP Server         │   │  (Socket.io, part of apps/api)   │
+│  NestJS HTTP Server          │   │  (Socket.io, part of apps/api)   │
 │  - Auth plugin               │   │  - Authenticates widget token    │
 │  - Rate limit plugin         │   │  - Rooms per userId              │
 │  - Route handlers            │   │  - Pushes notification events    │
@@ -67,20 +67,20 @@ Supporting Infrastructure:
    Headers: Authorization: Bearer nfy_live_xxxx
    Body: { userId, type, data, idempotencyKey, templateId? }
 
-2. auth.plugin
+2. ApiKeyGuard
    - Extracts key from header
    - SHA-256 hashes it
    - Looks up hash in Redis cache (5-min TTL)
    - Cache miss: queries DB, caches result
-   - Decorates request: req.project = { id, name, ... }
+   - Attaches project to request: req.project = { id, name, ... }
 
-3. rate-limit.plugin
+3. RateLimitGuard
    - Checks sliding window counter in Redis for this API key
    - Key: ratelimit:{projectId}:{windowStart}
    - Over limit → 429 Too Many Requests
 
-4. notifications.route handler
-   - Validates body against JSON Schema (additionalProperties: false)
+4. NotificationsController
+   - ValidationPipe validates body against SendNotificationDto (whitelist: true)
    - Calls notification.service.create()
 
 5. notification.service.create()
@@ -247,7 +247,7 @@ Production (Railway / Render):
   └── Redis             → Managed Redis add-on
 
 Note: api and worker are the same codebase.
-  NODE_ROLE=api    → starts Fastify HTTP + WebSocket servers
+  NODE_ROLE=api    → starts NestJS HTTP + WebSocket servers
   NODE_ROLE=worker → starts BullMQ workers only
   NODE_ROLE=all    → both (local dev only)
 ```
@@ -259,7 +259,7 @@ Note: api and worker are the same codebase.
 | Layer | Choice | Why Justified |
 |---|---|---|
 | Backend runtime | Node.js + TypeScript | Ecosystem, async I/O, team standard |
-| HTTP framework | Fastify | Schema validation built-in, 2x faster than Express, TypeScript-native |
+| HTTP framework | NestJS | Guards/pipes/interceptors map to our architecture, team already knows it, rich ecosystem |
 | Database | PostgreSQL 15 | Relational data with complex queries, battle-tested |
 | ORM | Prisma | Best DX, type-safe queries, migrations, single schema source |
 | Queue | BullMQ + Redis | This IS the product's core — retry, backoff, priority, concurrency, cron |

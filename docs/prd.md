@@ -123,4 +123,4 @@ Novu exists as open-source but has clear gaps: inconsistent real-time delivery, 
 | 3 | Monorepo tooling: Turborepo vs Nx? | **Turborepo** — simpler config, sufficient for this scale |
 | 4 | ORM: Prisma vs Drizzle? | **Prisma** — better DX, mature migrations, team familiarity |
 | 5 | Widget: framework or vanilla TS? | **Vanilla TS** — zero dep conflicts, small bundle, embeds cleanly |
-| 6 | Rate limiting: custom Redis or fastify-rate-limit? | **Custom Redis** — need per-user-per-channel granularity workers can also check |
+| 6 | Rate limiting: custom Redis or a library? | **Custom Redis guard** — need per-user-per-channel granularity workers can also check |
