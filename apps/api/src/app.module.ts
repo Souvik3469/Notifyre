@@ -1,0 +1,60 @@
+import { Module } from '@nestjs/common'
+import { ConfigModule, ConfigService } from '@nestjs/config'
+import { BullModule } from '@nestjs/bullmq'
+import { CacheModule } from '@nestjs/cache-manager'
+import { JwtModule } from '@nestjs/jwt'
+import { RedisModule } from '@nestjs-modules/ioredis'
+import { APP_FILTER } from '@nestjs/core'
+import { configuration } from './config/configuration'
+import { validate } from './config/config.validation'
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter'
+import { NotificationsModule } from './modules/notifications/notifications.module'
+import { ProvidersModule } from './providers/providers.module'
+import { WorkersModule } from './workers/workers.module'
+import { WebsocketModule } from './websocket/websocket.module'
+
+@Module({
+  imports: [
+    // Infrastructure — global, available everywhere
+    ConfigModule.forRoot({ isGlobal: true, load: [configuration], validate }),
+    RedisModule.forRootAsync({
+      useFactory: (configService: ConfigService) => ({
+        type: 'single',
+        url: configService.get('redis.url'),
+      }),
+      inject: [ConfigService],
+    }),
+    BullModule.forRootAsync({
+      useFactory: (configService: ConfigService) => ({
+        connection: { url: configService.get('redis.url') },
+      }),
+      inject: [ConfigService],
+    }),
+    CacheModule.registerAsync({
+      isGlobal: true,
+      useFactory: (configService: ConfigService) => ({
+        store: 'redis',
+        url: configService.get('redis.url'),
+      }),
+      inject: [ConfigService],
+    }),
+    JwtModule.registerAsync({
+      global: true,
+      useFactory: (configService: ConfigService) => ({
+        secret: configService.get('jwt.secret'),
+        signOptions: { expiresIn: configService.get('jwt.expiresIn') },
+      }),
+      inject: [ConfigService],
+    }),
+
+    // Feature modules
+    NotificationsModule,
+    ProvidersModule,
+    WorkersModule,
+    WebsocketModule,
+  ],
+  providers: [
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+  ],
+})
+export class AppModule {}
