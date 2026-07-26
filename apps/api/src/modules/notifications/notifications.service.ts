@@ -7,7 +7,7 @@ import type { Cache } from 'cache-manager'
 import type { Project } from '@notifyre/database'
 import { prisma, Prisma } from '@notifyre/database'
 import { QUEUE_NAMES, JOB_NAMES, type SendNotificationJobPayload } from '@notifyre/types'
-import { DuplicateError, UnprocessableError } from '../../common/errors'
+import { UnprocessableError } from '../../common/errors'
 import type { SendNotificationDto } from './dto/send-notification.dto'
 
 const DEDUP_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
@@ -34,7 +34,12 @@ export class NotificationsService {
         select: { id: true, status: true, channelsResolved: true },
       })
       if (existingNotification) {
-        return { ...existingNotification, duplicate: true }
+        return {
+          notificationId: existingNotification.id,
+          status: existingNotification.status.toLowerCase(),
+          channels: existingNotification.channelsResolved,
+          duplicate: true,
+        }
       }
     }
 
@@ -118,8 +123,17 @@ export class NotificationsService {
     })
 
     const hasMore = notifications.length > limit
-    const data = hasMore ? notifications.slice(0, limit) : notifications
-    const nextCursor = hasMore ? data[data.length - 1]?.createdAt.toISOString() : null
+    const page = hasMore ? notifications.slice(0, limit) : notifications
+    const nextCursor = hasMore ? page[page.length - 1]?.createdAt.toISOString() : null
+
+    const data = page.map((n) => ({
+      id: n.id,
+      userId: n.userId,
+      type: n.type,
+      status: n.status.toLowerCase(),
+      channels: n.channelsResolved,
+      createdAt: n.createdAt,
+    }))
 
     return {
       data,
@@ -140,10 +154,17 @@ export class NotificationsService {
     if (!notification) throw new UnprocessableError('Notification not found')
 
     return {
-      ...notification,
+      id: notification.id,
+      userId: notification.userId,
+      type: notification.type,
+      templateId: notification.templateId,
+      status: notification.status.toLowerCase(),
+      channels: notification.channelsResolved,
+      data: notification.data,
+      createdAt: notification.createdAt,
       deliveryTimeline: notification.deliveryLogs.map((log) => ({
         channel: log.channel,
-        status: log.status,
+        status: log.status.toLowerCase(),
         provider: log.provider,
         providerMsgId: log.providerMsgId,
         durationMs: log.durationMs,
