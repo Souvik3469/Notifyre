@@ -12,6 +12,7 @@ import { JwtService } from '@nestjs/jwt'
 import { InjectRedis } from '@nestjs-modules/ioredis'
 import type { Server, Socket } from 'socket.io'
 import type Redis from 'ioredis'
+import { prisma } from '@notifyre/database'
 
 interface WidgetToken {
   userId: string
@@ -70,12 +71,22 @@ export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisco
   }
 
   @SubscribeMessage('mark_read')
-  handleMarkRead(
+  async handleMarkRead(
     @ConnectedSocket() socket: Socket,
     @MessageBody() data: { notificationId: string },
   ) {
-    this.logger.log(`Mark read: ${data.notificationId} by ${socket.data['userId']}`)
-    // Delivery tracking update — handled via HTTP API for durability
+    const userId = socket.data['userId'] as string
+    const projectId = socket.data['projectId'] as string
+
+    // updateMany (not update) so a notificationId belonging to another user/project
+    // just no-ops instead of throwing — the socket only proves who the caller is,
+    // not that they own this specific notification.
+    await prisma.notification.updateMany({
+      where: { id: data.notificationId, userId, projectId },
+      data: { readAt: new Date() },
+    })
+
+    this.logger.log(`Mark read: ${data.notificationId} by ${userId}`)
     socket.emit('notification.read', { notificationId: data.notificationId })
   }
 }
