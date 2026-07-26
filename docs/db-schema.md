@@ -144,6 +144,7 @@ notifications
   channels_resolved TEXT[]       NOT NULL           -- channels actually attempted e.g. ['email', 'inapp']
   status            TEXT         NOT NULL           -- QUEUED | SENDING | DELIVERED | PARTIALLY_DELIVERED | FAILED
   scheduled_at      TIMESTAMPTZ                     -- NULL = send immediately (Phase 3)
+  read_at           TIMESTAMPTZ                     -- NULL = unread; set by the 'mark_read' WS event
   created_at        TIMESTAMPTZ  default: now()
   updated_at        TIMESTAMPTZ  default: now()
 
@@ -216,30 +217,30 @@ datasource db {
 }
 
 model User {
-  id            String    @id @default(uuid())
-  email         String    @unique
+  id            String   @id @default(uuid())
+  email         String   @unique
   name          String
-  passwordHash  String    @map("password_hash")
-  emailVerified Boolean   @default(false) @map("email_verified")
-  createdAt     DateTime  @default(now()) @map("created_at")
-  updatedAt     DateTime  @updatedAt @map("updated_at")
+  passwordHash  String   @map("password_hash")
+  emailVerified Boolean  @default(false) @map("email_verified")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
-  ownedProjects Project[]     @relation("ProjectOwner")
+  ownedProjects Project[]    @relation("ProjectOwner")
   teamMembers   TeamMember[]
 
   @@map("users")
 }
 
 model Project {
-  id              String    @id @default(uuid())
+  id              String   @id @default(uuid())
   name            String
-  ownerId         String    @map("owner_id")
-  mode            String    @default("live")  // 'live' | 'test'
-  defaultChannels String[]  @map("default_channels")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
+  ownerId         String   @map("owner_id")
+  mode            String   @default("live")
+  defaultChannels String[] @map("default_channels")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
-  owner           User           @relation("ProjectOwner", fields: [ownerId], references: [id])
+  owner           User             @relation("ProjectOwner", fields: [ownerId], references: [id])
   apiKeys         ApiKey[]
   templates       Template[]
   notifications   Notification[]
@@ -254,11 +255,11 @@ model TeamMember {
   id        String   @id @default(uuid())
   projectId String   @map("project_id")
   userId    String   @map("user_id")
-  role      String   // 'owner' | 'member'
+  role      String   @default("member")
   createdAt DateTime @default(now()) @map("created_at")
 
-  project   Project  @relation(fields: [projectId], references: [id])
-  user      User     @relation(fields: [userId], references: [id])
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, userId])
   @@index([projectId])
@@ -266,17 +267,17 @@ model TeamMember {
 }
 
 model ApiKey {
-  id          String    @id @default(uuid())
-  projectId   String    @map("project_id")
-  name        String
-  keyHash     String    @unique @map("key_hash")
-  keyPrefix   String    @map("key_prefix")
-  lastUsedAt  DateTime? @map("last_used_at")
-  expiresAt   DateTime? @map("expires_at")
-  revokedAt   DateTime? @map("revoked_at")
-  createdAt   DateTime  @default(now()) @map("created_at")
+  id         String    @id @default(uuid())
+  projectId  String    @map("project_id")
+  name       String
+  keyHash    String    @unique @map("key_hash")
+  keyPrefix  String    @map("key_prefix")
+  lastUsedAt DateTime? @map("last_used_at")
+  expiresAt  DateTime? @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
 
-  project     Project   @relation(fields: [projectId], references: [id])
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
   @@index([keyHash])
@@ -284,20 +285,20 @@ model ApiKey {
 }
 
 model Template {
-  id            String    @id @default(uuid())
-  projectId     String    @map("project_id")
-  name          String
-  type          String
-  emailSubject  String?   @map("email_subject")
-  emailHtml     String?   @map("email_html")
-  emailText     String?   @map("email_text")
-  inapptitle    String?   @map("inapp_title")
-  inappBody     String?   @map("inapp_body")
+  id             String   @id @default(uuid())
+  projectId      String   @map("project_id")
+  name           String
+  type           String
+  emailSubject   String?  @map("email_subject")
+  emailHtml      String?  @map("email_html")
+  emailText      String?  @map("email_text")
+  inappTitle     String?  @map("inapp_title")
+  inappBody      String?  @map("inapp_body")
   inappActionUrl String?  @map("inapp_action_url")
-  createdAt     DateTime  @default(now()) @map("created_at")
-  updatedAt     DateTime  @updatedAt @map("updated_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
-  project       Project        @relation(fields: [projectId], references: [id])
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
   notifications Notification[]
 
   @@unique([projectId, name])
@@ -316,12 +317,13 @@ model Notification {
   channelsResolved String[]  @map("channels_resolved")
   status           String    @default("QUEUED")
   scheduledAt      DateTime? @map("scheduled_at")
+  readAt           DateTime? @map("read_at")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  project          Project       @relation(fields: [projectId], references: [id])
-  template         Template?     @relation(fields: [templateId], references: [id])
-  deliveryLogs     DeliveryLog[]
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  template     Template?     @relation(fields: [templateId], references: [id])
+  deliveryLogs DeliveryLog[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId, createdAt(sort: Desc)])
@@ -331,20 +333,20 @@ model Notification {
 }
 
 model DeliveryLog {
-  id             String    @id @default(uuid())
-  notificationId String    @map("notification_id")
-  projectId      String    @map("project_id")
+  id             String   @id @default(uuid())
+  notificationId String   @map("notification_id")
+  projectId      String   @map("project_id")
   channel        String
   status         String
   provider       String?
-  providerMsgId  String?   @map("provider_msg_id")
-  errorCode      String?   @map("error_code")
-  errorMessage   String?   @map("error_message")
-  attempt        Int       @default(1)
-  durationMs     Int?      @map("duration_ms")
-  createdAt      DateTime  @default(now()) @map("created_at")
+  providerMsgId  String?  @map("provider_msg_id")
+  errorCode      String?  @map("error_code")
+  errorMessage   String?  @map("error_message")
+  attempt        Int      @default(1)
+  durationMs     Int?     @map("duration_ms")
+  createdAt      DateTime @default(now()) @map("created_at")
 
-  notification   Notification @relation(fields: [notificationId], references: [id])
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
 
   @@index([notificationId])
   @@index([projectId, createdAt(sort: Desc)])
@@ -353,16 +355,16 @@ model DeliveryLog {
 }
 
 model UserPreference {
-  id               String    @id @default(uuid())
-  projectId        String    @map("project_id")
-  userId           String    @map("user_id")
-  notificationType String    @map("notification_type")
+  id               String   @id @default(uuid())
+  projectId        String   @map("project_id")
+  userId           String   @map("user_id")
+  notificationType String   @map("notification_type")
   channel          String
-  enabled          Boolean   @default(true)
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
+  enabled          Boolean  @default(true)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
-  project          Project   @relation(fields: [projectId], references: [id])
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, userId, notificationType, channel])
   @@index([projectId, userId])

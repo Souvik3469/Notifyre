@@ -3,6 +3,8 @@
 **Version:** 1.0
 **Phase:** 0 — Discovery
 
+> **Implementation status (updated Phase 1, mid-build):** this document describes the target design, written before implementation began. Sections below are annotated inline with ⚠️ where the current code diverges from or hasn't yet reached what's described here. Where no annotation appears, treat the section as still-accurate design intent, not necessarily "already built."
+
 ---
 
 ## 1. Components Overview
@@ -50,7 +52,7 @@
 Supporting Infrastructure:
 ┌───────────────┐  ┌────────────────────┐  ┌────────────────────┐
 │  PostgreSQL   │  │       Redis        │  │    apps/dashboard  │
-│  - All models │  │  - Queue backend   │  │  Next.js           │
+│  - All models │  │  - Queue backend   │  │  Vite + React      │
 │  - Long-term  │  │  - Pref cache      │  │  - Control plane   │
 │    storage    │  │  - Rate limiter    │  │  - Analytics       │
 │               │  │  - Dedup keys      │  │  - Template editor │
@@ -78,6 +80,7 @@ Supporting Infrastructure:
    - Checks sliding window counter in Redis for this API key
    - Key: ratelimit:{projectId}:{windowStart}
    - Over limit → 429 Too Many Requests
+   - ⚠️ Implemented as a guard class, but not applied to any route yet — no request is currently rate limited
 
 4. NotificationsController
    - ValidationPipe validates body against SendNotificationDto (whitelist: true)
@@ -99,7 +102,7 @@ Supporting Infrastructure:
      - Checks UserPreference for this user + type
      - Falls back to project defaults
      - Returns: ['email', 'inapp']
-   - For each resolved channel:
+   - For each resolved channel: (⚠️ the per-user-per-channel rate limit below is not implemented — only the design intent)
      - Checks per-user-per-channel rate limit
      - Calls delivery.service.updateStatus(notificationId, channel, SENDING)
      - Calls provider.send(payload)
@@ -121,9 +124,12 @@ Supporting Infrastructure:
 ```
 Widget init: initNotifyre({ projectId, userId, token })
 
-1. Widget calls: GET /v1/widget/token
+1. Widget calls: POST /v1/widget/token
    (Developer's backend calls this with their API key to generate a short-lived token for the end user)
    Returns: { widgetToken: "eyJ..." } (signed JWT, 1h TTL, contains userId + projectId)
+   ⚠️ Not implemented yet — no route exists. The WebSocket gateway itself is live and does verify a JWT
+   with this exact payload shape ({ userId, projectId }), so for now a token must be signed by hand
+   with the JWT_SECRET env var to test the socket manually.
 
 2. Widget connects: io.connect(WS_URL, { auth: { token: widgetToken } })
 
@@ -161,6 +167,8 @@ routing.service.resolve(projectId, userId, notificationType):
    - channel.enabled = false → skip channel
    - channel.schedule: { from, to, timezone } → check if current time in window
    - channel.frequency: "instant" | "digest" → instant = send now, digest = queue for batching
+   - ⚠️ Only `enabled` exists today. `UserPreference` has no `schedule` or `frequency` columns —
+     the schedule/digest-frequency rules above are design intent for a later phase, not current behavior.
 
 5. Return list of channels to send to immediately
 ```
@@ -179,6 +187,11 @@ QUEUED → SENDING → DELIVERED
 
 State transitions always written to delivery_logs table.
 Current state always reflected on notifications.status (denormalized for fast queries).
+
+⚠️ `DEAD_LETTER` does not exist in the actual `NotificationStatus`/`DeliveryStatus` enums today
+(`packages/types/src/notification.types.ts`) — an exhausted job's failed attempts just stay as
+`FAILED` rows, retained via BullMQ's `removeOnFail` (up to 5000), with no separate dead-letter state
+or queue.
 ```
 
 ---
@@ -194,7 +207,10 @@ nfy:dedup:{projectId}:{idempotencyKey}      → notificationId           TTL: 24
 
 # Rate limiting (sliding window)
 ratelimit:global:{projectId}:{windowTs}     → count                    TTL: 1 min window
+                                             ⚠️ key exists in code, but the guard using it isn't
+                                                wired to any route yet — see section 2, step 3
 ratelimit:user:{projectId}:{userId}:{channel}:{windowTs} → count       TTL: 1h window
+                                             ⚠️ not implemented — design intent only
 
 # User preference cache
 prefs:{projectId}:{userId}:{type}           → JSON(UserPreference[])   TTL: 5 min
@@ -211,12 +227,13 @@ notify:{userId}                             → (pub/sub channel, no storage)
 Queues (BullMQ + Redis):
 
 notification.queue
-  - Default concurrency: 10 workers
+  - Default concurrency: 10 workers (⚠️ not explicitly configured yet — currently BullMQ's default)
   - Job: { notificationId, projectId, userId, type, data, templateId, channels? }
-  - Retry: 3 attempts, exponential backoff (5s, 30s, 5min)
+  - Retry: 3 attempts, exponential backoff (⚠️ actual config is `{ type: 'exponential', delay: 5000 }`,
+    i.e. ~5s/10s/20s — not the 5s/30s/5min figures below)
   - removeOnComplete: { count: 1000 }
   - removeOnFail: { count: 5000 } (keep for debugging)
-  - Priority: TRANSACTIONAL > MARKETING
+  - Priority: TRANSACTIONAL > MARKETING (⚠️ not implemented — no priority field is set on enqueue)
 
 digest.queue (Phase 3)
   - Cron-based: runs every 5 min
@@ -241,7 +258,7 @@ Local Dev:
 
 Production (Railway / Render):
   ├── apps/api          → Web service (auto-scales)
-  ├── apps/dashboard    → Static/SSR Next.js
+  ├── apps/dashboard    → Static SPA (Vite build output) on a CDN/static host — no Next.js, no server runtime needed
   ├── worker process    → Same codebase, different entry (NODE_ROLE=worker)
   ├── PostgreSQL        → Managed DB add-on
   └── Redis             → Managed Redis add-on
@@ -250,6 +267,10 @@ Note: api and worker are the same codebase.
   NODE_ROLE=api    → starts NestJS HTTP + WebSocket servers
   NODE_ROLE=worker → starts BullMQ workers only
   NODE_ROLE=all    → both (local dev only)
+
+⚠️ `NODE_ROLE` is read into config (`configuration.ts`) but nothing branches on its value yet —
+`main.ts` always boots the full Nest app (HTTP + WebSocket + workers) regardless of what it's set to.
+Splitting api/worker into separate deployable processes is still to be built.
 ```
 
 ---
@@ -266,14 +287,14 @@ Note: api and worker are the same codebase.
 | WebSockets | Socket.io | Rooms per userId, reconnection, Redis adapter for multi-instance |
 | Redis | ioredis | Queue backend, pub/sub, cache, rate limiter — one Redis, many uses |
 | Email | Resend | Best DX, React Email support, $0 for 3000/month, simple API |
-| Dashboard | Next.js 14 + App Router | SSR, Server Components, Route Handlers as BFF |
+| Dashboard | Vite + React 19 + React Router 7 | Client-rendered SPA, TanStack Query for data fetching, `axios` calling `apps/api` directly (no BFF layer) — superseded the original Next.js decision, see `hld.md` |
 | Styling | Tailwind CSS v4 | Utility-first, fast iteration |
 | Charts | Recharts | Composable, TS support, sufficient for analytics dashboards |
-| Widget | Vanilla TypeScript | Zero deps, <15KB target, no framework conflicts on host page |
-| Monorepo | Turborepo + pnpm | Fast builds, workspace management, simple enough for this scale |
-| Auth (dashboard) | Better Auth | Self-hosted, TypeScript-native, no vendor lock-in |
-| Validation | Zod | Runtime validation with TS inference — one schema, two purposes |
-| Logger | Pino | Fastest Node.js logger, structured JSON, low overhead |
-| Testing | Vitest + Supertest | Fast, ESM-native, Supertest for HTTP integration tests |
+| Widget | Vanilla TypeScript | Zero deps, <15KB target, no framework conflicts on host page — ⚠️ not started, `apps/widget` has no source yet |
+| Monorepo | Turborepo + npm workspaces | Fast builds, workspace management, simple enough for this scale (superseded the original pnpm decision — repo actually runs on npm, `package-lock.json` is committed) |
+| Auth (dashboard) | Better Auth | Self-hosted, TypeScript-native, no vendor lock-in — ⚠️ not started, `apps/dashboard` is still the stock Vite scaffold |
+| Validation | Zod (dashboard forms) / class-validator (API) | Runtime validation with TS inference for the dashboard; `apps/api` uses NestJS's own class-validator DTOs, per `guidelines/coding.md` |
+| Logger | Pino | Fastest Node.js logger, structured JSON, low overhead — ⚠️ not wired in yet; `apps/api` currently uses Nest's built-in `Logger` |
+| Testing | Jest + Supertest | `apps/api/package.json` is scaffolded with Jest/ts-jest, not Vitest — ⚠️ no actual `.spec.ts` unit tests exist yet, and the one e2e spec is unmodified Nest CLI boilerplate that doesn't match this app's routes |
 | Linting | ESLint + Prettier | Standard, auto-enforced |
-| CI | GitHub Actions | Free, sufficient, familiar |
+| CI | GitHub Actions | Free, sufficient, familiar — ⚠️ not set up yet, no `.github/` directory exists |

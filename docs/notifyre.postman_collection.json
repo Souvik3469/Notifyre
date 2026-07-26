@@ -1,0 +1,215 @@
+{
+  "info": {
+    "_postman_id": "b3f2a2d0-6e1a-4a2e-9b1a-notifyre-local",
+    "name": "Notifyre — Local API",
+    "description": "Happy path + edge cases for POST/GET /v1/notifications against a locally running Notifyre API. Run 'Happy Path' top-to-bottom first (it sets notificationId/idempotencyKey used by later requests), then the rest in any order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{apiKey}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3001" },
+    { "key": "apiKey", "value": "REPLACE_WITH_YOUR_SEEDED_KEY" },
+    { "key": "notificationId", "value": "" },
+    { "key": "idempotencyKey", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Happy Path",
+      "item": [
+        {
+          "name": "1. Send notification",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": { "type": "text/javascript", "exec": [
+                "pm.collectionVariables.set('idempotencyKey', 'postman-' + Date.now());"
+              ]}
+            },
+            {
+              "listen": "test",
+              "script": { "type": "text/javascript", "exec": [
+                "pm.test('Status is 202', () => pm.response.to.have.status(202));",
+                "const json = pm.response.json();",
+                "pm.test('duplicate is false on first send', () => pm.expect(json.duplicate).to.eql(false));",
+                "pm.collectionVariables.set('notificationId', json.notificationId);"
+              ]}
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"usr_postman_test\",\n  \"type\": \"order.shipped\",\n  \"idempotencyKey\": \"{{idempotencyKey}}\",\n  \"data\": { \"orderNumber\": \"#123\" }\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/notifications", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"] }
+          }
+        },
+        {
+          "name": "2. List notifications",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "type": "text/javascript", "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "const json = pm.response.json();",
+                "pm.test('contains the notification we just sent', () => {",
+                "  pm.expect(json.data.map(n => n.id)).to.include(pm.collectionVariables.get('notificationId'));",
+                "});"
+              ]}
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/notifications?userId=usr_postman_test", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"], "query": [{ "key": "userId", "value": "usr_postman_test" }] }
+          }
+        },
+        {
+          "name": "3. Get notification by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "type": "text/javascript", "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('id matches', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('notificationId')));"
+              ]}
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/notifications/{{notificationId}}", "host": ["{{baseUrl}}"], "path": ["v1", "notifications", "{{notificationId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Edge Cases",
+      "item": [
+        {
+          "name": "4. Duplicate idempotencyKey",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "type": "text/javascript", "exec": [
+                "pm.test('Status is 202', () => pm.response.to.have.status(202));",
+                "pm.test('flagged as duplicate', () => pm.expect(pm.response.json().duplicate).to.eql(true));",
+                "pm.test('same notification id as original', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('notificationId')));"
+              ]}
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"usr_postman_test\",\n  \"type\": \"order.shipped\",\n  \"idempotencyKey\": \"{{idempotencyKey}}\",\n  \"data\": { \"orderNumber\": \"#123\" }\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/notifications", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"] },
+            "description": "Reuses the idempotencyKey set by 'Happy Path / 1. Send notification' — run that first in this session."
+          }
+        },
+        {
+          "name": "5. Unknown field rejected",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"usr_postman_test\",\n  \"type\": \"order.shipped\",\n  \"idempotencyKey\": \"edge-unknown-field\",\n  \"data\": {},\n  \"bogusField\": true\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/notifications", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"] }
+          }
+        },
+        {
+          "name": "6. Missing required field",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"usr_postman_test\",\n  \"type\": \"order.shipped\",\n  \"data\": {}\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/notifications", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"] },
+            "description": "idempotencyKey deliberately omitted."
+          }
+        },
+        {
+          "name": "7. Invalid channel enum value",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"usr_postman_test\",\n  \"type\": \"order.shipped\",\n  \"idempotencyKey\": \"edge-bad-channel\",\n  \"data\": {},\n  \"channels\": [\"carrierpigeon\"]\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/notifications", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"] }
+          }
+        },
+        {
+          "name": "8. Nonexistent templateId",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 422', () => pm.response.to.have.status(422));"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"usr_postman_test\",\n  \"type\": \"order.shipped\",\n  \"idempotencyKey\": \"edge-bad-template\",\n  \"data\": {},\n  \"templateId\": \"does-not-exist\"\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/notifications", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"] }
+          }
+        },
+        {
+          "name": "9. Wrong API key",
+          "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "nfy_test_this_key_does_not_exist", "type": "string" }] },
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 401', () => pm.response.to.have.status(401));"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/notifications?userId=usr_postman_test", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"], "query": [{ "key": "userId", "value": "usr_postman_test" }] }
+          }
+        },
+        {
+          "name": "10. No auth header",
+          "auth": { "type": "noauth" },
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 401', () => pm.response.to.have.status(401));"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/notifications?userId=usr_postman_test", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"], "query": [{ "key": "userId", "value": "usr_postman_test" }] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Advanced",
+      "item": [
+        {
+          "name": "11. Email channel without RESEND_API_KEY",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 202 (enqueue still succeeds)', () => pm.response.to.have.status(202));",
+              "console.log('Now check delivery_logs for this notification via `npm run db:studio` — expect a FAILED row, provider = email.');"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"usr_postman_test\",\n  \"type\": \"order.shipped\",\n  \"idempotencyKey\": \"advanced-email-fail\",\n  \"data\": { \"email\": \"test@example.com\" },\n  \"channels\": [\"email\"]\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/notifications", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"] },
+            "description": "The 202 here only proves enqueue worked — the actual email send fails inside the worker since RESEND_API_KEY is a placeholder. Verify via Prisma Studio, not Postman."
+          }
+        }
+      ]
+    }
+  ]
+}

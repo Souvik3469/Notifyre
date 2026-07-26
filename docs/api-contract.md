@@ -1,8 +1,14 @@
 # API Contract — Notifyre
 
 **Version:** v1
-**Base URL:** `https://api.notifyre.dev/v1`
+**Base URL:** `https://api.notifyre.dev/v1` (locally: `http://localhost:3001/v1`)
 **Auth:** `Authorization: Bearer <api_key>` on all endpoints unless marked public
+
+> **Implementation status (Phase 1, mid-build):** this is the full target contract, written before
+> implementation. Only **Notifications** (below) is actually built. Every other section —
+> Templates, User Preferences, Analytics, API Keys, Widget Auth — is still a stub or entirely
+> unimplemented; each is marked 🚧 **Planned, not implemented** at its section heading. Don't build
+> against those yet.
 
 ---
 
@@ -14,6 +20,12 @@
 - Errors follow a consistent shape (see Error Responses section)
 - `userId` is always the developer's opaque string — Notifyre does not manage user accounts
 - All list endpoints support `limit` (default: 50, max: 100) and `cursor` for pagination
+- `status` values are lowercase (`"queued"`, `"delivered"`, `"failed"`, `"partially_delivered"`) —
+  that's the target contract. ⚠️ **Known bug:** `GET /v1/notifications`, `GET
+  /v1/notifications/:id`, and the duplicate-send response currently leak the raw uppercase DB enum
+  (`"DELIVERED"`, `"SENDING"`, etc.) unmapped. Only the fresh-send response on `POST
+  /v1/notifications` currently matches the target. Needs a mapping layer before responses are
+  consistent.
 
 ---
 
@@ -37,7 +49,7 @@
 | 401 | `UNAUTHORIZED` | Missing or invalid API key |
 | 403 | `FORBIDDEN` | API key valid but no access to this resource |
 | 404 | `NOT_FOUND` | Resource doesn't exist or belongs to another project |
-| 409 | `DUPLICATE` | Idempotency key already used (returns original notification) |
+| ~~409~~ | ~~`DUPLICATE`~~ | **Decided against.** A duplicate `idempotencyKey` returns `202` with `duplicate: true`, not an error — replaying the same request isn't a conflict, the client gets exactly what it asked for. See `POST /v1/notifications` below. |
 | 422 | `UNPROCESSABLE` | Logically invalid (e.g. template not found, no channels enabled) |
 | 429 | `RATE_LIMITED` | Rate limit exceeded |
 | 500 | `INTERNAL_ERROR` | Server error (never exposes internals) |
@@ -85,7 +97,8 @@ Send a notification. Returns immediately (202) — delivery is async.
 }
 ```
 
-**Response — 409 Conflict (duplicate idempotency key):**
+**Response — 202 Accepted (duplicate `idempotencyKey`):** intentional final contract — replaying the
+same request isn't an error, the client gets back exactly what it already has:
 ```json
 {
   "notificationId": "notif_uuid_original",
@@ -94,6 +107,13 @@ Send a notification. Returns immediately (202) — delivery is async.
   "duplicate": true
 }
 ```
+> ⚠️ **Known bug, not yet fixed:** the real implementation doesn't return the shape above yet — it
+> currently returns `{ id, status: "SENDING", channelsResolved, duplicate }`, i.e. different field
+> names (`id` vs `notificationId`, `channelsResolved` vs `channels`) and raw uppercase DB enum casing
+> (`"SENDING"` instead of `"delivered"`) than the fresh-send response uses. This is because
+> `notifications.service.ts` hand-shapes the fresh-send response but spreads the raw Prisma row on
+> the duplicate path. The target shape is the one documented above — both paths need to converge on
+> it.
 
 ---
 
@@ -171,7 +191,13 @@ Get a single notification with full delivery timeline.
 
 ---
 
-## Templates
+## Templates 🚧 Planned, not implemented
+
+No controller exists for any of these routes. Templates today can only be created directly in the
+DB (e.g. via `npm run db:studio`) — `notifications.service.ts` reads them with
+`prisma.template.findFirst`, nothing writes them via HTTP. Building this also needs the HTML
+sanitization pass called for in `security/guidelines.md` ("sanitize HTML output... use a whitelist
+allowlist") since template content renders into real emails/in-app HTML.
 
 ### `POST /v1/templates`
 Create a notification template.
@@ -220,7 +246,11 @@ Delete a template. Returns 409 if template has been used in notifications.
 
 ---
 
-## User Preferences
+## User Preferences 🚧 Planned, not implemented
+
+`RoutingService` (`apps/api/src/modules/routing/routing.service.ts`) reads `UserPreference` rows at
+send time and correctly applies them — that part works. There's just no HTTP surface to write them;
+today the only way to set a preference is a direct DB write via `npm run db:studio`.
 
 ### `GET /v1/preferences/:userId`
 Get all preferences for a user across notification types.
@@ -277,7 +307,10 @@ Set channel preferences for a user. Upserts (creates or updates).
 
 ---
 
-## Analytics
+## Analytics 🚧 Planned, not implemented
+
+No `analytics` module exists in `apps/api/src/modules/`. `delivery_logs` has everything needed to
+compute these aggregates once this is built.
 
 ### `GET /v1/analytics/overview`
 Aggregate delivery stats for the project.
@@ -328,7 +361,12 @@ Hourly/daily delivery counts for charting.
 
 ---
 
-## API Keys (Dashboard-only — requires session auth, not API key)
+## API Keys 🚧 Planned, not implemented (Dashboard-only — requires session auth, not API key)
+
+`apps/api/src/modules/projects/` is an empty directory — no Project or ApiKey routes exist at all
+today. This is the highest-priority gap: there is currently no way to obtain a working API key
+except `npm run db:seed` (see `packages/database/prisma/seed.ts`), and Phase 2's dashboard can't be
+built against this API until it exists.
 
 ### `GET /v1/projects/:projectId/api-keys`
 List API keys for a project (shows prefix + metadata, never hash).
@@ -358,11 +396,15 @@ Revoke an API key immediately.
 
 ---
 
-## Widget Auth (Called from Developer's Backend)
+## Widget Auth (Called from Developer's Backend) 🚧 Planned, not implemented
 
 ### `POST /v1/widget/token`
 Generate a short-lived JWT for authenticating the embeddable widget.
 Auth: API key (server-side call from developer's backend).
+
+> ⚠️ This route doesn't exist yet. The WebSocket gateway it would feed **is** live, though, and
+> already verifies a JWT matching exactly this payload (`{ userId, projectId }`) signed with
+> `JWT_SECRET` — for now, sign one by hand to test the socket (see the README's testing section).
 
 **Request:**
 ```json
@@ -385,7 +427,8 @@ Auth: API key (server-side call from developer's backend).
 
 ## WebSocket Events (Socket.io)
 
-**Connection:** `wss://api.notifyre.dev`
+**Connection:** `wss://api.notifyre.dev` (locally: `ws://localhost:3001`)
+**Namespace:** `/widget` — e.g. `io('http://localhost:3001/widget', { auth: { token } })`
 **Auth:** `{ auth: { token: "<widgetToken>" } }`
 
 ### Server → Client Events
@@ -399,5 +442,5 @@ Auth: API key (server-side call from developer's backend).
 
 | Event | Payload | When |
 |---|---|---|
-| `mark_read` | `{ notificationId }` | User marks a notification as read |
-| `mark_all_read` | `{}` | User marks all as read |
+| `mark_read` | `{ notificationId }` | User marks a notification as read. Persists `notifications.read_at` (only if the notification belongs to the connected socket's `userId`/`projectId` — otherwise a silent no-op), then echoes `notification.read` back. |
+| `mark_all_read` | `{}` | User marks all as read. 🚧 Documented here, not implemented — no handler exists in `notifications.gateway.ts`. |
