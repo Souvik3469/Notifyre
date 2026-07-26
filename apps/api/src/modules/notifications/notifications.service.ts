@@ -5,7 +5,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager'
 import { Inject } from '@nestjs/common'
 import type { Cache } from 'cache-manager'
 import type { Project } from '@notifyre/database'
-import { prisma } from '@notifyre/database'
+import { prisma, Prisma } from '@notifyre/database'
 import { QUEUE_NAMES, JOB_NAMES, type SendNotificationJobPayload } from '@notifyre/types'
 import { DuplicateError, UnprocessableError } from '../../common/errors'
 import type { SendNotificationDto } from './dto/send-notification.dto'
@@ -54,7 +54,7 @@ export class NotificationsService {
         type: dto.type,
         templateId: dto.templateId ?? null,
         idempotencyKey: dto.idempotencyKey,
-        data: dto.data,
+        data: dto.data as Prisma.InputJsonValue,
         channelsResolved: dto.channels ?? project.defaultChannels,
         status: 'QUEUED',
       },

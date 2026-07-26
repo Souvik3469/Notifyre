@@ -11,7 +11,7 @@ export class ProviderFactory {
     private readonly emailProvider: EmailProvider,
     private readonly inAppProvider: InAppProvider,
   ) {
-    this.providers = new Map([
+    this.providers = new Map<string, NotificationProvider>([
       ['email', emailProvider],
       ['inapp', inAppProvider],
     ])

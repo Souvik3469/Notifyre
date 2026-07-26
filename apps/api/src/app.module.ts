@@ -4,6 +4,8 @@ import { BullModule } from '@nestjs/bullmq'
 import { CacheModule } from '@nestjs/cache-manager'
 import { JwtModule } from '@nestjs/jwt'
 import { RedisModule } from '@nestjs-modules/ioredis'
+import { Keyv } from 'keyv'
+import KeyvRedis from '@keyv/redis'
 import { APP_FILTER } from '@nestjs/core'
 import { configuration } from './config/configuration'
 import { validate } from './config/config.validation'
@@ -33,8 +35,7 @@ import { WebsocketModule } from './websocket/websocket.module'
     CacheModule.registerAsync({
       isGlobal: true,
       useFactory: (configService: ConfigService) => ({
-        store: 'redis',
-        url: configService.get('redis.url'),
+        stores: [new Keyv({ store: new KeyvRedis(configService.get('redis.url')) })],
       }),
       inject: [ConfigService],
     }),
