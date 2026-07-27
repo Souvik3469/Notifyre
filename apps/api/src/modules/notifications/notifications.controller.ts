@@ -8,17 +8,18 @@ import {
   HttpCode,
   HttpStatus,
   UseGuards,
-} from '@nestjs/common'
-import { ApiTags, ApiSecurity, ApiOperation } from '@nestjs/swagger'
-import { ApiKeyGuard } from '../../common/guards/api-key.guard'
-import { CurrentProject } from '../../common/decorators/project.decorator'
-import type { Project } from '@notifyre/database'
-import { NotificationsService } from './notifications.service'
-import { SendNotificationDto } from './dto/send-notification.dto'
+} from '@nestjs/common';
+import { ApiTags, ApiSecurity, ApiOperation } from '@nestjs/swagger';
+import { ApiKeyGuard } from '../../common/guards/api-key.guard';
+import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
+import { CurrentProject } from '../../common/decorators/project.decorator';
+import type { Project } from '@notifyre/database';
+import { NotificationsService } from './notifications.service';
+import { SendNotificationDto } from './dto/send-notification.dto';
 
 @ApiTags('Notifications')
 @ApiSecurity('api-key')
-@UseGuards(ApiKeyGuard)
+@UseGuards(ApiKeyGuard, RateLimitGuard)
 @Controller('v1/notifications')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
@@ -27,7 +28,7 @@ export class NotificationsController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Send a notification' })
   send(@CurrentProject() project: Project, @Body() dto: SendNotificationDto) {
-    return this.notificationsService.send(project, dto)
+    return this.notificationsService.send(project, dto);
   }
 
   @Get()
@@ -46,12 +47,12 @@ export class NotificationsController {
       status,
       limit: limit ? parseInt(limit, 10) : undefined,
       cursor,
-    })
+    });
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get notification with delivery timeline' })
   findOne(@CurrentProject() project: Project, @Param('id') id: string) {
-    return this.notificationsService.findOne(project.id, id)
+    return this.notificationsService.findOne(project.id, id);
   }
 }
