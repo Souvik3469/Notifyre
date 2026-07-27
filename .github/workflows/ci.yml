@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: notifyre
+          POSTGRES_PASSWORD: notifyre_dev
+          POSTGRES_DB: notifyre
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U notifyre"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      NODE_ROLE: all
+      API_PORT: 3001
+      API_KEY_SECRET: ci_test_secret_32_chars_minimum
+      DATABASE_URL: postgresql://notifyre:notifyre_dev@localhost:5432/notifyre
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci_test_jwt_secret_32_chars_minimum
+      JWT_EXPIRES_IN: 1h
+      RESEND_API_KEY: re_ci_placeholder
+      RESEND_FROM_EMAIL: ci@example.com
+      DASHBOARD_URL: http://localhost:3000
+      CORS_ORIGINS: http://localhost:3000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared packages (types, database client)
+        run: npm run build --workspace=@notifyre/types --workspace=@notifyre/database
+
+      - name: Apply migrations
+        run: npm run db:migrate:deploy --workspace=@notifyre/database
+
+      - name: Lint
+        run: npm run lint --workspace=@notifyre/api
+
+      - name: Unit tests
+        run: npm test --workspace=@notifyre/api
+
+      - name: E2E tests
+        run: npm run test:e2e --workspace=@notifyre/api
