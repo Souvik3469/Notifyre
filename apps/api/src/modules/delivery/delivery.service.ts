@@ -1,18 +1,18 @@
-import { Injectable } from '@nestjs/common'
-import { prisma } from '@notifyre/database'
-import type { DeliveryStatus, ChannelType } from '@notifyre/types'
+import { Injectable } from '@nestjs/common';
+import { prisma } from '@notifyre/database';
+import type { DeliveryStatus, ChannelType } from '@notifyre/types';
 
 interface LogDeliveryParams {
-  notificationId: string
-  projectId: string
-  channel: ChannelType
-  status: DeliveryStatus
-  provider?: string
-  providerMsgId?: string
-  errorCode?: string
-  errorMessage?: string
-  attempt?: number
-  durationMs?: number
+  notificationId: string;
+  projectId: string;
+  channel: ChannelType;
+  status: DeliveryStatus;
+  provider?: string;
+  providerMsgId?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  attempt?: number;
+  durationMs?: number;
 }
 
 @Injectable()
@@ -31,14 +31,14 @@ export class DeliveryService {
         attempt: params.attempt ?? 1,
         durationMs: params.durationMs ?? null,
       },
-    })
+    });
   }
 
   async updateNotificationStatus(notificationId: string, status: string) {
     await prisma.notification.update({
       where: { id: notificationId },
       data: { status },
-    })
+    });
   }
 
   async resolveNotificationStatus(notificationId: string) {
@@ -47,19 +47,19 @@ export class DeliveryService {
       orderBy: { createdAt: 'desc' },
       // Get latest log per channel
       distinct: ['channel'],
-    })
+    });
 
-    if (logs.length === 0) return
+    if (logs.length === 0) return;
 
-    const allDelivered = logs.every((l) => l.status === 'DELIVERED')
-    const allFailed = logs.every((l) => l.status === 'FAILED')
-    const someDelivered = logs.some((l) => l.status === 'DELIVERED')
+    const allDelivered = logs.every((l) => l.status === 'DELIVERED');
+    const allFailed = logs.every((l) => l.status === 'FAILED');
+    const someDelivered = logs.some((l) => l.status === 'DELIVERED');
 
-    let finalStatus = 'SENDING'
-    if (allDelivered) finalStatus = 'DELIVERED'
-    else if (allFailed) finalStatus = 'FAILED'
-    else if (someDelivered) finalStatus = 'PARTIALLY_DELIVERED'
+    let finalStatus = 'SENDING';
+    if (allDelivered) finalStatus = 'DELIVERED';
+    else if (allFailed) finalStatus = 'FAILED';
+    else if (someDelivered) finalStatus = 'PARTIALLY_DELIVERED';
 
-    await this.updateNotificationStatus(notificationId, finalStatus)
+    await this.updateNotificationStatus(notificationId, finalStatus);
   }
 }

@@ -1,20 +1,24 @@
-import { Injectable, Logger } from '@nestjs/common'
-import { InjectQueue } from '@nestjs/bullmq'
-import { Queue } from 'bullmq'
-import { CACHE_MANAGER } from '@nestjs/cache-manager'
-import { Inject } from '@nestjs/common'
-import type { Cache } from 'cache-manager'
-import type { Project } from '@notifyre/database'
-import { prisma, Prisma } from '@notifyre/database'
-import { QUEUE_NAMES, JOB_NAMES, type SendNotificationJobPayload } from '@notifyre/types'
-import { UnprocessableError } from '../../common/errors'
-import type { SendNotificationDto } from './dto/send-notification.dto'
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { Inject } from '@nestjs/common';
+import type { Cache } from 'cache-manager';
+import type { Project } from '@notifyre/database';
+import { prisma, Prisma } from '@notifyre/database';
+import {
+  QUEUE_NAMES,
+  JOB_NAMES,
+  type SendNotificationJobPayload,
+} from '@notifyre/types';
+import { UnprocessableError } from '../../common/errors';
+import type { SendNotificationDto } from './dto/send-notification.dto';
 
-const DEDUP_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+const DEDUP_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 @Injectable()
 export class NotificationsService {
-  private readonly logger = new Logger(NotificationsService.name)
+  private readonly logger = new Logger(NotificationsService.name);
 
   constructor(
     @InjectQueue(QUEUE_NAMES.NOTIFICATION)
@@ -25,21 +29,21 @@ export class NotificationsService {
 
   async send(project: Project, dto: SendNotificationDto) {
     // 1. Deduplication check
-    const dedupKey = `nfy:dedup:${project.id}:${dto.idempotencyKey}`
-    const existing = await this.cache.get<string>(dedupKey)
+    const dedupKey = `nfy:dedup:${project.id}:${dto.idempotencyKey}`;
+    const existing = await this.cache.get<string>(dedupKey);
 
     if (existing) {
       const existingNotification = await prisma.notification.findUnique({
         where: { id: existing },
         select: { id: true, status: true, channelsResolved: true },
-      })
+      });
       if (existingNotification) {
         return {
           notificationId: existingNotification.id,
           status: existingNotification.status.toLowerCase(),
           channels: existingNotification.channelsResolved,
           duplicate: true,
-        }
+        };
       }
     }
 
@@ -47,8 +51,8 @@ export class NotificationsService {
     if (dto.templateId) {
       const template = await prisma.template.findFirst({
         where: { id: dto.templateId, projectId: project.id },
-      })
-      if (!template) throw new UnprocessableError('Template not found')
+      });
+      if (!template) throw new UnprocessableError('Template not found');
     }
 
     // 3. Create notification record
@@ -63,10 +67,10 @@ export class NotificationsService {
         channelsResolved: dto.channels ?? project.defaultChannels,
         status: 'QUEUED',
       },
-    })
+    });
 
     // 4. Set dedup key
-    await this.cache.set(dedupKey, notification.id, DEDUP_TTL_MS)
+    await this.cache.set(dedupKey, notification.id, DEDUP_TTL_MS);
 
     // 5. Enqueue job
     const jobPayload: SendNotificationJobPayload = {
@@ -77,30 +81,38 @@ export class NotificationsService {
       data: dto.data,
       templateId: dto.templateId,
       channelsOverride: dto.channels,
-    }
+    };
 
     await this.notificationQueue.add(JOB_NAMES.SEND_NOTIFICATION, jobPayload, {
       attempts: 3,
       backoff: { type: 'exponential', delay: 5000 },
       removeOnComplete: { count: 1000 },
       removeOnFail: { count: 5000 },
-    })
+    });
 
-    this.logger.log(`Notification ${notification.id} queued for user ${dto.userId}`)
+    this.logger.log(
+      `Notification ${notification.id} queued for user ${dto.userId}`,
+    );
 
     return {
       notificationId: notification.id,
       status: 'queued',
       channels: notification.channelsResolved,
       duplicate: false,
-    }
+    };
   }
 
   async findAll(
     projectId: string,
-    query: { userId?: string; type?: string; status?: string; limit?: number; cursor?: string },
+    query: {
+      userId?: string;
+      type?: string;
+      status?: string;
+      limit?: number;
+      cursor?: string;
+    },
   ) {
-    const limit = Math.min(query.limit ?? 50, 100)
+    const limit = Math.min(query.limit ?? 50, 100);
 
     const notifications = await prisma.notification.findMany({
       where: {
@@ -120,11 +132,13 @@ export class NotificationsService {
       },
       orderBy: { createdAt: 'desc' },
       take: limit + 1,
-    })
+    });
 
-    const hasMore = notifications.length > limit
-    const page = hasMore ? notifications.slice(0, limit) : notifications
-    const nextCursor = hasMore ? page[page.length - 1]?.createdAt.toISOString() : null
+    const hasMore = notifications.length > limit;
+    const page = hasMore ? notifications.slice(0, limit) : notifications;
+    const nextCursor = hasMore
+      ? page[page.length - 1]?.createdAt.toISOString()
+      : null;
 
     const data = page.map((n) => ({
       id: n.id,
@@ -133,12 +147,12 @@ export class NotificationsService {
       status: n.status.toLowerCase(),
       channels: n.channelsResolved,
       createdAt: n.createdAt,
-    }))
+    }));
 
     return {
       data,
       pagination: { cursor: nextCursor, hasMore },
-    }
+    };
   }
 
   async findOne(projectId: string, notificationId: string) {
@@ -149,9 +163,9 @@ export class NotificationsService {
           orderBy: { createdAt: 'asc' },
         },
       },
-    })
+    });
 
-    if (!notification) throw new UnprocessableError('Notification not found')
+    if (!notification) throw new UnprocessableError('Notification not found');
 
     return {
       id: notification.id,
@@ -173,6 +187,6 @@ export class NotificationsService {
         errorMessage: log.errorMessage,
         timestamp: log.createdAt,
       })),
-    }
+    };
   }
 }

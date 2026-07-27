@@ -4,7 +4,9 @@ export const configuration = () => ({
   api: {
     port: parseInt(process.env.API_PORT ?? '3001', 10),
     secret: process.env.API_KEY_SECRET ?? '',
-    corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:3000').split(','),
+    corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:3000').split(
+      ',',
+    ),
   },
   database: {
     url: process.env.DATABASE_URL ?? '',
@@ -21,6 +23,6 @@ export const configuration = () => ({
     fromEmail: process.env.RESEND_FROM_EMAIL ?? '',
   },
   dashboardUrl: process.env.DASHBOARD_URL ?? 'http://localhost:3000',
-})
+});
 
-export type AppConfig = ReturnType<typeof configuration>
+export type AppConfig = ReturnType<typeof configuration>;
