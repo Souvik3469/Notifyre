@@ -1,19 +1,23 @@
-import { Module } from '@nestjs/common'
-import { ConfigModule, ConfigService } from '@nestjs/config'
-import { BullModule } from '@nestjs/bullmq'
-import { CacheModule } from '@nestjs/cache-manager'
-import { JwtModule } from '@nestjs/jwt'
-import { RedisModule } from '@nestjs-modules/ioredis'
-import { Keyv } from 'keyv'
-import KeyvRedis from '@keyv/redis'
-import { APP_FILTER } from '@nestjs/core'
-import { configuration } from './config/configuration'
-import { validate } from './config/config.validation'
-import { AllExceptionsFilter } from './common/filters/all-exceptions.filter'
-import { NotificationsModule } from './modules/notifications/notifications.module'
-import { ProvidersModule } from './providers/providers.module'
-import { WorkersModule } from './workers/workers.module'
-import { WebsocketModule } from './websocket/websocket.module'
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { BullModule } from '@nestjs/bullmq';
+import { CacheModule } from '@nestjs/cache-manager';
+import { JwtModule } from '@nestjs/jwt';
+import { RedisModule } from '@nestjs-modules/ioredis';
+import { Keyv } from 'keyv';
+import KeyvRedis from '@keyv/redis';
+import { APP_FILTER } from '@nestjs/core';
+import { configuration } from './config/configuration';
+import { validate } from './config/config.validation';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { ProjectsModule } from './modules/projects/projects.module';
+import { TemplatesModule } from './modules/templates/templates.module';
+import { PreferencesModule } from './modules/preferences/preferences.module';
+import { WidgetModule } from './modules/widget/widget.module';
+import { ProvidersModule } from './providers/providers.module';
+import { WorkersModule } from './workers/workers.module';
+import { WebsocketModule } from './websocket/websocket.module';
 
 @Module({
   imports: [
@@ -35,7 +39,9 @@ import { WebsocketModule } from './websocket/websocket.module'
     CacheModule.registerAsync({
       isGlobal: true,
       useFactory: (configService: ConfigService) => ({
-        stores: [new Keyv({ store: new KeyvRedis(configService.get('redis.url')) })],
+        stores: [
+          new Keyv({ store: new KeyvRedis(configService.get('redis.url')) }),
+        ],
       }),
       inject: [ConfigService],
     }),
@@ -50,12 +56,14 @@ import { WebsocketModule } from './websocket/websocket.module'
 
     // Feature modules
     NotificationsModule,
+    ProjectsModule,
+    TemplatesModule,
+    PreferencesModule,
+    WidgetModule,
     ProvidersModule,
     WorkersModule,
     WebsocketModule,
   ],
-  providers: [
-    { provide: APP_FILTER, useClass: AllExceptionsFilter },
-  ],
+  providers: [{ provide: APP_FILTER, useClass: AllExceptionsFilter }],
 })
 export class AppModule {}
