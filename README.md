@@ -5,10 +5,18 @@ channel (email, in-app, push, SMS), with queuing, retries, dedup, preference-awa
 delivery tracking. See `.claude/CLAUDE.md` for the full product context, and `docs/` for the Phase 0
 design artifacts (PRD, system design, DB schema, API contract).
 
-**Current phase:** Phase 1 — Foundation & Core Engine, in progress. Only the notification
-send/list/get endpoints are implemented and testable today; everything else (Projects/API keys,
-Templates, Preferences, Analytics, the dashboard, the widget, the SDK) is still a stub. See
-`docs/api-contract.md` for exactly which routes are 🚧 planned vs. live.
+**Current phase:** Phase 1 — Foundation & Core Engine, near complete. Notifications,
+Projects/API-keys (self-service — see below), Templates, User Preferences, and Widget Auth are all
+implemented and tested (60 unit tests + a real e2e suite, CI on every push). Only Analytics remains
+unbuilt on the API side; the dashboard, the widget, and the SDK (Phase 2) haven't started. See
+`docs/api-contract.md` for the full picture.
+
+One thing worth knowing up front: **creating a project requires no authentication** — `POST
+/v1/projects` works like signing up for Resend or Postmark, returning a working API key
+immediately. Managing that project's keys afterward requires a valid key for that same project, not
+a session login. This was a deliberate call, not an oversight — real dashboard session auth is
+Phase 2 work, and there's no dashboard yet to log into. See the "Projects & API Keys" section of
+`docs/api-contract.md` for the reasoning.
 
 ---
 
@@ -37,11 +45,14 @@ npm run db:generate
 # 4. Apply migrations (first run only — the migration is already committed)
 npm run db:migrate
 
-# 5. Seed a dev Project + API key
-#    There is no Projects/API-key endpoint yet — this is currently the only way
-#    to get a usable key.
+# 5. Get an API key — either works:
 npm run db:seed
 # → prints: API Key (copy this, it will not be shown again): nfy_test_...
+#
+# ...or the real self-service endpoint, once the API is running (step 6):
+#   curl -X POST http://localhost:3001/v1/projects \
+#     -H "Content-Type: application/json" \
+#     -d '{"name":"My Project","ownerEmail":"you@example.com"}'
 
 # 6. Start the API
 cd apps/api && npm run dev
@@ -59,30 +70,29 @@ volumes).
 
 ## Testing it
 
-A ready-to-import Postman collection lives at
+**Automated:** from `apps/api`, `npm test` runs 60 unit tests (services, guards, providers —
+mocked DB/Redis), and `npm run test:e2e` runs a real integration suite against Postgres + Redis
+(the create-project → send-notification flow, auth rejection, validation). Both also run in CI
+(`.github/workflows/ci.yml`) on every push/PR to `main`.
+
+**Manually via Postman:** a ready-to-import collection lives at
 [`docs/notifyre.postman_collection.json`](docs/notifyre.postman_collection.json) — covers the happy
 path (send → list → get-by-id) plus the main validation/auth edge cases, with assertions built in.
-Import it, set the collection's `apiKey` variable to the key from `npm run db:seed`, and run the
-**Happy Path** folder first (it captures `notificationId`/`idempotencyKey` for the later requests).
+Import it, set the collection's `apiKey` variable to a key (from `npm run db:seed` or `POST
+/v1/projects`), and run the **Happy Path** folder first (it captures `notificationId`/
+`idempotencyKey` for the later requests).
 
-For the WebSocket / real-time in-app channel, there's no token-minting endpoint yet, so sign a JWT
-by hand:
-
-```js
-const jwt = require('jsonwebtoken')
-const token = jwt.sign(
-  { userId: 'usr_smoketest', projectId: 'seed-project' },
-  'change_me_32_chars_minimum', // must match JWT_SECRET in your .env
-  { expiresIn: '1h' },
-)
+**WebSocket / real-time in-app channel** — mint a token via the real endpoint:
+```bash
+curl -X POST http://localhost:3001/v1/widget/token \
+  -H "Authorization: Bearer nfy_test_..." -H "Content-Type: application/json" \
+  -d '{"userId":"usr_smoketest"}'
 ```
-
 ```js
 io('http://localhost:3001/widget', { auth: { token } }).on('notification', console.log)
 ```
 
-To inspect/edit DB rows directly (e.g. to test an expired API key, or set a `UserPreference` since
-there's no endpoint for it): `npm run db:studio`.
+To inspect/edit DB rows directly (e.g. to test an expired API key): `npm run db:studio`.
 
 ---
 
@@ -94,10 +104,9 @@ lookup table.
 
 ```
 apps/
-  api/          NestJS backend — the notification engine (implemented, Phase 1)
-  dashboard/    Customer control plane — scaffolded with Vite + React, not started (note: CLAUDE.md
-                and docs/system-design.md still say "Next.js"; the actual scaffold is Vite — flagged,
-                not yet reconciled)
+  api/          NestJS backend — the notification engine (Phase 1, near complete)
+  dashboard/    Customer control plane — scaffolded with Vite + React (not Next.js — the original
+                plan changed; CLAUDE.md/hld.md/system-design.md are reconciled), not started
   widget/       Embeddable notification bell (not started)
 packages/
   sdk/          Node.js SDK (placeholder class only)

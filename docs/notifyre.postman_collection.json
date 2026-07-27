@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "b3f2a2d0-6e1a-4a2e-9b1a-notifyre-local",
     "name": "Notifyre — Local API",
-    "description": "Happy path + edge cases for POST/GET /v1/notifications against a locally running Notifyre API. Run 'Happy Path' top-to-bottom first (it sets notificationId/idempotencyKey used by later requests), then the rest in any order.",
+    "description": "Full API coverage against a locally running Notifyre API. Run '0. Setup' first — it bootstraps a project and API key automatically (no manual key needed), then 'Happy Path' (sets notificationId/idempotencyKey used later), then the rest in any order.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -11,11 +11,49 @@
   },
   "variable": [
     { "key": "baseUrl", "value": "http://localhost:3001" },
-    { "key": "apiKey", "value": "REPLACE_WITH_YOUR_SEEDED_KEY" },
+    { "key": "ownerEmail", "value": "" },
+    { "key": "apiKey", "value": "" },
+    { "key": "projectId", "value": "" },
     { "key": "notificationId", "value": "" },
-    { "key": "idempotencyKey", "value": "" }
+    { "key": "idempotencyKey", "value": "" },
+    { "key": "templateId", "value": "" },
+    { "key": "apiKeyToRevoke", "value": "" }
   ],
   "item": [
+    {
+      "name": "0. Setup",
+      "item": [
+        {
+          "name": "0. Create project (bootstraps apiKey + projectId)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": { "type": "text/javascript", "exec": [
+                "pm.collectionVariables.set('ownerEmail', 'postman-' + Date.now() + '@example.com');"
+              ]}
+            },
+            {
+              "listen": "test",
+              "script": { "type": "text/javascript", "exec": [
+                "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                "const json = pm.response.json();",
+                "pm.collectionVariables.set('apiKey', json.apiKey.key);",
+                "pm.collectionVariables.set('projectId', json.project.id);",
+                "pm.test('key has the test-mode prefix', () => pm.expect(json.apiKey.key).to.match(/^nfy_test_/));"
+              ]}
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Test Project\",\n  \"ownerEmail\": \"{{ownerEmail}}\"\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/projects", "host": ["{{baseUrl}}"], "path": ["v1", "projects"] },
+            "description": "No auth required — this is the self-service bootstrap endpoint. Every other request in this collection uses the {{apiKey}} this captures."
+          }
+        }
+      ]
+    },
     {
       "name": "Happy Path",
       "item": [
@@ -55,6 +93,9 @@
                 "const json = pm.response.json();",
                 "pm.test('contains the notification we just sent', () => {",
                 "  pm.expect(json.data.map(n => n.id)).to.include(pm.collectionVariables.get('notificationId'));",
+                "});",
+                "pm.test('status is lowercase', () => {",
+                "  pm.expect(json.data[0].status).to.eql(json.data[0].status.toLowerCase());",
                 "});"
               ]}
             }
@@ -93,7 +134,7 @@
               "script": { "type": "text/javascript", "exec": [
                 "pm.test('Status is 202', () => pm.response.to.have.status(202));",
                 "pm.test('flagged as duplicate', () => pm.expect(pm.response.json().duplicate).to.eql(true));",
-                "pm.test('same notification id as original', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('notificationId')));"
+                "pm.test('same notification id as original', () => pm.expect(pm.response.json().notificationId).to.eql(pm.collectionVariables.get('notificationId')));"
               ]}
             }
           ],
@@ -164,28 +205,256 @@
         },
         {
           "name": "9. Wrong API key",
-          "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "nfy_test_this_key_does_not_exist", "type": "string" }] },
           "event": [
             { "listen": "test", "script": { "type": "text/javascript", "exec": [
               "pm.test('Status is 401', () => pm.response.to.have.status(401));"
             ]}}
           ],
           "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "nfy_test_this_key_does_not_exist", "type": "string" }] },
             "method": "GET",
             "url": { "raw": "{{baseUrl}}/v1/notifications?userId=usr_postman_test", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"], "query": [{ "key": "userId", "value": "usr_postman_test" }] }
           }
         },
         {
           "name": "10. No auth header",
-          "auth": { "type": "noauth" },
           "event": [
             { "listen": "test", "script": { "type": "text/javascript", "exec": [
               "pm.test('Status is 401', () => pm.response.to.have.status(401));"
             ]}}
           ],
           "request": {
+            "auth": { "type": "noauth" },
             "method": "GET",
             "url": { "raw": "{{baseUrl}}/v1/notifications?userId=usr_postman_test", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"], "query": [{ "key": "userId", "value": "usr_postman_test" }] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Projects & API Keys",
+      "item": [
+        {
+          "name": "11. List API keys for my project",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('includes the Default Key from setup', () => {",
+              "  pm.expect(pm.response.json().some(k => k.name === 'Default Key')).to.be.true;",
+              "});"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/projects/{{projectId}}/api-keys", "host": ["{{baseUrl}}"], "path": ["v1", "projects", "{{projectId}}", "api-keys"] }
+          }
+        },
+        {
+          "name": "12. Create an additional API key",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+              "const json = pm.response.json();",
+              "pm.test('returns the raw key once', () => pm.expect(json.key).to.match(/^nfy_test_/));",
+              "pm.collectionVariables.set('apiKeyToRevoke', json.id);"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Secondary Key\"\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/projects/{{projectId}}/api-keys", "host": ["{{baseUrl}}"], "path": ["v1", "projects", "{{projectId}}", "api-keys"] }
+          }
+        },
+        {
+          "name": "13. Revoke that key",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));"
+            ]}}
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/v1/projects/{{projectId}}/api-keys/{{apiKeyToRevoke}}", "host": ["{{baseUrl}}"], "path": ["v1", "projects", "{{projectId}}", "api-keys", "{{apiKeyToRevoke}}"] }
+          }
+        },
+        {
+          "name": "14. Cross-project access is forbidden",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 403', () => pm.response.to.have.status(403));",
+              "pm.test('error code is FORBIDDEN', () => pm.expect(pm.response.json().error.code).to.eql('FORBIDDEN'));"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/projects/some-other-project-id/api-keys", "host": ["{{baseUrl}}"], "path": ["v1", "projects", "some-other-project-id", "api-keys"] },
+            "description": "Your own {{apiKey}} does not grant access to a project it doesn't belong to."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Templates",
+      "item": [
+        {
+          "name": "15. Create a template",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('templateId', pm.response.json().id);"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"postman-order-shipped\",\n  \"type\": \"order.shipped\",\n  \"email\": {\n    \"subject\": \"Order {{orderNumber}} shipped\",\n    \"html\": \"<p>Hi {{firstName}}, your order is on its way.</p>\"\n  },\n  \"inapp\": {\n    \"title\": \"Shipped!\",\n    \"body\": \"Your order is on its way.\"\n  }\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/templates", "host": ["{{baseUrl}}"], "path": ["v1", "templates"] }
+          }
+        },
+        {
+          "name": "16. Duplicate template name rejected",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 409', () => pm.response.to.have.status(409));"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"postman-order-shipped\",\n  \"type\": \"order.shipped\"\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/templates", "host": ["{{baseUrl}}"], "path": ["v1", "templates"] },
+            "description": "Run '15. Create a template' first in this session."
+          }
+        },
+        {
+          "name": "17. List templates",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/templates", "host": ["{{baseUrl}}"], "path": ["v1", "templates"] }
+          }
+        },
+        {
+          "name": "18. Get template by id",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('has full content fields', () => pm.expect(pm.response.json().emailHtml).to.exist);"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/templates/{{templateId}}", "host": ["{{baseUrl}}"], "path": ["v1", "templates", "{{templateId}}"] }
+          }
+        },
+        {
+          "name": "19. Partial update (subject only)",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('subject updated', () => pm.expect(pm.response.json().emailSubject).to.eql('Updated subject'));",
+              "pm.test('other fields untouched', () => pm.expect(pm.response.json().inappTitle).to.eql('Shipped!'));"
+            ]}}
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": { \"subject\": \"Updated subject\" }\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/templates/{{templateId}}", "host": ["{{baseUrl}}"], "path": ["v1", "templates", "{{templateId}}"] }
+          }
+        },
+        {
+          "name": "20a. Send a notification using this template",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 202', () => pm.response.to.have.status(202));"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"usr_postman_test\",\n  \"type\": \"order.shipped\",\n  \"idempotencyKey\": \"template-in-use-{{templateId}}\",\n  \"data\": {},\n  \"templateId\": \"{{templateId}}\",\n  \"channels\": [\"inapp\"]\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/notifications", "host": ["{{baseUrl}}"], "path": ["v1", "notifications"] },
+            "description": "Makes the template actually 'in use', so the next request can exercise the 409 path."
+          }
+        },
+        {
+          "name": "20b. Delete a template in use is refused",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+              "pm.test('error code is CONFLICT', () => pm.expect(pm.response.json().error.code).to.eql('CONFLICT'));"
+            ]}}
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/v1/templates/{{templateId}}", "host": ["{{baseUrl}}"], "path": ["v1", "templates", "{{templateId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Preferences",
+      "item": [
+        {
+          "name": "21. Set preferences",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('updated count matches', () => pm.expect(pm.response.json().updated).to.eql(2));"
+            ]}}
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"preferences\": [\n    { \"notificationType\": \"order.shipped\", \"channel\": \"email\", \"enabled\": false },\n    { \"notificationType\": \"*\", \"channel\": \"sms\", \"enabled\": false }\n  ]\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/preferences/usr_postman_test", "host": ["{{baseUrl}}"], "path": ["v1", "preferences", "usr_postman_test"] }
+          }
+        },
+        {
+          "name": "22. Get preferences",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('reflects what was just set', () => {",
+              "  const prefs = pm.response.json().preferences;",
+              "  pm.expect(prefs.some(p => p.notificationType === 'order.shipped' && p.enabled === false)).to.be.true;",
+              "});"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/preferences/usr_postman_test", "host": ["{{baseUrl}}"], "path": ["v1", "preferences", "usr_postman_test"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Widget",
+      "item": [
+        {
+          "name": "23. Mint a widget token",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('returns a JWT and an expiry', () => {",
+              "  pm.expect(json.token.split('.')).to.have.lengthOf(3);",
+              "  pm.expect(json.expiresAt).to.exist;",
+              "});"
+            ]}}
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"usr_postman_test\"\n}" },
+            "url": { "raw": "{{baseUrl}}/v1/widget/token", "host": ["{{baseUrl}}"], "path": ["v1", "widget", "token"] },
+            "description": "Use the returned token to connect a socket.io client to ws://localhost:3001/widget — Postman itself can't test the WebSocket, see the README."
           }
         }
       ]
@@ -194,7 +463,7 @@
       "name": "Advanced",
       "item": [
         {
-          "name": "11. Email channel without RESEND_API_KEY",
+          "name": "24. Email channel without RESEND_API_KEY",
           "event": [
             { "listen": "test", "script": { "type": "text/javascript", "exec": [
               "pm.test('Status is 202 (enqueue still succeeds)', () => pm.response.to.have.status(202));",

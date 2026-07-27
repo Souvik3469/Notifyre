@@ -4,11 +4,11 @@
 **Base URL:** `https://api.notifyre.dev/v1` (locally: `http://localhost:3001/v1`)
 **Auth:** `Authorization: Bearer <api_key>` on all endpoints unless marked public
 
-> **Implementation status (Phase 1, mid-build):** this is the full target contract, written before
-> implementation. Only **Notifications** (below) is actually built. Every other section —
-> Templates, User Preferences, Analytics, API Keys, Widget Auth — is still a stub or entirely
-> unimplemented; each is marked 🚧 **Planned, not implemented** at its section heading. Don't build
-> against those yet.
+> **Implementation status (Phase 1, near complete):** Notifications, Projects/API-keys, Templates,
+> User Preferences, and Widget Auth are all built and tested. Only **Analytics** remains 🚧
+> **Planned, not implemented**. One deliberate deviation from the original plan: **Projects/API-key
+> management uses regular API-key auth (self-service), not dashboard session auth** — see the
+> Projects section below for why.
 
 ---
 
@@ -20,12 +20,8 @@
 - Errors follow a consistent shape (see Error Responses section)
 - `userId` is always the developer's opaque string — Notifyre does not manage user accounts
 - All list endpoints support `limit` (default: 50, max: 100) and `cursor` for pagination
-- `status` values are lowercase (`"queued"`, `"delivered"`, `"failed"`, `"partially_delivered"`) —
-  that's the target contract. ⚠️ **Known bug:** `GET /v1/notifications`, `GET
-  /v1/notifications/:id`, and the duplicate-send response currently leak the raw uppercase DB enum
-  (`"DELIVERED"`, `"SENDING"`, etc.) unmapped. Only the fresh-send response on `POST
-  /v1/notifications` currently matches the target. Needs a mapping layer before responses are
-  consistent.
+- `status` values are lowercase (`"queued"`, `"delivered"`, `"failed"`, `"partially_delivered"`)
+  consistently across every endpoint that returns one (send, duplicate-send, list, get-by-id).
 
 ---
 
@@ -49,7 +45,8 @@
 | 401 | `UNAUTHORIZED` | Missing or invalid API key |
 | 403 | `FORBIDDEN` | API key valid but no access to this resource |
 | 404 | `NOT_FOUND` | Resource doesn't exist or belongs to another project |
-| ~~409~~ | ~~`DUPLICATE`~~ | **Decided against.** A duplicate `idempotencyKey` returns `202` with `duplicate: true`, not an error — replaying the same request isn't a conflict, the client gets exactly what it asked for. See `POST /v1/notifications` below. |
+| ~~409~~ | ~~`DUPLICATE`~~ | **Decided against for notifications.** A duplicate `idempotencyKey` returns `202` with `duplicate: true`, not an error — replaying the same request isn't a conflict, the client gets exactly what it asked for. See `POST /v1/notifications` below. |
+| 409 | `CONFLICT` | Still used elsewhere: `DELETE /v1/templates/:id` returns this if the template has been used in notifications |
 | 422 | `UNPROCESSABLE` | Logically invalid (e.g. template not found, no channels enabled) |
 | 429 | `RATE_LIMITED` | Rate limit exceeded |
 | 500 | `INTERNAL_ERROR` | Server error (never exposes internals) |
@@ -107,13 +104,9 @@ same request isn't an error, the client gets back exactly what it already has:
   "duplicate": true
 }
 ```
-> ⚠️ **Known bug, not yet fixed:** the real implementation doesn't return the shape above yet — it
-> currently returns `{ id, status: "SENDING", channelsResolved, duplicate }`, i.e. different field
-> names (`id` vs `notificationId`, `channelsResolved` vs `channels`) and raw uppercase DB enum casing
-> (`"SENDING"` instead of `"delivered"`) than the fresh-send response uses. This is because
-> `notifications.service.ts` hand-shapes the fresh-send response but spreads the raw Prisma row on
-> the duplicate path. The target shape is the one documented above — both paths need to converge on
-> it.
+This now matches the fresh-send response exactly (`notificationId`/`channels`/lowercase `status`) —
+both paths were unified in `notifications.service.ts` (see `notifications.service.spec.ts` for the
+regression tests covering this).
 
 ---
 
@@ -191,13 +184,12 @@ Get a single notification with full delivery timeline.
 
 ---
 
-## Templates 🚧 Planned, not implemented
+## Templates
 
-No controller exists for any of these routes. Templates today can only be created directly in the
-DB (e.g. via `npm run db:studio`) — `notifications.service.ts` reads them with
-`prisma.template.findFirst`, nothing writes them via HTTP. Building this also needs the HTML
-sanitization pass called for in `security/guidelines.md` ("sanitize HTML output... use a whitelist
-allowlist") since template content renders into real emails/in-app HTML.
+Auth: regular `Authorization: Bearer <api_key>`, same as Notifications. Rendered email HTML is
+sanitized against an allowlist at send time (`email.provider.ts`), per `security/guidelines.md` —
+both HTML injected via `{{variable}}` substitution and HTML written directly into the template are
+covered (see `email.provider.spec.ts` for the exact cases tested).
 
 ### `POST /v1/templates`
 Create a notification template.
@@ -242,15 +234,17 @@ Get full template with all content fields.
 Update a template. Partial updates supported (only send fields to change).
 
 ### `DELETE /v1/templates/:templateId`
-Delete a template. Returns 409 if template has been used in notifications.
+Delete a template. Returns `409 CONFLICT` if the template has been used in notifications.
 
 ---
 
-## User Preferences 🚧 Planned, not implemented
+## User Preferences
 
-`RoutingService` (`apps/api/src/modules/routing/routing.service.ts`) reads `UserPreference` rows at
-send time and correctly applies them — that part works. There's just no HTTP surface to write them;
-today the only way to set a preference is a direct DB write via `npm run db:studio`.
+Auth: regular `Authorization: Bearer <api_key>`. `PUT` invalidates `RoutingService`'s 5-minute
+preference cache for every `notificationType` touched, so a write takes effect on the very next
+send — except a `"*"` (wildcard) write, which only clears the `"*"` cache entry itself; any specific
+`notificationType` already cached with the old wildcard value baked in can stay stale for up to 5
+minutes (a deliberate, bounded-staleness trade-off — see the comment in `preferences.service.ts`).
 
 ### `GET /v1/preferences/:userId`
 Get all preferences for a user across notification types.
@@ -361,18 +355,56 @@ Hourly/daily delivery counts for charting.
 
 ---
 
-## API Keys 🚧 Planned, not implemented (Dashboard-only — requires session auth, not API key)
+## Projects & API Keys
 
-`apps/api/src/modules/projects/` is an empty directory — no Project or ApiKey routes exist at all
-today. This is the highest-priority gap: there is currently no way to obtain a working API key
-except `npm run db:seed` (see `packages/database/prisma/seed.ts`), and Phase 2's dashboard can't be
-built against this API until it exists.
+> ⚠️ **Deliberate deviation from the original design.** This section originally specified
+> dashboard-session auth ("Dashboard-only — requires session auth, not API key") for every route
+> here. That's not what's built. Real session auth (Better Auth, login pages) is Phase 2 work that
+> hasn't started, and inventing throwaway session/cookie auth now — before any dashboard exists to
+> use it — would just mean redoing it later. Instead:
+> - **Creating a project is public**, like signing up for Resend or Postmark: one unauthenticated
+>   call returns a working API key immediately.
+> - **Managing that project's keys afterward requires presenting a valid key for that same
+>   project** (the existing `ApiKeyGuard`) — not a session cookie.
+>
+> This means anyone with a valid key for project A can list/create/revoke keys for project A, but
+> never for project B — enforced by `ProjectsService`'s ownership check, not by session identity.
+> When real dashboard auth is eventually built, it can call this same API underneath a login.
+
+### `POST /v1/projects`
+Create a project. **No authentication required.** Creates (or reuses, by email) an owner `User`
+row, the `Project`, and a first API key — all in one call.
+
+**Request:**
+```json
+{ "name": "My First Project", "ownerEmail": "dev@example.com" }
+```
+
+**Response — 201 Created:**
+```json
+{
+  "project": { "id": "proj_uuid", "name": "My First Project", "mode": "test" },
+  "apiKey": {
+    "id": "key_uuid",
+    "name": "Default Key",
+    "key": "nfy_test_xxxxxxxxxxxxxxxxxxxx",
+    "prefix": "nfy_test_xxxx",
+    "createdAt": "2024-03-28T12:00:00.000Z"
+  }
+}
+```
+> `apiKey.key` is returned exactly once. It cannot be retrieved again. New projects always start in
+> `test` mode (`nfy_test_` keys) — there is no endpoint yet to promote a project to `live` mode.
+>
+> Rate limited by IP (10 requests / 15 min) rather than by project, since there's no project yet at
+> the time of the call — see `IpRateLimitGuard`.
 
 ### `GET /v1/projects/:projectId/api-keys`
-List API keys for a project (shows prefix + metadata, never hash).
+List API keys for a project (shows prefix + metadata, never the hash). Auth: a valid key **for
+this same project** — a key from a different project gets `403 FORBIDDEN`.
 
 ### `POST /v1/projects/:projectId/api-keys`
-Generate a new API key.
+Generate an additional API key for a project you already hold a key for.
 
 **Request:**
 ```json
@@ -384,27 +416,23 @@ Generate a new API key.
 {
   "id": "key_uuid",
   "name": "Production Server",
-  "key": "nfy_live_xxxxxxxxxxxxxxxxxxxx",
-  "prefix": "nfy_live_xxxx",
+  "key": "nfy_test_xxxxxxxxxxxxxxxxxxxx",
+  "prefix": "nfy_test_xxxx",
   "createdAt": "2024-03-28T12:00:00.000Z"
 }
 ```
 > `key` is returned exactly once. It cannot be retrieved again.
 
 ### `DELETE /v1/projects/:projectId/api-keys/:keyId`
-Revoke an API key immediately.
+Revoke an API key immediately (sets `revokedAt`; the row isn't deleted).
 
 ---
 
-## Widget Auth (Called from Developer's Backend) 🚧 Planned, not implemented
+## Widget Auth (Called from Developer's Backend)
 
 ### `POST /v1/widget/token`
 Generate a short-lived JWT for authenticating the embeddable widget.
 Auth: API key (server-side call from developer's backend).
-
-> ⚠️ This route doesn't exist yet. The WebSocket gateway it would feed **is** live, though, and
-> already verifies a JWT matching exactly this payload (`{ userId, projectId }`) signed with
-> `JWT_SECRET` — for now, sign one by hand to test the socket (see the README's testing section).
 
 **Request:**
 ```json

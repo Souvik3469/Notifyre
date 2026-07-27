@@ -3,7 +3,7 @@
 **Version:** 1.0
 **Phase:** 0 — Discovery
 
-> **Implementation status (updated Phase 1, mid-build):** this document describes the target design, written before implementation began. Sections below are annotated inline with ⚠️ where the current code diverges from or hasn't yet reached what's described here. Where no annotation appears, treat the section as still-accurate design intent, not necessarily "already built."
+> **Implementation status (Phase 1, near complete):** this document describes the target design, written before implementation began. Sections below are annotated inline with ⚠️ where the current code diverges from or hasn't yet reached what's described here. Where no annotation appears, treat the section as still-accurate design intent, not necessarily "already built."
 
 ---
 
@@ -80,7 +80,9 @@ Supporting Infrastructure:
    - Checks sliding window counter in Redis for this API key
    - Key: ratelimit:{projectId}:{windowStart}
    - Over limit → 429 Too Many Requests
-   - ⚠️ Implemented as a guard class, but not applied to any route yet — no request is currently rate limited
+   - Applied to every project-scoped route (Notifications, Templates, Preferences, Widget) — the
+     one exception is `POST /v1/projects`, which has no project yet at request time and uses a
+     separate per-IP limiter instead (`IpRateLimitGuard`, 10 req / 15 min)
 
 4. NotificationsController
    - ValidationPipe validates body against SendNotificationDto (whitelist: true)
@@ -126,10 +128,8 @@ Widget init: initNotifyre({ projectId, userId, token })
 
 1. Widget calls: POST /v1/widget/token
    (Developer's backend calls this with their API key to generate a short-lived token for the end user)
-   Returns: { widgetToken: "eyJ..." } (signed JWT, 1h TTL, contains userId + projectId)
-   ⚠️ Not implemented yet — no route exists. The WebSocket gateway itself is live and does verify a JWT
-   with this exact payload shape ({ userId, projectId }), so for now a token must be signed by hand
-   with the JWT_SECRET env var to test the socket manually.
+   Returns: { token: "eyJ...", expiresAt } (signed JWT, contains userId + projectId, TTL from
+   JWT_EXPIRES_IN — decoded from the freshly-signed token itself, not recomputed separately)
 
 2. Widget connects: io.connect(WS_URL, { auth: { token: widgetToken } })
 
@@ -207,8 +207,9 @@ nfy:dedup:{projectId}:{idempotencyKey}      → notificationId           TTL: 24
 
 # Rate limiting (sliding window)
 ratelimit:global:{projectId}:{windowTs}     → count                    TTL: 1 min window
-                                             ⚠️ key exists in code, but the guard using it isn't
-                                                wired to any route yet — see section 2, step 3
+ratelimit:ip:{ip}:{windowTs}                → count                    TTL: 15 min window
+                                             (POST /v1/projects only — no project exists yet
+                                              at request time; not in the original design)
 ratelimit:user:{projectId}:{userId}:{channel}:{windowTs} → count       TTL: 1h window
                                              ⚠️ not implemented — design intent only
 
@@ -295,6 +296,6 @@ Splitting api/worker into separate deployable processes is still to be built.
 | Auth (dashboard) | Better Auth | Self-hosted, TypeScript-native, no vendor lock-in — ⚠️ not started, `apps/dashboard` is still the stock Vite scaffold |
 | Validation | Zod (dashboard forms) / class-validator (API) | Runtime validation with TS inference for the dashboard; `apps/api` uses NestJS's own class-validator DTOs, per `guidelines/coding.md` |
 | Logger | Pino | Fastest Node.js logger, structured JSON, low overhead — ⚠️ not wired in yet; `apps/api` currently uses Nest's built-in `Logger` |
-| Testing | Jest + Supertest | `apps/api/package.json` is scaffolded with Jest/ts-jest, not Vitest — ⚠️ no actual `.spec.ts` unit tests exist yet, and the one e2e spec is unmodified Nest CLI boilerplate that doesn't match this app's routes |
+| Testing | Jest + Supertest | `apps/api/package.json` is scaffolded with Jest/ts-jest, not Vitest — the tech-stack decision here superseded the original. 60 unit tests across services/guards/providers, plus a real e2e suite hitting Postgres+Redis (`apps/api/test/app.e2e-spec.ts`), covering the create-project → send-notification flow end to end |
 | Linting | ESLint + Prettier | Standard, auto-enforced |
-| CI | GitHub Actions | Free, sufficient, familiar — ⚠️ not set up yet, no `.github/` directory exists |
+| CI | GitHub Actions | `.github/workflows/ci.yml` — Postgres + Redis service containers, migrate deploy, lint, unit tests, e2e tests, on every push/PR to `main` |
