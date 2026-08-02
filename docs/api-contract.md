@@ -4,11 +4,10 @@
 **Base URL:** `https://api.notifyre.dev/v1` (locally: `http://localhost:3001/v1`)
 **Auth:** `Authorization: Bearer <api_key>` on all endpoints unless marked public
 
-> **Implementation status (Phase 1, near complete):** Notifications, Projects/API-keys, Templates,
-> User Preferences, and Widget Auth are all built and tested. Only **Analytics** remains 🚧
-> **Planned, not implemented**. One deliberate deviation from the original plan: **Projects/API-key
-> management uses regular API-key auth (self-service), not dashboard session auth** — see the
-> Projects section below for why.
+> **Implementation status (Phase 1, complete):** every endpoint documented below — Notifications,
+> Projects/API-keys, Templates, User Preferences, Widget Auth, and Analytics — is built and tested.
+> One deliberate deviation from the original plan: **Projects/API-key management uses regular
+> API-key auth (self-service), not dashboard session auth** — see the Projects section below for why.
 
 ---
 
@@ -301,10 +300,11 @@ Set channel preferences for a user. Upserts (creates or updates).
 
 ---
 
-## Analytics 🚧 Planned, not implemented
+## Analytics
 
-No `analytics` module exists in `apps/api/src/modules/`. `delivery_logs` has everything needed to
-compute these aggregates once this is built.
+`sent`/`delivered`/`failed` are computed from terminal-state `delivery_logs` rows only (`DELIVERED`,
+`FAILED`, `BOUNCED`) — the transient `SENDING` row that precedes each isn't counted as a separate
+event. `BOUNCED` is folded into `failed` for these aggregates rather than broken out separately.
 
 ### `GET /v1/analytics/overview`
 Aggregate delivery stats for the project.
