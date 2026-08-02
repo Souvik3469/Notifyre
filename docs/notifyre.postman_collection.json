@@ -479,6 +479,56 @@
           }
         }
       ]
+    },
+    {
+      "name": "Analytics",
+      "item": [
+        {
+          "name": "25. Overview",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('has totals with a deliveryRate', () => {",
+              "  pm.expect(json.totals).to.have.all.keys('sent', 'delivered', 'failed', 'deliveryRate');",
+              "});",
+              "pm.test('reflects notifications sent earlier in this run', () => pm.expect(json.totals.sent).to.be.above(0));"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/analytics/overview", "host": ["{{baseUrl}}"], "path": ["v1", "analytics", "overview"] },
+            "description": "Run after Happy Path / Templates / Advanced so there's real delivery_logs data to aggregate. Only counts terminal-state rows (DELIVERED/FAILED/BOUNCED) — add ?channel=inapp or ?from=...&to=... to filter."
+          }
+        },
+        {
+          "name": "26. Timeseries",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('defaults to day granularity', () => pm.expect(json.granularity).to.eql('day'));",
+              "pm.test('series is an array of buckets', () => pm.expect(json.series).to.be.an('array'));"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/analytics/timeseries?granularity=day", "host": ["{{baseUrl}}"], "path": ["v1", "analytics", "timeseries"], "query": [{ "key": "granularity", "value": "day" }] }
+          }
+        },
+        {
+          "name": "27. Invalid granularity rejected",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+            ]}}
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/v1/analytics/timeseries?granularity=week", "host": ["{{baseUrl}}"], "path": ["v1", "analytics", "timeseries"], "query": [{ "key": "granularity", "value": "week" }] }
+          }
+        }
+      ]
     }
   ]
 }
