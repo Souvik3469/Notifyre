@@ -15,6 +15,7 @@ import { ProjectsModule } from './modules/projects/projects.module';
 import { TemplatesModule } from './modules/templates/templates.module';
 import { PreferencesModule } from './modules/preferences/preferences.module';
 import { WidgetModule } from './modules/widget/widget.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { ProvidersModule } from './providers/providers.module';
 import { WorkersModule } from './workers/workers.module';
 import { WebsocketModule } from './websocket/websocket.module';
@@ -60,6 +61,7 @@ import { WebsocketModule } from './websocket/websocket.module';
     TemplatesModule,
     PreferencesModule,
     WidgetModule,
+    AnalyticsModule,
     ProvidersModule,
     WorkersModule,
     WebsocketModule,
