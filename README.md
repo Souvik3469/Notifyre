@@ -5,11 +5,11 @@ channel (email, in-app, push, SMS), with queuing, retries, dedup, preference-awa
 delivery tracking. See `.claude/CLAUDE.md` for the full product context, and `docs/` for the Phase 0
 design artifacts (PRD, system design, DB schema, API contract).
 
-**Current phase:** Phase 1 — Foundation & Core Engine, near complete. Notifications,
-Projects/API-keys (self-service — see below), Templates, User Preferences, and Widget Auth are all
-implemented and tested (60 unit tests + a real e2e suite, CI on every push). Only Analytics remains
-unbuilt on the API side; the dashboard, the widget, and the SDK (Phase 2) haven't started. See
-`docs/api-contract.md` for the full picture.
+**Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
+Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
+Analytics are all implemented and tested (69 unit tests + a real e2e suite + a 29-request/50-assertion
+Postman/Newman run, CI on every push). The dashboard, the widget, and the SDK (Phase 2) haven't
+started. See `docs/api-contract.md` for the full picture.
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
@@ -23,7 +23,9 @@ Phase 2 work, and there's no dashboard yet to log into. See the "Projects & API 
 ## Prerequisites
 
 - Node.js 20+
-- Docker (for local Postgres + Redis)
+- Docker Desktop (for local Postgres + Redis) — the **app**, not just the CLI, needs to be running.
+  `docker compose` commands fail with `Cannot connect to the Docker daemon` if Docker Desktop itself
+  isn't open, even if it's installed.
 - npm (this repo uses npm workspaces, not pnpm)
 
 ---
@@ -31,6 +33,12 @@ Phase 2 work, and there's no dashboard yet to log into. See the "Projects & API 
 ## Setup
 
 ```bash
+# 0. Make sure Docker Desktop is actually running (not just installed)
+docker info
+# If that errors with "Cannot connect to the Docker daemon at unix:///...", open the Docker
+# Desktop app first (macOS: `open -a Docker`) and wait ~10-20s for it to finish starting, then
+# re-run `docker info` until it succeeds before continuing.
+
 # 1. Install dependencies
 npm install
 
@@ -38,6 +46,10 @@ npm install
 #    (Postgres is on 5433, not 5432, in case you already have a native Postgres
 #    running locally — check with `lsof -i :5432` if you're not sure.)
 docker compose up -d
+
+# Confirm both containers report "healthy" before moving on — the healthcheck matters,
+# a container can show "Up" before Postgres/Redis inside it can actually accept connections:
+docker compose ps
 
 # 3. Generate the Prisma client
 npm run db:generate
@@ -60,39 +72,218 @@ cd apps/api && npm run dev
 # → API docs (Swagger) at http://localhost:3001/docs
 ```
 
-Day to day, only step 6 is needed — steps 3–5 are one-time, or repeat step 3 whenever
+Day to day, only steps 0, 2, and 6 are needed — 3–5 are one-time, or repeat step 3 whenever
 `packages/database`'s schema changes.
 
 To stop: `Ctrl+C` the API, then `docker compose down` (add `-v` only if you want to wipe the DB/Redis
-volumes).
+volumes — you'll need to redo steps 4–5 afterward if you do).
+
+**Port already in use?** If `npm run dev` fails with `EADDRINUSE` on 3001, something else (often a
+leftover `nest start --watch` from a previous session) is still bound to it:
+```bash
+lsof -i :3001            # find the PID
+kill -9 <PID>             # or: lsof -ti :3001 | xargs kill -9
+```
+
+---
+
+## Environment variables — where each one actually comes from
+
+There are **two different env-loading mechanisms** depending on whether you're local or in CI:
+
+| Context | Mechanism |
+|---|---|
+| **Local dev** | One real file: `/Notifyre/.env` (gitignored). `apps/api/.env` and `packages/database/.env` are **symlinks** to it (`../../.env`) — NestJS's `ConfigModule` and the Prisma CLI each only look for `.env` in their own working directory, so without the symlinks neither would see it. |
+| **CI** | No `.env` file exists at all. Every variable is set directly in `.github/workflows/ci.yml`'s `env:` block, which becomes real `process.env` for every step — `ConfigModule` and Prisma read `process.env` regardless of whether a `.env` file put it there. |
+
+Full variable list and who actually reads each one:
+
+| Variable | Read by | Local value | CI value |
+|---|---|---|---|
+| `DATABASE_URL` | Prisma (client + CLI) | `postgresql://notifyre:notifyre_dev@localhost:5433/notifyre` | same, but port **5432** (CI has no local-Postgres conflict to dodge) |
+| `REDIS_URL` | `RedisModule`, `BullModule`, `CacheModule` (Keyv) | `redis://localhost:6379` | `redis://localhost:6379` |
+| `JWT_SECRET` / `JWT_EXPIRES_IN` | `JwtModule` (widget tokens) | placeholder | CI placeholder |
+| `API_PORT` | `main.ts` | `3001` | `3001` (unused — CI never boots the server, only runs tests) |
+| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | `EmailProvider` | placeholder → email sends fail on purpose (see the Advanced test case below) | same placeholder |
+| `CORS_ORIGINS` | `main.ts` | dashboard origin | unused in CI |
+| `NODE_ROLE`, `API_KEY_SECRET` | read into config, **used nowhere else** | required to boot, but dead config — don't spend test time on them | same |
+
+---
+
+## Architecture — how the pieces actually connect
+
+```
+npm run dev (apps/api)
+  → main.ts: ValidationPipe → Socket.io adapter → CORS → Swagger → listen(3001)
+  → app.module.ts boots infra FIRST, then feature modules:
+      RedisModule ─┬─→ BullModule (queue backend)
+                   ├─→ CacheModule (Keyv + @keyv/redis — auth cache, dedup, rate-limit, prefs cache)
+                   └─→ NotificationsGateway (raw ioredis .duplicate() for pub/sub, separate from the above)
+      JwtModule (global) → used by WidgetService (mint) + NotificationsGateway (verify)
+      Feature modules: Notifications, Projects, Templates, Preferences, Widget, Analytics
+```
+
+**`prisma` (from `@notifyre/database`) is a bare singleton, not a NestJS-injected provider.** Every
+service does `import { prisma } from '@notifyre/database'` and calls it directly — it isn't in any
+module's `providers` array. That's why `ApiKeyGuard`, `NotificationsGateway`, and every
+`*.service.ts` can all reach the DB without threading Prisma through constructors. The trade-off:
+it's outside Nest's lifecycle, which is exactly why `NotificationsGateway` needs its own
+`onModuleDestroy` to close its Redis subscriber, and the e2e test's teardown manually calls
+`prisma.$disconnect()` — `app.close()` doesn't know about either of them.
+
+**A request's real path**, using `POST /v1/notifications` as the concrete example:
+```
+1. ApiKeyGuard: SHA-256 hash the bearer token → check Redis (auth:apikey:{hash}, 5min TTL)
+   → cache miss → prisma.apiKey.findUnique → attach req.project → cache it
+2. RateLimitGuard: Redis INCR on ratelimit:global:{projectId}:{windowStart}, 100/min cap
+3. Controller: ValidationPipe validates SendNotificationDto (whitelist, forbid unknown fields)
+4. NotificationsService.send():
+   - dedup check: Redis get nfy:dedup:{projectId}:{idempotencyKey}
+   - prisma.notification.create() → status QUEUED
+   - notificationQueue.add() → BullMQ job in Redis
+   - returns 202 immediately — everything below happens async
+5. NotificationWorker.process() picks up the job:
+   - RoutingService.resolve() — checks UserPreference (cached 5min under prefs:{projectId}:{userId}:{type})
+   - ProviderFactory.getProvider(channel) → EmailProvider or InAppProvider
+   - DeliveryService.log() writes a delivery_logs row at SENDING, then DELIVERED/FAILED
+6. If channel = inapp: InAppProvider publishes to Redis pub/sub channel notify:{userId}
+   → NotificationsGateway (subscribed to notify:* since boot) → Socket.io room room:{userId}
+```
+That's also exactly the data **Analytics** reads back out of (`delivery_logs`) and what
+**`mark_read`** writes into (`notifications.read_at`).
+
+---
+
+## Docker — what's actually running
+
+```
+docker-compose.yml → 2 services, both with healthchecks so `docker compose up -d` doesn't
+report "running" before they can actually accept connections:
+  postgres:16-alpine   → host 5433 → container 5432
+  redis:7-alpine       → host 6379 → container 6379
+```
+No app containers — `apps/api` runs on the host via `npm run dev`, not in Docker. That's a
+deliberate scope choice (this is dev infra, not a prod deployment setup) — `docs/system-design.md`'s
+deployment section describes a *future* Railway/Render target where `apps/api` would run as its own
+service, separate from this local compose file.
+
+**Why local Postgres is on 5433, not 5432:** a native (non-Docker) Postgres was already running on
+this Mac on 5432 for something unrelated. `docker-compose.yml` remaps `5433:5432` so the container
+doesn't fight it. CI has no such conflict, so its Postgres service uses the real default `5432` —
+that's not an inconsistency, it's two different machines with two different constraints.
+
+---
+
+## CI/CD — exact breakdown of `.github/workflows/ci.yml`
+
+```yaml
+on: push to main, and every PR                    # runs on every push/PR, not just merges
+services:
+  postgres  (5432, health-checked before steps run)
+  redis     (6379, health-checked before steps run)
+env: { DATABASE_URL, REDIS_URL, JWT_SECRET, ... }  # real process.env for every step below
+
+steps:
+  1. checkout
+  2. setup-node@20, cache: npm             # caches node_modules between runs
+  3. npm ci                                # clean install from package-lock.json
+  4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
+  5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
+  6. npm run lint --workspace=@notifyre/api
+  7. npm test --workspace=@notifyre/api           # 69 unit tests, mocked prisma
+  8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
+```
+Step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw `.ts` —
+without building it first, `apps/api` can't `require()` it. Step 5 uses `migrate deploy` specifically
+because `migrate dev` prompts for a migration name interactively and hangs forever in a
+non-interactive CI shell.
 
 ---
 
 ## Testing it
 
-**Automated:** from `apps/api`, `npm test` runs 60 unit tests (services, guards, providers —
-mocked DB/Redis), and `npm run test:e2e` runs a real integration suite against Postgres + Redis
-(the create-project → send-notification flow, auth rejection, validation). Both also run in CI
-(`.github/workflows/ci.yml`) on every push/PR to `main`.
+### Automated
+From `apps/api`:
+- `npm test` — 69 unit tests (services, guards, providers — mocked DB/Redis)
+- `npm run test:e2e` — 7 e2e tests against **real** Postgres + Redis (create-project →
+  send-notification flow, auth rejection, validation)
 
-**Manually via Postman:** a ready-to-import collection lives at
-[`docs/notifyre.postman_collection.json`](docs/notifyre.postman_collection.json) — covers the happy
-path (send → list → get-by-id) plus the main validation/auth edge cases, with assertions built in.
-Import it, set the collection's `apiKey` variable to a key (from `npm run db:seed` or `POST
-/v1/projects`), and run the **Happy Path** folder first (it captures `notificationId`/
-`idempotencyKey` for the later requests).
+Both also run in CI on every push/PR to `main`.
 
-**WebSocket / real-time in-app channel** — mint a token via the real endpoint:
+### Manually via Postman
+A ready-to-import collection lives at
+[`docs/notifyre.postman_collection.json`](docs/notifyre.postman_collection.json) — 27 requests
+across 9 folders (Setup, Happy Path, Edge Cases, Projects & API Keys, Templates, Preferences,
+Widget, Advanced, Analytics), fully self-bootstrapping (no manual key-pasting — run **`0. Setup`**
+first and every other request uses the key/project it captures).
+
+To run the *entire* collection non-interactively and get a pass/fail summary (useful after any
+change, to confirm nothing regressed):
 ```bash
-curl -X POST http://localhost:3001/v1/widget/token \
-  -H "Authorization: Bearer nfy_test_..." -H "Content-Type: application/json" \
-  -d '{"userId":"usr_smoketest"}'
-```
-```js
-io('http://localhost:3001/widget', { auth: { token } }).on('notification', console.log)
+npx --yes newman run docs/notifyre.postman_collection.json
 ```
 
-To inspect/edit DB rows directly (e.g. to test an expired API key): `npm run db:studio`.
+### The guided walkthrough — Postman + Prisma Studio + logs, side by side
+
+Open three things at once: **Postman**, a browser tab on `npm run db:studio`, and the terminal
+where `npm run dev` is printing logs. Then work through the collection folder by folder:
+
+**Setup** — run `0. Create project` once. Check **`users`**: a new row with a random
+`password_hash` (unusable placeholder — no real login exists yet). Check **`projects`**:
+`mode = 'test'`. Check **`api_keys`**: `key_hash` is a SHA-256 hex string, never the raw key Postman
+captured — that's `ApiKeyGuard`'s whole point.
+
+**Happy Path** —
+1. `1. Send notification` → `202`. Check `notifications` immediately: already a row, `status =
+   QUEUED`. Proves the response returned *before* delivery happened.
+2. Watch the API log for `NotificationsService — Notification <id> queued...`, then refresh the
+   `notifications` row: `SENDING` → `DELIVERED` within ~1s.
+3. Check **`delivery_logs`** — two rows for this one notification (`SENDING`, then `DELIVERED`,
+   `channel = inapp`, `provider = socket`). This is `DeliveryService.log()` firing on each state
+   transition.
+4. `2. List` / `3. Get by id` → API's `status` field is lowercase (`"delivered"`) while the raw DB
+   row is uppercase (`DELIVERED`) — that mapping is deliberate, done in `notifications.service.ts`.
+
+**Edge Cases** — no DB cross-check needed, all rejections never reach Prisma. Worth a glance after
+`4. Duplicate idempotencyKey`: `notifications` row count is still **one**, confirming dedup
+prevented a second insert rather than just hiding it in the response.
+
+**Projects & API Keys** — after `12. Create an additional API key`, `api_keys` has two rows, same
+`project_id`. After `13. Revoke that key`, that row's `revoked_at` is now set — **not deleted**
+(matches "rotate by creating new + invalidating old, never modifying in place," applied to
+revocation too). `14. Cross-project access is forbidden` has nothing to check in Studio — it's
+`ProjectsService.assertOwnership()`, a pure in-memory comparison.
+
+**Templates** — after `15. Create a template`, check `templates`: `email_html` is stored **raw**,
+exactly as sent (`<p>Hi {{firstName}}...`). Sanitization happens at *render* time, not storage —
+you can't observe the sanitized output in Studio (it only exists transiently inside
+`EmailProvider.send()`), but `email.provider.spec.ts`'s 5 tests prove it strips `<script>` tags.
+After `20a.`, check `notifications`: `template_id` is set on that row — which is exactly what makes
+`20b.`'s delete attempt return `409` (`prisma.notification.count({ where: { templateId }})` finds it
+in use).
+
+**Preferences** — after `21. Set preferences`, `user_preferences` has two new rows for
+`usr_postman_test`. Optionally go further: send a fresh notification for that user with
+`type: "order.shipped"` and no `channels` override (so preference routing actually applies) — since
+you just disabled `order.shipped`/`email`, the resulting `channelsResolved` should exclude `email`.
+
+**Widget** — Postman only gets you the JWT. To see real delivery:
+```js
+const { io } = require('socket.io-client')
+const socket = io('http://localhost:3001/widget', { auth: { token: '<paste the token>' } })
+socket.on('notification', console.log)
+```
+Send a fresh notification for that same `userId` via Postman and watch the event arrive live — this
+hop (`notify:{userId}` → Redis pub/sub → `NotificationsGateway` → Socket.io room) never touches
+Postgres at all.
+
+**Advanced** — after running it, check `delivery_logs`: a `FAILED` row, `channel = email`,
+`error_message` populated with Resend's actual rejection (since `RESEND_API_KEY` is a placeholder —
+intended failure path, not a bug).
+
+**Analytics** — run these **last**, after everything above. `overview`'s `totals.sent` should
+roughly match the total terminal `delivery_logs` rows you've watched accumulate all along. If the
+numbers don't line up with what you saw in Studio, that's a real bug worth reporting.
 
 ---
 
@@ -104,7 +295,7 @@ lookup table.
 
 ```
 apps/
-  api/          NestJS backend — the notification engine (Phase 1, near complete)
+  api/          NestJS backend — the notification engine (Phase 1, complete)
   dashboard/    Customer control plane — scaffolded with Vite + React (not Next.js — the original
                 plan changed; CLAUDE.md/hld.md/system-design.md are reconciled), not started
   widget/       Embeddable notification bell (not started)
