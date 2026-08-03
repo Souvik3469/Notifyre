@@ -3,7 +3,9 @@
 Notification infrastructure as a service — one API call, and Notifyre routes it to the right
 channel (email, in-app, push, SMS), with queuing, retries, dedup, preference-aware routing, and
 delivery tracking. See `.claude/CLAUDE.md` for the full product context, and `docs/` for the Phase 0
-design artifacts (PRD, system design, DB schema, API contract).
+design artifacts (PRD, system design, DB schema, API contract). For *why* the implementation
+diverged from those original designs — and when — see
+[`docs/decision-log.md`](docs/decision-log.md).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and

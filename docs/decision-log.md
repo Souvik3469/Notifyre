@@ -1,0 +1,178 @@
+# Decision Log
+
+A chronological record of *why* Notifyre's implementation diverged from what the Phase 0 docs
+(`prd.md`, `system-design.md`, `db-schema.md`, `api-contract.md`) originally planned — and, where
+relevant, why it didn't.
+
+**This is not where current-state truth lives.** For "what does the system actually do right now,"
+read `system-design.md` / `api-contract.md` / `db-schema.md` / `hld.md` / `features.md` — each has
+been annotated in place with ⚠️ notes wherever reality differs from the original plan. This log is
+the narrative *why* behind those annotations: the reasoning, the alternative considered, the date it
+happened. Cross-referenced from here; not duplicated.
+
+**Maintenance rule:** append new entries as decisions happen. Never edit old entries except to fix a
+factual error in what was recorded — this is a log, not a living doc. Newest at the bottom, oldest at
+the top, so it reads as a story front-to-back.
+
+---
+
+## 2026-05-25 — Phase 0 written
+
+`prd.md`, `competitive-analysis.md`, `system-design.md`, `db-schema.md`, `api-contract.md` written
+before any code. Baseline everything below is measured against.
+
+---
+
+## 2026-05-28 — Framework: Fastify → NestJS
+
+Before implementation started, the backend framework choice was reversed from an earlier Fastify
+plan to NestJS (commit `ccdd628`). Predates this log's author's involvement in the project, but
+recorded here since it's the first real pivot and the pattern — decide, then update docs to match —
+repeats throughout.
+
+---
+
+## 2026-05-28 to 2026-06-07 — Initial Phase 1 build
+
+Monorepo scaffolding (Turborepo, Docker, Prisma schema, shared types), then NestJS bootstrap, auth +
+rate-limit guards, the notifications send endpoint, routing service, delivery logging, providers,
+the notification worker, and the WebSocket gateway — built in that order, closely matching the
+original plan. No major drift yet; the scaffold was never actually run end-to-end at this point.
+
+---
+
+## 2026-07-26 — The scaffold had never actually booted
+
+Picking the project back up after a gap, the very first `npm install && npm run dev` failed outright
+— eight separate boot blockers, none of them "the plan changed," all of them "this was never
+verified to run":
+- `CacheModule` configured with `store: 'redis'` (a bare string) — invalid for the installed
+  cache-manager version; fixed by moving to Keyv + `@keyv/redis` (and bumping cache-manager 5→7 to
+  match `@nestjs/cache-manager`'s actual peer requirement).
+- A stale `keyv@4` hoisted from eslint's `flat-cache` was shadowing the `keyv@5` the cache module
+  needs — fixed with a root-level `overrides` pin.
+- No `packageManager` field — Turborepo refused to run at all.
+- `packages/types` / `packages/database` shipped raw `.ts` as their `package.json` `"main"` — fine
+  for the compiler, unusable by plain Node at runtime. Added a real `tsc` build step to each.
+- Two genuine TypeScript errors (a Prisma `Json` type mismatch, a `Map` inferred to the wrong type).
+- No seed script and no Projects/API-key endpoints existed — `npm run db:seed` added as an interim
+  way to get a usable API key.
+- Local port conflicts: a native (non-Docker) Postgres already on 5432, and later an unrelated
+  project's Vite dev server spilling onto 3001 — both resolved by moving *this* project's services
+  to different ports, not touching the other processes.
+
+None of this was "the plan changed" — it was "the plan was never actually executed end-to-end
+before now." Fully documented in `system-design.md` §9 (tech stack table) and `README.md`.
+
+---
+
+## 2026-07-27 — First docs reconciliation pass + two real drifts
+
+Added `README.md` (didn't exist — no run instructions lived anywhere in the repo), and annotated
+`system-design.md`/`api-contract.md`/`db-schema.md` in place with the actual current behavior
+wherever it diverged from the original design (RateLimitGuard not wired, no per-user rate limiting,
+no `schedule`/`frequency` preference fields, no `DEAD_LETTER` status, real BullMQ backoff timing,
+`NODE_ROLE` not branching anything, `db-schema.md`'s embedded schema copy resynced with real
+`schema.prisma` — it had drifted, missing `onDelete: Cascade` on five relations).
+
+Two decisions made the same session:
+- **Duplicate `idempotencyKey` sends → `202`, not the documented `409`.** Decided as the permanent,
+  correct contract, not just observed drift: replaying an idempotent request isn't a conflict, the
+  client gets back exactly what it already has. Most idempotent APIs (Stripe included) do the same.
+- **`mark_read` now actually persists.** The gateway code had a comment claiming read-state was
+  "handled via HTTP API for durability" — that HTTP endpoint never existed, so `mark_read` was a
+  pure no-op beyond echoing an ack. Added `Notification.readAt` (new migration) and had the
+  WebSocket handler persist it directly, scoped to the connected socket's own `userId`/`projectId`
+  (an `updateMany`, not `update` — a mismatched id silently no-ops instead of leaking or throwing).
+
+Also found and fixed a genuine bug while smoke-testing: the fresh-send and duplicate-send responses
+used different field names and status casing for the same conceptual data (`id` vs `notificationId`,
+`channelsResolved` vs `channels`, raw uppercase DB enum vs a hand-picked lowercase literal). Not a
+planned-vs-actual drift — just an inconsistency from the two code paths being written at different
+times. Normalized both to one shape.
+
+---
+
+## 2026-07-28 — Phase 1 built out, and the biggest architectural fork of the project
+
+The single largest implementation session. In order:
+
+**Dashboard stack — Next.js (planned) → Vite + React + React Router (actual), confirmed permanent.**
+The dashboard had already been scaffolded with Vite before this session (nobody had reconciled the
+docs against it), but this is where it got confirmed as the real, permanent decision rather than an
+oversight to fix. `CLAUDE.md`, `hld.md`, `system-design.md`, and `.claude/guidelines/coding.md`'s
+React section were all updated to match — the latter's Server-Components/Route-Handlers guidance
+was actively wrong for a client-rendered SPA, not just incomplete.
+
+**Projects/API-key auth — dashboard session auth (planned) → public self-service API-key auth
+(actual), a deliberate deviation, not a shortcut.** `api-contract.md` documented these routes as
+requiring session auth (Better Auth, login pages) — but that's genuinely Phase 2 work, and there was
+no dashboard to log into yet. Rather than fake session auth prematurely or leave Projects/API-keys
+unbuilt, `POST /v1/projects` was built as an open, public endpoint (like signing up for Resend or
+Postmark) that returns a project + working key in one call; managing that project's keys afterward
+requires presenting a valid key for that same project, not a session. This means the dashboard, when
+it's eventually built, calls the same public API rather than needing a separate bootstrap path.
+
+**Toolchain drifts reconciled as permanent, not reverted:** pnpm (planned) → npm (actual, already
+committed with a lockfile — reverting would be pure churn for no benefit); Vitest (planned) → Jest
+(actual, matches what `nest new` scaffolds by default).
+
+**HTML sanitization — a new security implementation, not a drift.** `security/guidelines.md` always
+required allowlist sanitization of template output; this was the session it actually got built:
+`template.renderer.ts` HTML-escapes every substituted `{{variable}}` value (protects against
+injection via attacker-controlled `data`), and `email.provider.ts` additionally runs the final
+rendered HTML through `sanitize-html` with an allowlist before sending (defense in depth for the
+template author's own markup). `inapp.provider.ts` also picked up a scheme check rejecting
+`javascript:`/`data:` action URLs.
+
+**Everything else built this session:** Templates CRUD, Preferences CRUD (with the necessary but
+previously-missed detail that writes must invalidate `RoutingService`'s 5-minute preference cache,
+or a just-changed preference wouldn't take effect for up to 5 minutes), the widget token endpoint,
+`RateLimitGuard` finally wired to the notifications route (it had existed, unused, since May), 69
+unit tests + a real e2e suite (replacing Nest CLI's stale default boilerplate, which checked for a
+`GET /` route that didn't exist and would have failed if anyone ever ran it), and CI
+(`.github/workflows/ci.yml`) — the first time automated tests ran anywhere but a developer's laptop.
+
+Fixing the *first* real `npm run lint` pass (never run in CI before) also surfaced that
+`notification.worker.ts` — written back in June, untouched since — already had unused-import and
+unsafe-`any` errors. Not new drift, just never-checked debt from before this log existed.
+
+---
+
+## 2026-08-02 — Analytics: async write-path (planned) → direct read-time aggregation (actual)
+
+`system-design.md` designed `analytics.queue` as an async write-path optimization (batch-insert
+delivery events into a separate `analytics` table every 30s, explicitly flagged "nice to have").
+What actually got built for `GET /v1/analytics/overview` and `/timeseries` is simpler: both read
+straight from `delivery_logs` at query time (a Prisma `groupBy` for overview, `$queryRaw` +
+`date_trunc` for the timeseries buckets) — no queue, no separate table. The documented queue remains
+a valid *future* optimization if read-time aggregation ever becomes a bottleneck, not a prerequisite
+for what's live today. This closed out Phase 1 — every endpoint in `api-contract.md` is now built
+and tested.
+
+---
+
+## 2026-08-02 to 2026-08-03 — Full documentation audit, including the agent prompts themselves
+
+With Phase 1 complete, did a full sweep of every doc in the repo (not just the ones already
+reconciled) against actual file paths. `hld.md` and `features.md` had drifted significantly since
+neither had been touched since Phase 0 — both assumed a flat `apps/api/src/services/` and
+`apps/api/src/lib/` structure that was never real; actual services live under `modules/<domain>/`,
+there's no `lib/` folder (hashing and errors live inline / under `common/`), and `queues/` +
+`modules/auth/` exist as empty, unused leftover scaffolding. Also found: `modules/widget/` (built
+2026-07-28) had no entry anywhere in either doc.
+
+Two of the files audited — `.claude/agents/coder.md` and `.claude/agents/reviewer.md` — are literal
+prompt templates for future coding/reviewing agents, which makes their accuracy higher-stakes than a
+reference doc: wrong content there doesn't just mislead a reader, it actively causes a future agent
+to write wrong code. Both referenced the same stale Next.js/`lib/crypto.ts`/`lib/logger.ts` paths,
+plus one instance of `*.test.ts` where Jest's configured `testRegex` only ever picks up `*.spec.ts`
+— a future agent following that instruction literally would have written tests that silently never
+ran.
+
+**Import style — `@/` alias (planned) → relative imports (actual), reconciled as permanent.**
+`coding.md` had always said imports should use an absolute `@/` alias; every file in the codebase
+(60+, zero exceptions) uses relative imports instead, matching NestJS CLI's default convention. The
+alias is even configured in `tsconfig.json` but has never once been invoked. Rather than treat 60
+consistent files as a violation to fix, the guideline was updated to match reality — reconciling the
+doc, not the code, following the same logic as the pnpm/Vitest decisions above.
