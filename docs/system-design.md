@@ -244,6 +244,10 @@ digest.queue (Phase 3)
 analytics.queue (nice to have — async write path)
   - Offloads delivery event writes from hot path
   - Batch inserts to analytics table every 30s
+  - ⚠️ Not built, and distinct from what Analytics actually is today: `GET /v1/analytics/overview`
+    and `/timeseries` are live (Phase 1), reading straight from `delivery_logs` at query time —
+    no separate `analytics` table, no async write-path queue. This queue would be a later
+    optimization if the read-time aggregation ever becomes a bottleneck, not a prerequisite.
 ```
 
 ---
