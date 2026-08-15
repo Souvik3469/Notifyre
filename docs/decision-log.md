@@ -307,3 +307,37 @@ preview substitution) → confirm it appears in the list → open it for edit an
 prefilled from a real `GET /v1/templates/:id` (not just the just-created in-memory state) → change
 the name and save → confirm the change reflected in the list → delete → confirm the list returns to
 its empty state. Zero console errors across the whole run.
+
+---
+
+## 2026-08-15 — Dashboard: Preferences UI built (three of four planned screens now complete)
+
+Last of the dashboard screens tackled deliberately in order (Templates, then Preferences, then
+Settings) rather than left for whichever came up next. Preferences behaves differently from every
+other dashboard screen so far: a preference set belongs to one opaque end-user (`userId`), not to
+the project as a whole, so there's no meaningful "list everything" view the way Notifications or
+Templates have. The UI reflects that directly — an explicit `userId` lookup (submit-to-load, not a
+live filter like Notifications' `userId` box) gates everything else on the page; nothing renders
+until a lookup has actually been submitted.
+
+**Local edit state, explicit save — not autosave-per-toggle.** The loaded preference list is copied
+into local component state (`rows`) and edited there (add row, edit `notificationType`/`channel`,
+toggle `enabled`, remove row) before a single "Save changes" button `PUT`s the entire array in one
+call — matching `preferences.service.ts`'s `upsertMany` contract, which already expects and handles
+a full list rather than one-row-at-a-time patches. Rows with a blank `notificationType` are filtered
+out client-side before the request, so an in-progress "Add rule" row never reaches the server as
+invalid input.
+
+**Round-trip verified deliberately, not just "save returned 200."** Since `PUT /v1/preferences/:userId`
+only returns `{userId, updated}` — not the saved list — proving the save actually persisted required
+more than checking the response: the Playwright pass reloads the page (fresh React state) and issues
+a completely new `GET` for the same `userId`, confirming the rule that was just added is still there.
+This is the same category of check as the templates edit-prefill verification: trusting a mutation's
+own success response isn't enough when the goal is confirming server-side persistence.
+
+Verified live: load a brand-new `userId` (empty state, "No rules yet") → add a rule (type, channel,
+enabled toggle) → save → confirm the "Saved." confirmation → full page reload → look up the same
+`userId` again → confirm the rule round-tripped through the real API. Zero console errors.
+
+Remaining dashboard scope, per the 2026-08-15 SDK-entry sequencing: only the project/API-key
+settings screen is left unbuilt.
