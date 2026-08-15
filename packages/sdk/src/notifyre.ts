@@ -7,6 +7,7 @@ import type {
   NotificationDetail,
   CreateProjectInput,
   CreateProjectResult,
+  CurrentProjectResult,
   ApiKeySummary,
   ApiKeyIssued,
   CreateTemplateInput,
@@ -81,6 +82,14 @@ class PreferencesResource {
   }
 }
 
+class ProjectsResource {
+  constructor(private readonly http: HttpClient) {}
+
+  getCurrent(): Promise<CurrentProjectResult> {
+    return this.http.request('GET', 'projects/me')
+  }
+}
+
 class ApiKeysResource {
   constructor(private readonly http: HttpClient) {}
 
@@ -121,6 +130,7 @@ export class Notifyre {
   readonly notifications: NotificationsResource
   readonly templates: TemplatesResource
   readonly preferences: PreferencesResource
+  readonly projects: ProjectsResource
   readonly apiKeys: ApiKeysResource
   readonly widget: WidgetResource
   readonly analytics: AnalyticsResource
@@ -130,6 +140,7 @@ export class Notifyre {
     this.notifications = new NotificationsResource(http)
     this.templates = new TemplatesResource(http)
     this.preferences = new PreferencesResource(http)
+    this.projects = new ProjectsResource(http)
     this.apiKeys = new ApiKeysResource(http)
     this.widget = new WidgetResource(http)
     this.analytics = new AnalyticsResource(http)

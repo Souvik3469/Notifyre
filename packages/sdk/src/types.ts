@@ -80,6 +80,12 @@ export interface CreateProjectResult {
   apiKey: ApiKeyIssued
 }
 
+export interface CurrentProjectResult {
+  id: string
+  name: string
+  mode: string
+}
+
 export interface ApiKeySummary {
   id: string
   name: string

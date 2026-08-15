@@ -65,6 +65,12 @@ describe('Notifyre', () => {
     })
   })
 
+  it('projects.getCurrent fetches the project for the current API key', async () => {
+    const client = new Notifyre('k')
+    await client.projects.getCurrent()
+    expect(requestMock).toHaveBeenCalledWith('GET', 'projects/me')
+  })
+
   it('apiKeys.create scopes to the given projectId', async () => {
     const client = new Notifyre('k')
     await client.apiKeys.create('proj_1', 'CI Key')
