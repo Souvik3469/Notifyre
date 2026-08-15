@@ -70,3 +70,47 @@ export interface AnalyticsTimeseries {
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: { field: string; message: string }[] }
 }
+
+export interface EmailTemplateContent {
+  subject?: string
+  html?: string
+  text?: string
+}
+
+export interface InAppTemplateContent {
+  title?: string
+  body?: string
+  actionUrl?: string
+}
+
+export interface CreateTemplateInput {
+  name: string
+  type: string
+  email?: EmailTemplateContent
+  inapp?: InAppTemplateContent
+}
+
+export type UpdateTemplateInput = Partial<CreateTemplateInput>
+
+export interface TemplateSummary {
+  id: string
+  name: string
+  type: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TemplateDetail {
+  id: string
+  projectId: string
+  name: string
+  type: string
+  emailSubject: string | null
+  emailHtml: string | null
+  emailText: string | null
+  inappTitle: string | null
+  inappBody: string | null
+  inappActionUrl: string | null
+  createdAt: string
+  updatedAt: string
+}

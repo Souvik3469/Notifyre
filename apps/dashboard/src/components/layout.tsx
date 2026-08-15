@@ -20,6 +20,9 @@ export function Layout() {
               <NavLink to="/notifications" className={navLinkClass}>
                 Notifications
               </NavLink>
+              <NavLink to="/templates" className={navLinkClass}>
+                Templates
+              </NavLink>
               <NavLink to="/analytics" className={navLinkClass}>
                 Analytics
               </NavLink>

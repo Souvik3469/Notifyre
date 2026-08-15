@@ -5,6 +5,8 @@ import { ConnectPage } from '@/routes/connect-page'
 import { NotificationsPage } from '@/routes/notifications-page'
 import { NotificationDetailPage } from '@/routes/notification-detail-page'
 import { AnalyticsPage } from '@/routes/analytics-page'
+import { TemplatesPage } from '@/routes/templates-page'
+import { TemplateFormPage } from '@/routes/template-form-page'
 
 export function App() {
   return (
@@ -15,6 +17,9 @@ export function App() {
           <Route path="/" element={<Navigate to="/notifications" replace />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/notifications/:id" element={<NotificationDetailPage />} />
+          <Route path="/templates" element={<TemplatesPage />} />
+          <Route path="/templates/new" element={<TemplateFormPage />} />
+          <Route path="/templates/:id" element={<TemplateFormPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
         </Route>
       </Route>
