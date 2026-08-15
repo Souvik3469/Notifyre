@@ -18,10 +18,11 @@ a full typed client (`Notifyre` class, one resource per module: `notifications`,
 `Notifyre.createProject()` as the static unauthenticated entry point. The embeddable widget
 (`apps/widget`) is also built and tested — a single `<script>`-tag bundle (14.8KB gzipped) exposing
 `window.NotifyreWidget.initNotifyre({ userId, token })`, connecting live to the WebSocket gateway
-built in Phase 1. The dashboard (`apps/dashboard`) now has its foundation and two full screens built
-and verified against the real API in a real browser: connect/create-project, notifications
-(list + detail), and analytics (stat cards + a delivery-over-time chart). Template editor,
-preferences UI, and project/API-key settings screens aren't built yet.
+built in Phase 1. The dashboard (`apps/dashboard`) now has its foundation and three full screens
+built and verified against the real API in a real browser: connect/create-project, notifications
+(list + detail), analytics (stat cards + a delivery-over-time chart), and templates (list +
+create/edit/delete, with a live `{{variable}}` substitution preview). Preferences UI and
+project/API-key settings screens aren't built yet.
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
@@ -249,7 +250,9 @@ notification content renders as literal text, never executes), and the full `ini
 be the natural fit given Vite, not yet decided). It was verified with a real browser instead: `npm
 run dev` (port 3000) alongside a running `apps/api`, driven with Playwright through the full
 connect → create-project → notifications-list (real seeded data) → notification-detail →
-analytics flow, screenshotted at each step and checked for console errors (none found).
+analytics flow, and separately through the full templates flow (create with live variable-preview
+substitution → list → edit, confirmed prefilled from a real `GET` → update → delete → list empty
+again), screenshotted at each step and checked for console errors (none found either run).
 
 ### Manually via Postman
 A ready-to-import collection lives at
@@ -338,8 +341,8 @@ lookup table.
 apps/
   api/          NestJS backend — the notification engine (Phase 1, complete)
   dashboard/    Customer control plane — Vite + React (not Next.js — the original plan changed;
-                CLAUDE.md/hld.md/system-design.md are reconciled). Connect, notifications, and
-                analytics screens built and verified (Phase 2, in progress)
+                CLAUDE.md/hld.md/system-design.md are reconciled). Connect, notifications,
+                analytics, and templates screens built and verified (Phase 2, in progress)
   widget/       Embeddable notification bell — built and tested (Phase 2)
 packages/
   sdk/          Node.js SDK — built and tested (Phase 2)

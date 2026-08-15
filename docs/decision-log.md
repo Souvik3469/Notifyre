@@ -262,3 +262,48 @@ isn't; the real submit flow was confirmed correct once the selector was fixed.
 
 No automated test suite exists yet for `apps/dashboard` (no `test` script in `package.json`) —
 Vitest would be the natural fit given Vite, but that hasn't been decided or scheduled.
+
+---
+
+## 2026-08-15 — Dashboard: Template editor built (Notifications/Analytics/Templates now cover
+the "read + configure" split for the dashboard's first three screens)
+
+Of the three dashboard screens still missing after the previous entry (template editor, preferences
+UI, project/API-key settings), template editor was built first: its backend (CRUD + `{{variable}}`
+substitution + HTML sanitization at render time) was already complete from Phase 1, so — like
+Notifications/Analytics before it — this was mostly UI wiring against an existing, tested API. No
+explicit prioritization was recorded for *why* Notifications/Analytics shipped before Templates in
+the prior session; it was a time-boundary, not a scoping decision. This time, Templates was chosen
+over Preferences UI and Settings deliberately: it best demonstrates the product's templating story
+(dynamic content, variable substitution) rather than just displaying or configuring data.
+
+**First real use of `react-hook-form` + `zod`, per `coding.md`'s (previously unfollowed) guidance.**
+`connect-page.tsx` uses plain `useState` per field — fine for its two simple forms, but `coding.md`
+has always specified React Hook Form + a Zod resolver for dashboard forms, and both packages have
+sat in `package.json` unused since the dashboard was scaffolded. The template form (nine fields
+across two content types, plus the maxlengths already enforced server-side in
+`create-template.dto.ts`) was complex enough to justify actually adopting the documented pattern
+rather than extending the `useState` approach further. This isn't a drift to reconcile — it's the
+guideline being followed for the first time, not contradicted.
+
+**Live variable preview, mirroring the server's own rendering logic.** `template-variables.ts`
+extracts every `{{name}}` token across all six content fields and lets the user type a sample value
+per variable; the preview then substitutes those values live. The HTML-body preview specifically
+mirrors `apps/api/src/providers/template.renderer.ts`: every substituted value is HTML-escaped, the
+surrounding markup is left alone. It's also rendered inside a sandboxed (`sandbox=""`) `<iframe
+srcDoc={...}>` — no scripts, forms, or same-origin access — so arbitrary user-authored template HTML
+can be safely previewed without ever needing `dangerouslySetInnerHTML`, as a second layer of defense
+independent of the escaping.
+
+**One deliberate non-validation, caught before it became a bug:** the API contract's own example
+sets `inapp.actionUrl` to `"{{trackingUrl}}"` — a template variable, not a literal URL. A first draft
+considered client-side URL-format validation on that field (`inapp.provider.ts` already rejects
+non-http(s) schemes server-side at send time); it was dropped before being built, since it would
+have rejected the documented, expected case. The backend's own DTO doesn't validate URL format on
+this field either, for the same reason — variables aren't resolved until send time.
+
+Verified live via Playwright against a real `apps/api`: create a template (with live per-variable
+preview substitution) → confirm it appears in the list → open it for edit and confirm every field
+prefilled from a real `GET /v1/templates/:id` (not just the just-created in-memory state) → change
+the name and save → confirm the change reflected in the list → delete → confirm the list returns to
+its empty state. Zero console errors across the whole run.
