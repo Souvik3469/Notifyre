@@ -283,7 +283,7 @@ checked for console errors (none found on any run).
 
 ### Manually via Postman
 A ready-to-import collection lives at
-[`docs/notifyre.postman_collection.json`](docs/notifyre.postman_collection.json) — 27 requests
+[`docs/notifyre.postman_collection.json`](docs/notifyre.postman_collection.json) — 29 requests
 across 9 folders (Setup, Happy Path, Edge Cases, Projects & API Keys, Templates, Preferences,
 Widget, Advanced, Analytics), fully self-bootstrapping (no manual key-pasting — run **`0. Setup`**
 first and every other request uses the key/project it captures).
