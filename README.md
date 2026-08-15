@@ -9,7 +9,7 @@ diverged from those original designs — and when — see
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (75 unit tests + a real e2e suite + a 29-request/50-assertion
+Analytics are all implemented and tested (76 unit tests + a real e2e suite + a 29-request/50-assertion
 Postman/Newman run, CI on every push). See `docs/api-contract.md` for the full picture.
 
 **Phase 2 — Product Surfaces, in progress.** The Node.js SDK (`packages/sdk`) is built and tested —
@@ -18,20 +18,23 @@ a full typed client (`Notifyre` class, one resource per module: `notifications`,
 `Notifyre.createProject()` as the static unauthenticated entry point. The embeddable widget
 (`apps/widget`) is also built and tested — a single `<script>`-tag bundle (14.8KB gzipped) exposing
 `window.NotifyreWidget.initNotifyre({ userId, token })`, connecting live to the WebSocket gateway
-built in Phase 1. The dashboard (`apps/dashboard`) now has its foundation and four full screens
-built and verified against the real API in a real browser: connect/create-project, notifications
+built in Phase 1. The dashboard (`apps/dashboard`) now has all four planned screens built and
+verified against the real API in a real browser: connect/create-project, notifications
 (list + detail), analytics (stat cards + a delivery-over-time chart), templates (list +
-create/edit/delete, with a live `{{variable}}` substitution preview), and preferences (look up a
-userId, edit/add/remove per-type-per-channel rules). Only the project/API-key settings screen isn't
-built yet.
+create/edit/delete, with a live `{{variable}}` substitution preview), preferences (look up a
+userId, edit/add/remove per-type-per-channel rules), and settings (list/create/revoke API keys).
+Phase 2's product surfaces are functionally complete — remaining dashboard work (test coverage,
+project rename, etc.) is polish rather than new screens.
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
 immediately. Managing that project's keys afterward requires a valid key for that same project, not
 a session login. This was a deliberate call, not an oversight — real session auth is an open item,
 not a scheduled one — and the dashboard's `/connect` screen uses this exact same public endpoint,
-storing the returned key in `localStorage` rather than a session cookie. See the "Projects & API
-Keys" section of `docs/api-contract.md` for the reasoning.
+storing the returned key in `localStorage` rather than a session cookie. A small addition during the
+Settings screen build, `GET /v1/projects/me`, lets the dashboard resolve which project an API key
+belongs to when it wasn't captured up front (the "paste an existing key" connect path). See the
+"Projects & API Keys" section of `docs/api-contract.md` for the reasoning.
 
 ---
 
@@ -207,13 +210,13 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 75 unit tests, mocked prisma
+      7. npm test --workspace=@notifyre/api           # 76 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
 
   sdk-and-widget:                                 # no real infra needed — runs in parallel with `api`
     steps:
       1-3. checkout / setup-node / npm ci (same as above)
-      4. npm test --workspace=@notifyre/sdk           # 25 tests, mocked fetch
+      4. npm test --workspace=@notifyre/sdk           # 26 tests, mocked fetch
       5. npm run build --workspace=@notifyre/sdk
       6. npm test --workspace=@notifyre/widget         # 26 tests, jsdom, mocked socket.io-client
       7. npm run typecheck --workspace=@notifyre/widget
@@ -231,14 +234,14 @@ so it isn't gated behind Postgres/Redis health checks it doesn't need — both s
 
 ### Automated
 From `apps/api`:
-- `npm test` — 75 unit tests (services, guards, providers, the validation-error formatter — mocked
+- `npm test` — 76 unit tests (services, guards, providers, the validation-error formatter — mocked
   DB/Redis)
 - `npm run test:e2e` — 7 e2e tests against **real** Postgres + Redis (create-project →
   send-notification flow, auth rejection, validation, templates)
 
 Both also run in CI on every push/PR to `main`.
 
-From `packages/sdk`: `npm test` — 25 unit tests (mocked `fetch`/`HttpClient`) covering every
+From `packages/sdk`: `npm test` — 26 unit tests (mocked `fetch`/`HttpClient`) covering every
 resource method, URL building, retry/backoff, and error normalization.
 
 From `apps/widget`: `npm test` — 26 unit tests (jsdom) covering the store, the socket wrapper
@@ -253,9 +256,12 @@ run dev` (port 3000) alongside a running `apps/api`, driven with Playwright thro
 connect → create-project → notifications-list (real seeded data) → notification-detail →
 analytics flow, separately through the full templates flow (create with live variable-preview
 substitution → list → edit, confirmed prefilled from a real `GET` → update → delete → list empty
-again), and separately through the preferences flow (load a fresh userId → add a rule → save → full
-page reload → reload the same userId and confirm the rule round-tripped through the real API),
-screenshotted at each step and checked for console errors (none found on any run).
+again), separately through the preferences flow (load a fresh userId → add a rule → save → full
+page reload → reload the same userId and confirm the rule round-tripped through the real API), and
+separately through the settings flow across two browser contexts (create/reveal/revoke a key in
+one; connect via "paste an existing key" in the other and confirm Settings self-heals its
+`projectId` via `GET /v1/projects/me`, showing the same two keys), screenshotted at each step and
+checked for console errors (none found on any run).
 
 ### Manually via Postman
 A ready-to-import collection lives at
@@ -344,9 +350,8 @@ lookup table.
 apps/
   api/          NestJS backend — the notification engine (Phase 1, complete)
   dashboard/    Customer control plane — Vite + React (not Next.js — the original plan changed;
-                CLAUDE.md/hld.md/system-design.md are reconciled). Connect, notifications,
-                analytics, templates, and preferences screens built and verified (Phase 2, in
-                progress — only project/API-key settings remains)
+                CLAUDE.md/hld.md/system-design.md are reconciled). All four planned screens built
+                and verified: connect, notifications, analytics, templates, preferences, settings
   widget/       Embeddable notification bell — built and tested (Phase 2)
 packages/
   sdk/          Node.js SDK — built and tested (Phase 2)

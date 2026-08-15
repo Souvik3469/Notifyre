@@ -399,6 +399,17 @@ row, the `Project`, and a first API key — all in one call.
 > Rate limited by IP (10 requests / 15 min) rather than by project, since there's no project yet at
 > the time of the call — see `IpRateLimitGuard`.
 
+### `GET /v1/projects/me`
+Get the project associated with the current API key. Added during the dashboard's Settings screen
+build (Phase 2) — not in the original Phase 0 design — to let the dashboard resolve a `projectId` in
+the "paste an existing API key" connect flow, where none is returned up front the way it is from
+`POST /v1/projects`.
+
+**Response — 200 OK:**
+```json
+{ "id": "proj_uuid", "name": "My First Project", "mode": "test" }
+```
+
 ### `GET /v1/projects/:projectId/api-keys`
 List API keys for a project (shows prefix + metadata, never the hash). Auth: a valid key **for
 this same project** — a key from a different project gets `403 FORBIDDEN`.

@@ -341,3 +341,54 @@ enabled toggle) → save → confirm the "Saved." confirmation → full page rel
 
 Remaining dashboard scope, per the 2026-08-15 SDK-entry sequencing: only the project/API-key
 settings screen is left unbuilt.
+
+---
+
+## 2026-08-15 — Dashboard: Settings screen built, plus a small necessary API addition — all four
+planned dashboard screens now complete
+
+Last of the four dashboard screens. Building it surfaced a real gap that had nothing to do with the
+UI: `GET /v1/projects/:projectId/api-keys` requires a `projectId` in the URL, but the dashboard only
+captures one client-side when a user connects via "create a new project" (`POST /v1/projects`'s
+response includes it). The "paste an existing API key" connect path — always fully supported by the
+API itself, since `ApiKeyGuard` resolves a project from any valid key — never had anywhere to get a
+`projectId` from client-side. This wasn't a design decision to revisit; the original Phase 0 API
+contract simply never anticipated the dashboard needing to ask "which project is this key for?" as
+its own question, because it assumed session auth (see the 2026-07-28 entry).
+
+**Fix: a new, small, genuinely justified backend addition, not a workaround.** Added
+`GET /v1/projects/me` (`apps/api/src/modules/projects/`) — behind the same `ApiKeyGuard` as every
+other authenticated route, returning `{id, name, mode}` from the `Project` the guard already
+resolves and attaches to the request. No new DB query, no new auth path, just exposing data that
+was already being computed on every authenticated request but never returned. Added a service unit
+test, documented it in `api-contract.md`, and added `client.projects.getCurrent()` to the SDK (new
+`ProjectsResource`, one more test) — the SDK's stated goal is full coverage of every documented
+endpoint, so a new endpoint without SDK coverage would have been a fresh doc/reality gap on day one.
+
+**Dashboard: resolve, don't require.** `hooks/use-current-project.ts` only queries `/projects/me`
+when `auth.projectId` is missing; `settings-page.tsx` calls it conditionally and, on success, calls
+`connect()` again to persist the resolved `projectId`/`projectName` back into `localStorage` — so
+this only happens once per browser, not on every Settings visit. Nothing about the "create project"
+path changed; it already had everything it needed.
+
+**Revoked keys stay visible, matching the API's actual behavior.** `listApiKeys` returns every key
+for a project, revoked or not (`revokedAt` is set, never deleted — per `security/guidelines.md`'s
+"rotate by creating new + invalidating old, never modifying in place"). The table reflects that
+directly: a revoked row gets a muted "Revoked" badge and loses its "Revoke" button, rather than
+disappearing — showing the true state instead of a filtered, prettier-looking lie.
+
+**Verified live across two separate browser contexts** — this was the point of using two, not one:
+context A connected via "create project" (which already has a `projectId`) and exercised Settings
+directly — saw its `Default Key`, created a second key, confirmed the one-time reveal showed a real
+`nfy_test_...` value, dismissed it, then revoked that second key and confirmed it stayed in the
+table with a "Revoked" badge rather than vanishing. Context B — a fresh browser context with empty
+`localStorage` — connected via "paste an existing key" using context A's still-active `Default Key`,
+confirmed no `projectId` was stored yet, then visited Settings and confirmed it self-healed the
+`projectId` via `GET /v1/projects/me` and rendered the exact same two keys context A had, proving it
+resolved the same real project rather than something merely plausible. Zero console errors in
+either context.
+
+All four dashboard screens planned for Phase 2 (Notifications, Analytics, Templates, Preferences,
+Settings — five, by final count, since Notifications split into list+detail) are now built and
+verified. Remaining dashboard work is polish (a test runner, project rename, code-splitting the
+790KB bundle noted in earlier build output), not new screens.
