@@ -13,10 +13,42 @@ import { InjectRedis } from '@nestjs-modules/ioredis';
 import type { Server, Socket } from 'socket.io';
 import type Redis from 'ioredis';
 import { prisma } from '@notifyre/database';
+import { ChannelType } from '@notifyre/types';
+import { PreferencesService } from '../modules/preferences/preferences.service';
 
 interface WidgetToken {
   userId: string;
   projectId: string;
+}
+
+interface PreferenceItemPayload {
+  notificationType: string;
+  channel: ChannelType;
+  enabled: boolean;
+}
+
+const VALID_CHANNELS = new Set<string>(Object.values(ChannelType));
+const MAX_NOTIFICATION_TYPE_LENGTH = 100;
+
+// Socket messages aren't run through NestJS's ValidationPipe (that's an HTTP-only pipeline) —
+// this is the widget's own boundary check against a payload nothing has verified server-side yet.
+// Silently drops malformed entries rather than throwing, since the widget is embedded on
+// third-party sites and a malformed payload here is a client bug, not something worth a socket
+// error for.
+function sanitizePreferenceItems(input: unknown): PreferenceItemPayload[] {
+  if (!Array.isArray(input)) return [];
+  return input.filter((item): item is PreferenceItemPayload => {
+    if (typeof item !== 'object' || item === null) return false;
+    const candidate = item as Record<string, unknown>;
+    return (
+      typeof candidate.notificationType === 'string' &&
+      candidate.notificationType.length > 0 &&
+      candidate.notificationType.length <= MAX_NOTIFICATION_TYPE_LENGTH &&
+      typeof candidate.channel === 'string' &&
+      VALID_CHANNELS.has(candidate.channel) &&
+      typeof candidate.enabled === 'boolean'
+    );
+  });
 }
 
 // socket.io types Socket.data as `any` by default — cast through this once at
@@ -43,6 +75,7 @@ export class NotificationsGateway
   constructor(
     private readonly jwtService: JwtService,
     @InjectRedis() private readonly redis: Redis,
+    private readonly preferencesService: PreferencesService,
   ) {}
 
   async onModuleInit() {
@@ -111,5 +144,37 @@ export class NotificationsGateway
 
     this.logger.log(`Mark read: ${data.notificationId} by ${userId}`);
     socket.emit('notification.read', { notificationId: data.notificationId });
+  }
+
+  @SubscribeMessage('get_preferences')
+  async handleGetPreferences(@ConnectedSocket() socket: Socket) {
+    const { userId, projectId } = getSocketData(socket);
+    const { preferences } = await this.preferencesService.findAll(
+      projectId,
+      userId,
+    );
+    socket.emit('preferences', { preferences });
+  }
+
+  @SubscribeMessage('set_preferences')
+  async handleSetPreferences(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() data: { preferences: unknown },
+  ) {
+    const { userId, projectId } = getSocketData(socket);
+    const items = sanitizePreferenceItems(data?.preferences);
+
+    await this.preferencesService.upsertMany(projectId, userId, {
+      preferences: items,
+    });
+
+    // Echo back the server's own view of the full list — same reasoning as
+    // preferences.controller.ts's dashboard consumer re-fetching after a PUT:
+    // don't make the client guess what was actually persisted.
+    const { preferences } = await this.preferencesService.findAll(
+      projectId,
+      userId,
+    );
+    socket.emit('preferences', { preferences });
   }
 }
