@@ -1,5 +1,5 @@
-// SDK — Phase 2 implementation
-// Placeholder — Notifyre class will be implemented here
-export class Notifyre {
-  constructor(private readonly apiKey: string) {}
-}
+export { Notifyre } from './notifyre'
+export type { NotifyreOptions } from './notifyre'
+export { NotifyreApiError } from './http'
+export type { NotifyreApiErrorDetail } from './http'
+export * from './types'
