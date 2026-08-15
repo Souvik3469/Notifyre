@@ -33,6 +33,16 @@ export class ProjectsController {
     return this.projectsService.createProject(dto);
   }
 
+  @Get('me')
+  @UseGuards(ApiKeyGuard)
+  @ApiSecurity('api-key')
+  @ApiOperation({
+    summary: 'Get the project associated with the current API key',
+  })
+  getCurrentProject(@CurrentProject() project: Project) {
+    return this.projectsService.getCurrentProject(project);
+  }
+
   @Get(':projectId/api-keys')
   @UseGuards(ApiKeyGuard)
   @ApiSecurity('api-key')

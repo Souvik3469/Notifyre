@@ -84,6 +84,18 @@ describe('ProjectsService', () => {
     });
   });
 
+  describe('getCurrentProject', () => {
+    it('returns id/name/mode from the caller project attached by ApiKeyGuard', () => {
+      const callerProject = { id: 'proj_1', name: 'My Project', mode: 'test' } as Project;
+
+      expect(service.getCurrentProject(callerProject)).toEqual({
+        id: 'proj_1',
+        name: 'My Project',
+        mode: 'test',
+      });
+    });
+  });
+
   describe('ownership enforcement', () => {
     const callerProject = { id: 'proj_mine' } as Project;
 

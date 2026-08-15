@@ -44,6 +44,14 @@ export class ProjectsService {
     };
   }
 
+  getCurrentProject(callerProject: Project) {
+    return {
+      id: callerProject.id,
+      name: callerProject.name,
+      mode: callerProject.mode,
+    };
+  }
+
   async createApiKey(
     callerProject: Project,
     projectId: string,
