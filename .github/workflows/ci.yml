@@ -72,3 +72,34 @@ jobs:
 
       - name: E2E tests
         run: npm run test:e2e --workspace=@notifyre/api
+
+  sdk-and-widget:
+    runs-on: ubuntu-latest
+    # No Postgres/Redis needed — both suites are fully mocked (fetch, socket.io-client),
+    # so this runs in parallel with the `api` job instead of waiting on it.
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: SDK tests
+        run: npm test --workspace=@notifyre/sdk
+
+      - name: SDK build
+        run: npm run build --workspace=@notifyre/sdk
+
+      - name: Widget tests
+        run: npm test --workspace=@notifyre/widget
+
+      - name: Widget typecheck
+        run: npm run typecheck --workspace=@notifyre/widget
+
+      - name: Widget build
+        run: npm run build --workspace=@notifyre/widget
