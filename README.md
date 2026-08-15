@@ -9,9 +9,14 @@ diverged from those original designs — and when — see
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (69 unit tests + a real e2e suite + a 29-request/50-assertion
-Postman/Newman run, CI on every push). The dashboard, the widget, and the SDK (Phase 2) haven't
-started. See `docs/api-contract.md` for the full picture.
+Analytics are all implemented and tested (75 unit tests + a real e2e suite + a 29-request/50-assertion
+Postman/Newman run, CI on every push). See `docs/api-contract.md` for the full picture.
+
+**Phase 2 — Product Surfaces, in progress.** The Node.js SDK (`packages/sdk`) is built and tested —
+a full typed client (`Notifyre` class, one resource per module: `notifications`, `templates`,
+`preferences`, `apiKeys`, `widget`, `analytics`), retry-with-backoff on network errors/5xx/429, and
+`Notifyre.createProject()` as the static unauthenticated entry point. The dashboard and the widget
+haven't started yet.
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
@@ -302,7 +307,7 @@ apps/
                 plan changed; CLAUDE.md/hld.md/system-design.md are reconciled), not started
   widget/       Embeddable notification bell (not started)
 packages/
-  sdk/          Node.js SDK (placeholder class only)
+  sdk/          Node.js SDK — built and tested (Phase 2)
   types/        Shared TypeScript types
   database/     Prisma schema, migrations, seed script
 ```

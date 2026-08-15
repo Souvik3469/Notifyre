@@ -176,3 +176,44 @@ ran.
 alias is even configured in `tsconfig.json` but has never once been invoked. Rather than treat 60
 consistent files as a violation to fix, the guideline was updated to match reality — reconciling the
 doc, not the code, following the same logic as the pnpm/Vitest decisions above.
+
+---
+
+## 2026-08-15 — Phase 2 begins: Node.js SDK built, and a real bug found by using it for real
+
+Started Phase 2 (Product Surfaces) with `packages/sdk` first — most contained of the three
+surfaces (dashboard, widget, SDK), and the fastest way to exercise every already-built-and-tested
+endpoint from a real consumer's perspective rather than Postman. Built as grouped resource classes
+(`client.notifications.send()`, `client.templates.create()`, etc.) matching the API's own module
+layout, a shared `HttpClient` with exponential-backoff retry on network errors/429/5xx (never on
+4xx — those aren't transient), and `Notifyre.createProject()` as a static method, since it's the one
+call that needs no API key yet.
+
+**Two forks decided going into Phase 2, both by the project owner's call, not a default:**
+- **Dashboard auth**: API-key-based (paste a key, or call the public `POST /v1/projects`), not real
+  session auth — same reasoning as the Projects/API-keys decision on 2026-07-28. No phase is
+  currently assigned to building real session auth; it's an open item, not a scheduled one. Nothing
+  about this locks in future rework — every other dashboard screen calls the REST API with a bearer
+  token regardless of where that token came from, so swapping the connect screen for real login
+  later doesn't touch anything downstream.
+- **Widget WebSocket client**: bundle the official `socket.io-client` rather than hand-roll the
+  Engine.IO/Socket.io wire protocol. Reliability over bundle size — `coding.md`'s 15KB gzipped
+  target predates this decision and needs revising once the widget is actually built, since
+  socket.io-client alone is well over that on its own.
+
+**The bug, found by building a real SDK against the real API rather than only checking status
+codes:** every validation failure (missing/invalid field, unknown property, bad enum value — a 400
+from NestJS's `ValidationPipe`) used Nest's own default error body (`{ statusCode, message:
+string[], error }`), completely different from the `{ error: { code, message } }` envelope every
+other error in this API uses, and not what `api-contract.md` had documented since Phase 0 (which
+specified `{ error: { code: "VALIDATION_ERROR", message, details: [{field, message}] } }`). It went
+unnoticed through the entire Phase 1 test suite and manual Postman pass because every 400 test only
+ever asserted `.expect(400)`, never the response body shape.
+
+Fixed at the source, not papered over in the SDK: `apps/api/src/common/validation-error-formatter.ts`
+flattens class-validator's `ValidationError` tree (recursing into nested DTOs and array items) into
+the documented `{field, message}[]` shape, and a custom `exceptionFactory` in
+`common/global-validation-pipe.ts` — now shared by both `main.ts` and the e2e test, so they can't
+drift apart again — wraps it in the standard envelope. The SDK's `NotifyreApiError` also grew an
+optional `details` field so consumers can see exactly which field failed, not just a generic
+message.
