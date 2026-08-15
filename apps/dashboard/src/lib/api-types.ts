@@ -100,6 +100,24 @@ export interface TemplateSummary {
   updatedAt: string
 }
 
+export type ChannelType = 'email' | 'inapp' | 'push' | 'sms'
+
+export interface PreferenceEntry {
+  notificationType: string
+  channel: ChannelType
+  enabled: boolean
+}
+
+export interface GetPreferencesResult {
+  userId: string
+  preferences: PreferenceEntry[]
+}
+
+export interface SetPreferencesResult {
+  userId: string
+  updated: number
+}
+
 export interface TemplateDetail {
   id: string
   projectId: string

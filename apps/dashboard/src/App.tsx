@@ -7,6 +7,7 @@ import { NotificationDetailPage } from '@/routes/notification-detail-page'
 import { AnalyticsPage } from '@/routes/analytics-page'
 import { TemplatesPage } from '@/routes/templates-page'
 import { TemplateFormPage } from '@/routes/template-form-page'
+import { PreferencesPage } from '@/routes/preferences-page'
 
 export function App() {
   return (
@@ -20,6 +21,7 @@ export function App() {
           <Route path="/templates" element={<TemplatesPage />} />
           <Route path="/templates/new" element={<TemplateFormPage />} />
           <Route path="/templates/:id" element={<TemplateFormPage />} />
+          <Route path="/preferences" element={<PreferencesPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
         </Route>
       </Route>

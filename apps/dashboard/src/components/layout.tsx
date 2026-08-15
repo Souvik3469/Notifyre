@@ -23,6 +23,9 @@ export function Layout() {
               <NavLink to="/templates" className={navLinkClass}>
                 Templates
               </NavLink>
+              <NavLink to="/preferences" className={navLinkClass}>
+                Preferences
+              </NavLink>
               <NavLink to="/analytics" className={navLinkClass}>
                 Analytics
               </NavLink>
