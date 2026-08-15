@@ -80,4 +80,40 @@ describe('initNotifyre', () => {
     expect(mockSocket.emit).toHaveBeenCalledWith('mark_read', { notificationId: 'n1' })
     expect(document.querySelector<HTMLSpanElement>('.nfy-badge')!.hidden).toBe(true)
   })
+
+  it('emits get_preferences the first time the preferences view is opened', () => {
+    initNotifyre({ userId: 'usr_1', token: 't' })
+
+    document.querySelector<HTMLButtonElement>('.nfy-panel-toggle')!.click()
+
+    expect(mockSocket.emit).toHaveBeenCalledWith('get_preferences')
+  })
+
+  it('reflects a "preferences" socket event in the preferences view checkboxes', () => {
+    initNotifyre({ userId: 'usr_1', token: 't' })
+    document.querySelector<HTMLButtonElement>('.nfy-panel-toggle')!.click()
+
+    onHandlers['preferences']?.({
+      preferences: [{ notificationType: '*', channel: 'email', enabled: false }],
+    })
+
+    const rows = document.querySelectorAll<HTMLLabelElement>('.nfy-prefs-row')
+    const emailRow = Array.from(rows).find((row) => row.textContent?.includes('Email'))!
+    expect(emailRow.querySelector<HTMLInputElement>('input')!.checked).toBe(false)
+  })
+
+  it('toggling a channel checkbox emits set_preferences with the full updated list', () => {
+    initNotifyre({ userId: 'usr_1', token: 't' })
+    document.querySelector<HTMLButtonElement>('.nfy-panel-toggle')!.click()
+    mockSocket.emit.mockClear()
+
+    const rows = document.querySelectorAll<HTMLLabelElement>('.nfy-prefs-row')
+    const emailRow = Array.from(rows).find((row) => row.textContent?.includes('Email'))!
+    const checkbox = emailRow.querySelector<HTMLInputElement>('input')!
+    checkbox.click()
+
+    expect(mockSocket.emit).toHaveBeenCalledWith('set_preferences', {
+      preferences: [{ notificationType: '*', channel: 'email', enabled: false }],
+    })
+  })
 })

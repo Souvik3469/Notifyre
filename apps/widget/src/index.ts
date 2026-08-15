@@ -1,5 +1,6 @@
 import { NotificationStore } from './store'
-import { connectSocket, emitMarkRead } from './socket'
+import { PreferencesStore } from './preferences-store'
+import { connectSocket, emitMarkRead, emitGetPreferences, emitSetPreferences } from './socket'
 import { createBellButton } from './ui/bell'
 import { createPanel } from './ui/panel'
 import { WIDGET_STYLES } from './ui/styles'
@@ -23,16 +24,27 @@ export function initNotifyre(options: InitNotifyreOptions): void {
   injectStyles()
 
   const store = new NotificationStore()
+  const preferencesStore = new PreferencesStore()
 
   const socket = connectSocket(options.wsUrl, options.token, {
     onNotification: (event) => store.add(event),
     onReadAck: () => {}, // local state already updated optimistically in markRead below
+    onPreferences: (preferences) => preferencesStore.setAll(preferences),
   })
 
-  const panel = createPanel(store, (notificationId) => {
-    store.markRead(notificationId)
-    emitMarkRead(socket, notificationId)
-  })
+  const panel = createPanel(
+    store,
+    preferencesStore,
+    (notificationId) => {
+      store.markRead(notificationId)
+      emitMarkRead(socket, notificationId)
+    },
+    (channel, enabled) => {
+      const updated = preferencesStore.setChannelEnabled(channel, enabled)
+      emitSetPreferences(socket, updated)
+    },
+    () => emitGetPreferences(socket),
+  )
 
   const { button: bellButton, badge } = createBellButton(() => {
     panel.hidden = !panel.hidden

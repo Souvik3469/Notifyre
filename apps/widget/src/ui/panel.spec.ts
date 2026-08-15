@@ -1,17 +1,32 @@
 import { NotificationStore } from '../store'
+import { PreferencesStore } from '../preferences-store'
 import { createPanel } from './panel'
+
+function makePanel(overrides: {
+  store?: NotificationStore
+  preferencesStore?: PreferencesStore
+  onMarkRead?: jest.Mock
+  onTogglePreference?: jest.Mock
+  onOpenPreferences?: jest.Mock
+} = {}) {
+  const store = overrides.store ?? new NotificationStore()
+  const preferencesStore = overrides.preferencesStore ?? new PreferencesStore()
+  const onMarkRead = overrides.onMarkRead ?? jest.fn()
+  const onTogglePreference = overrides.onTogglePreference ?? jest.fn()
+  const onOpenPreferences = overrides.onOpenPreferences ?? jest.fn()
+
+  const panel = createPanel(store, preferencesStore, onMarkRead, onTogglePreference, onOpenPreferences)
+  return { panel, store, preferencesStore, onMarkRead, onTogglePreference, onOpenPreferences }
+}
 
 describe('createPanel', () => {
   it('shows an empty state when there are no notifications', () => {
-    const store = new NotificationStore()
-    const panel = createPanel(store, jest.fn())
-
+    const { panel } = makePanel()
     expect(panel.textContent).toContain('No notifications yet')
   })
 
   it('renders one item per notification, newest first, using textContent (not HTML parsing)', () => {
-    const store = new NotificationStore()
-    const panel = createPanel(store, jest.fn())
+    const { panel, store } = makePanel()
 
     store.add({ id: 'a', type: 't', title: 'First', body: 'Body A', createdAt: '2024-01-01' })
     store.add({ id: 'b', type: 't', title: 'Second', body: 'Body B', createdAt: '2024-01-02' })
@@ -23,8 +38,7 @@ describe('createPanel', () => {
   })
 
   it('does not interpret HTML in the title/body — a <script> tag renders as literal text', () => {
-    const store = new NotificationStore()
-    const panel = createPanel(store, jest.fn())
+    const { panel, store } = makePanel()
 
     store.add({
       id: 'a',
@@ -40,8 +54,7 @@ describe('createPanel', () => {
   })
 
   it('renders a safe http(s) actionUrl as a real link', () => {
-    const store = new NotificationStore()
-    const panel = createPanel(store, jest.fn())
+    const { panel, store } = makePanel()
 
     store.add({
       id: 'a',
@@ -59,8 +72,7 @@ describe('createPanel', () => {
   })
 
   it('drops a javascript: actionUrl instead of rendering it as a link', () => {
-    const store = new NotificationStore()
-    const panel = createPanel(store, jest.fn())
+    const { panel, store } = makePanel()
 
     store.add({
       id: 'a',
@@ -75,9 +87,7 @@ describe('createPanel', () => {
   })
 
   it('calls onMarkRead when clicking an unread item, not when clicking an already-read one', () => {
-    const store = new NotificationStore()
-    const onMarkRead = jest.fn()
-    const panel = createPanel(store, onMarkRead)
+    const { panel, store, onMarkRead } = makePanel()
 
     store.add({ id: 'a', type: 't', title: 'T', body: 'B', createdAt: '2024-01-01' })
     panel.querySelector<HTMLElement>('.nfy-item')?.click()
@@ -90,11 +100,57 @@ describe('createPanel', () => {
   })
 
   it('re-renders automatically when the store changes after the panel was created', () => {
-    const store = new NotificationStore()
-    const panel = createPanel(store, jest.fn())
+    const { panel, store } = makePanel()
 
     expect(panel.querySelectorAll('.nfy-item')).toHaveLength(0)
     store.add({ id: 'a', type: 't', title: 'T', body: 'B', createdAt: '2024-01-01' })
     expect(panel.querySelectorAll('.nfy-item')).toHaveLength(1)
+  })
+
+  describe('preferences toggle', () => {
+    it('starts showing notifications, not preferences', () => {
+      const { panel } = makePanel()
+      expect(panel.querySelector('.nfy-panel-title')?.textContent).toBe('Notifications')
+      expect(panel.querySelector('.nfy-prefs')).toBeNull()
+    })
+
+    it('switches to the preferences view on toggle click, and calls onOpenPreferences exactly then', () => {
+      const { panel, onOpenPreferences } = makePanel()
+
+      panel.querySelector<HTMLButtonElement>('.nfy-panel-toggle')!.click()
+
+      expect(onOpenPreferences).toHaveBeenCalledTimes(1)
+      expect(panel.querySelector('.nfy-panel-title')?.textContent).toBe('Preferences')
+      expect(panel.querySelector('.nfy-prefs')).not.toBeNull()
+      expect(panel.querySelectorAll('.nfy-prefs-row')).toHaveLength(2) // email, in-app — the only built channels
+    })
+
+    it('switches back to notifications on a second toggle click, without re-fetching', () => {
+      const { panel, onOpenPreferences } = makePanel()
+      const toggle = panel.querySelector<HTMLButtonElement>('.nfy-panel-toggle')!
+
+      toggle.click()
+      toggle.click()
+
+      expect(onOpenPreferences).toHaveBeenCalledTimes(1)
+      expect(panel.querySelector('.nfy-panel-title')?.textContent).toBe('Notifications')
+      expect(panel.querySelector('.nfy-prefs')).toBeNull()
+    })
+
+    it('reflects the preferences store state and calls onTogglePreference with the flipped value', () => {
+      const preferencesStore = new PreferencesStore()
+      preferencesStore.setAll([{ notificationType: '*', channel: 'email', enabled: false }])
+      const { panel, onTogglePreference } = makePanel({ preferencesStore })
+
+      panel.querySelector<HTMLButtonElement>('.nfy-panel-toggle')!.click()
+
+      const rows = panel.querySelectorAll<HTMLLabelElement>('.nfy-prefs-row')
+      const emailRow = Array.from(rows).find((row) => row.textContent?.includes('Email'))!
+      const checkbox = emailRow.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+      expect(checkbox.checked).toBe(false) // reflects the disabled rule already in the store
+
+      checkbox.click()
+      expect(onTogglePreference).toHaveBeenCalledWith('email', true)
+    })
   })
 })

@@ -49,10 +49,64 @@ export const WIDGET_STYLES = `
   right: 0;
   width: 320px;
   max-height: 420px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   background: #fff;
   border-radius: 12px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+
+.nfy-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid #f0f0f0;
+  flex-shrink: 0;
+}
+
+.nfy-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.nfy-panel-toggle {
+  border: none;
+  background: none;
+  color: #6b7280;
+  cursor: pointer;
+  padding: 4px 6px;
+  font-size: 14px;
+  line-height: 1;
+  border-radius: 6px;
+}
+
+.nfy-panel-toggle:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.nfy-panel-body {
+  overflow-y: auto;
+}
+
+.nfy-prefs {
+  padding: 8px 16px;
+}
+
+.nfy-prefs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.nfy-prefs-label {
+  font-size: 13px;
+  color: #111827;
 }
 
 .nfy-empty {

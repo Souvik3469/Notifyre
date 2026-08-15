@@ -18,3 +18,11 @@ export interface IncomingNotificationEvent {
 export interface WidgetNotification extends IncomingNotificationEvent {
   read: boolean
 }
+
+export type ChannelType = 'email' | 'inapp' | 'push' | 'sms'
+
+export interface PreferenceEntry {
+  notificationType: string
+  channel: ChannelType
+  enabled: boolean
+}
