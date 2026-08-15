@@ -220,3 +220,45 @@ the documented `{field, message}[]` shape, and a custom `exceptionFactory` in
 drift apart again — wraps it in the standard envelope. The SDK's `NotifyreApiError` also grew an
 optional `details` field so consumers can see exactly which field failed, not just a generic
 message.
+
+---
+
+## 2026-08-15 — Dashboard foundation + first two screens, and API-key auth confirmed as delivered
+
+Continued Phase 2 with `apps/dashboard`'s foundation: routing (`App.tsx` — `/connect` public,
+everything else behind a `ProtectedRoute` + shared `Layout`), the axios `api-client` (bearer token
+attached from `localStorage` via a request interceptor; a 401 anywhere clears it and redirects to
+`/connect` via a response interceptor), and `AuthProvider`/`useAuth()` wrapping it in React context.
+Then two full screens: Notifications (list with a `userId` filter + color-coded status badges,
+detail page with the delivery timeline) and Analytics (four stat cards + a Recharts stacked
+`AreaChart` for delivered-vs-failed over time), both via TanStack Query hooks calling `apps/api`
+directly — matching `coding.md`'s React section (already updated on 2026-07-28) and confirming there
+was never a BFF/Route-Handler layer to build in a static Vite output.
+
+**API-key auth for the dashboard, as actually built, not just planned:** the 2026-08-15 SDK entry
+above recorded the *decision* to use API-key auth over real session auth; this session is where it
+was actually implemented. `/connect` offers two tabs — create a new project (calls the public `POST
+/v1/projects`, same as the SDK's `Notifyre.createProject()`) or paste an existing key — and either
+path stores `{apiKey, projectId, projectName}` in `localStorage` under `notifyre.auth`. Confirms the
+prediction from that entry: every downstream screen just calls the REST API with a bearer token
+regardless of where it came from, so nothing here would need to change if real login is added later.
+
+**Verified with a real browser, not just `npm run build`:** no `chromium-cli` and no project skill
+for driving this app existed yet, so verification used a hand-rolled Playwright driver (`chromium`
+launched directly, `--no-sandbox`) against both `apps/api` (3001) and a real `npm run dev` dashboard
+(3000), with Postgres/Redis already up via `docker compose`. Full flow — connect, create a project,
+send a real notification for it via `fetch`, confirm it renders in the list, open its detail page,
+open analytics — passed with zero console errors, each step screenshotted and visually inspected
+(not just "the script didn't throw").
+
+That pass also surfaced one bug — in the verification script, not the app: `connect-page.tsx` has
+both a mode-toggle tab and a form-submit button with the identical visible text "Create project",
+and the driver's `button:has-text("Create project")` selector matched the tab instead of the submit
+button, so the click never fired a request. Root-caused with a second, more verbose debug script
+(logging every response/requestfailed event) that showed zero network activity after the click.
+Fixed by scoping the selector to `button[type="submit"]:has-text("Create project")` — worth recording
+because it's exactly the kind of failure that looks like an app bug (nothing happens on submit) but
+isn't; the real submit flow was confirmed correct once the selector was fixed.
+
+No automated test suite exists yet for `apps/dashboard` (no `test` script in `package.json`) —
+Vitest would be the natural fit given Vite, but that hasn't been decided or scheduled.

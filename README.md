@@ -18,14 +18,18 @@ a full typed client (`Notifyre` class, one resource per module: `notifications`,
 `Notifyre.createProject()` as the static unauthenticated entry point. The embeddable widget
 (`apps/widget`) is also built and tested — a single `<script>`-tag bundle (14.8KB gzipped) exposing
 `window.NotifyreWidget.initNotifyre({ userId, token })`, connecting live to the WebSocket gateway
-built in Phase 1. The dashboard hasn't started yet.
+built in Phase 1. The dashboard (`apps/dashboard`) now has its foundation and two full screens built
+and verified against the real API in a real browser: connect/create-project, notifications
+(list + detail), and analytics (stat cards + a delivery-over-time chart). Template editor,
+preferences UI, and project/API-key settings screens aren't built yet.
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
 immediately. Managing that project's keys afterward requires a valid key for that same project, not
-a session login. This was a deliberate call, not an oversight — real dashboard session auth is
-Phase 2 work, and there's no dashboard yet to log into. See the "Projects & API Keys" section of
-`docs/api-contract.md` for the reasoning.
+a session login. This was a deliberate call, not an oversight — real session auth is an open item,
+not a scheduled one — and the dashboard's `/connect` screen uses this exact same public endpoint,
+storing the returned key in `localStorage` rather than a session cookie. See the "Projects & API
+Keys" section of `docs/api-contract.md` for the reasoning.
 
 ---
 
@@ -241,6 +245,12 @@ notification content renders as literal text, never executes), and the full `ini
 `npm run build` produces `dist/notifyre-widget.js` (single `<script>`-tag bundle, ~14.8KB gzipped);
 `npm run typecheck` runs `tsc --noEmit`.
 
+`apps/dashboard` has no automated test suite yet (no `test` script in `package.json` — Vitest would
+be the natural fit given Vite, not yet decided). It was verified with a real browser instead: `npm
+run dev` (port 3000) alongside a running `apps/api`, driven with Playwright through the full
+connect → create-project → notifications-list (real seeded data) → notification-detail →
+analytics flow, screenshotted at each step and checked for console errors (none found).
+
 ### Manually via Postman
 A ready-to-import collection lives at
 [`docs/notifyre.postman_collection.json`](docs/notifyre.postman_collection.json) — 27 requests
@@ -327,8 +337,9 @@ lookup table.
 ```
 apps/
   api/          NestJS backend — the notification engine (Phase 1, complete)
-  dashboard/    Customer control plane — scaffolded with Vite + React (not Next.js — the original
-                plan changed; CLAUDE.md/hld.md/system-design.md are reconciled), not started
+  dashboard/    Customer control plane — Vite + React (not Next.js — the original plan changed;
+                CLAUDE.md/hld.md/system-design.md are reconciled). Connect, notifications, and
+                analytics screens built and verified (Phase 2, in progress)
   widget/       Embeddable notification bell — built and tested (Phase 2)
 packages/
   sdk/          Node.js SDK — built and tested (Phase 2)
