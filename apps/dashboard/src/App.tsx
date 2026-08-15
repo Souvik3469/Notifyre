@@ -8,6 +8,7 @@ import { AnalyticsPage } from '@/routes/analytics-page'
 import { TemplatesPage } from '@/routes/templates-page'
 import { TemplateFormPage } from '@/routes/template-form-page'
 import { PreferencesPage } from '@/routes/preferences-page'
+import { SettingsPage } from '@/routes/settings-page'
 
 export function App() {
   return (
@@ -23,6 +24,7 @@ export function App() {
           <Route path="/templates/:id" element={<TemplateFormPage />} />
           <Route path="/preferences" element={<PreferencesPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
         </Route>
       </Route>
     </Routes>

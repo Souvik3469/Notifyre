@@ -29,6 +29,9 @@ export function Layout() {
               <NavLink to="/analytics" className={navLinkClass}>
                 Analytics
               </NavLink>
+              <NavLink to="/settings" className={navLinkClass}>
+                Settings
+              </NavLink>
             </nav>
           </div>
           <div className="flex items-center gap-4">

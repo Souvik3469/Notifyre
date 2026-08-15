@@ -46,6 +46,30 @@ export interface NotificationDetail {
   deliveryTimeline: DeliveryTimelineEntry[]
 }
 
+export interface CurrentProjectResult {
+  id: string
+  name: string
+  mode: string
+}
+
+export interface ApiKeySummary {
+  id: string
+  name: string
+  keyPrefix: string
+  lastUsedAt: string | null
+  expiresAt: string | null
+  revokedAt: string | null
+  createdAt: string
+}
+
+export interface ApiKeyIssued {
+  id: string
+  name: string
+  key: string
+  prefix: string
+  createdAt: string
+}
+
 export interface ChannelTotals {
   sent: number
   delivered: number
