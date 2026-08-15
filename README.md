@@ -15,8 +15,10 @@ Postman/Newman run, CI on every push). See `docs/api-contract.md` for the full p
 **Phase 2 — Product Surfaces, in progress.** The Node.js SDK (`packages/sdk`) is built and tested —
 a full typed client (`Notifyre` class, one resource per module: `notifications`, `templates`,
 `preferences`, `apiKeys`, `widget`, `analytics`), retry-with-backoff on network errors/5xx/429, and
-`Notifyre.createProject()` as the static unauthenticated entry point. The dashboard and the widget
-haven't started yet.
+`Notifyre.createProject()` as the static unauthenticated entry point. The embeddable widget
+(`apps/widget`) is also built and tested — a single `<script>`-tag bundle (14.8KB gzipped) exposing
+`window.NotifyreWidget.initNotifyre({ userId, token })`, connecting live to the WebSocket gateway
+built in Phase 1. The dashboard hasn't started yet.
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
@@ -185,25 +187,37 @@ that's not an inconsistency, it's two different machines with two different cons
 
 ```yaml
 on: push to main, and every PR                    # runs on every push/PR, not just merges
-services:
-  postgres  (5432, health-checked before steps run)
-  redis     (6379, health-checked before steps run)
-env: { DATABASE_URL, REDIS_URL, JWT_SECRET, ... }  # real process.env for every step below
 
-steps:
-  1. checkout
-  2. setup-node@20, cache: npm             # caches node_modules between runs
-  3. npm ci                                # clean install from package-lock.json
-  4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
-  5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
-  6. npm run lint --workspace=@notifyre/api
-  7. npm test --workspace=@notifyre/api           # 69 unit tests, mocked prisma
-  8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
+jobs:
+  api:                                             # needs real infra — its own job
+    services:
+      postgres  (5432, health-checked before steps run)
+      redis     (6379, health-checked before steps run)
+    env: { DATABASE_URL, REDIS_URL, JWT_SECRET, ... }  # real process.env for every step below
+    steps:
+      1. checkout
+      2. setup-node@20, cache: npm             # caches node_modules between runs
+      3. npm ci                                # clean install from package-lock.json
+      4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
+      5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
+      6. npm run lint --workspace=@notifyre/api
+      7. npm test --workspace=@notifyre/api           # 75 unit tests, mocked prisma
+      8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
+
+  sdk-and-widget:                                 # no real infra needed — runs in parallel with `api`
+    steps:
+      1-3. checkout / setup-node / npm ci (same as above)
+      4. npm test --workspace=@notifyre/sdk           # 25 tests, mocked fetch
+      5. npm run build --workspace=@notifyre/sdk
+      6. npm test --workspace=@notifyre/widget         # 26 tests, jsdom, mocked socket.io-client
+      7. npm run typecheck --workspace=@notifyre/widget
+      8. npm run build --workspace=@notifyre/widget
 ```
-Step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw `.ts` —
-without building it first, `apps/api` can't `require()` it. Step 5 uses `migrate deploy` specifically
-because `migrate dev` prompts for a migration name interactively and hangs forever in a
-non-interactive CI shell.
+`api`'s step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw
+`.ts` — without building it first, `apps/api` can't `require()` it. Step 5 uses `migrate deploy`
+specifically because `migrate dev` prompts for a migration name interactively and hangs forever in a
+non-interactive CI shell. `sdk-and-widget` is a separate job (not more steps in `api`) specifically
+so it isn't gated behind Postgres/Redis health checks it doesn't need — both suites are fully mocked.
 
 ---
 
@@ -211,11 +225,21 @@ non-interactive CI shell.
 
 ### Automated
 From `apps/api`:
-- `npm test` — 69 unit tests (services, guards, providers — mocked DB/Redis)
+- `npm test` — 75 unit tests (services, guards, providers, the validation-error formatter — mocked
+  DB/Redis)
 - `npm run test:e2e` — 7 e2e tests against **real** Postgres + Redis (create-project →
-  send-notification flow, auth rejection, validation)
+  send-notification flow, auth rejection, validation, templates)
 
 Both also run in CI on every push/PR to `main`.
+
+From `packages/sdk`: `npm test` — 25 unit tests (mocked `fetch`/`HttpClient`) covering every
+resource method, URL building, retry/backoff, and error normalization.
+
+From `apps/widget`: `npm test` — 26 unit tests (jsdom) covering the store, the socket wrapper
+(mocked `socket.io-client`), DOM construction (bell/panel, including that a `<script>`/`<img>` in
+notification content renders as literal text, never executes), and the full `initNotifyre()` wiring.
+`npm run build` produces `dist/notifyre-widget.js` (single `<script>`-tag bundle, ~14.8KB gzipped);
+`npm run typecheck` runs `tsc --noEmit`.
 
 ### Manually via Postman
 A ready-to-import collection lives at
@@ -305,7 +329,7 @@ apps/
   api/          NestJS backend — the notification engine (Phase 1, complete)
   dashboard/    Customer control plane — scaffolded with Vite + React (not Next.js — the original
                 plan changed; CLAUDE.md/hld.md/system-design.md are reconciled), not started
-  widget/       Embeddable notification bell (not started)
+  widget/       Embeddable notification bell — built and tested (Phase 2)
 packages/
   sdk/          Node.js SDK — built and tested (Phase 2)
   types/        Shared TypeScript types

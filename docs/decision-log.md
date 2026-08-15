@@ -197,9 +197,12 @@ call that needs no API key yet.
   token regardless of where that token came from, so swapping the connect screen for real login
   later doesn't touch anything downstream.
 - **Widget WebSocket client**: bundle the official `socket.io-client` rather than hand-roll the
-  Engine.IO/Socket.io wire protocol. Reliability over bundle size — `coding.md`'s 15KB gzipped
-  target predates this decision and needs revising once the widget is actually built, since
-  socket.io-client alone is well over that on its own.
+  Engine.IO/Socket.io wire protocol. Reliability over bundle size was the reasoning — the
+  expectation going in was that `socket.io-client` alone would blow past `coding.md`'s 15KB gzipped
+  target. That expectation was wrong: the actual built bundle (esbuild, minified, tree-shaken) came
+  in at **14.8KB gzipped** — under the target, no revision needed. Worth a correction here since the
+  original version of this entry stated the opposite as fact before the widget was actually built
+  and measured.
 
 **The bug, found by building a real SDK against the real API rather than only checking status
 codes:** every validation failure (missing/invalid field, unknown property, bad enum value — a 400
