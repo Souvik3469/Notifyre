@@ -1,10 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { prisma } from '@notifyre/database';
 import { AppModule } from '../src/app.module';
+import { createGlobalValidationPipe } from '../src/common/global-validation-pipe';
 
 // Real integration test — hits a real Postgres + Redis (docker compose locally, service
 // containers in CI), per guidelines/coding.md: "Integration tests: API routes hit a real
@@ -18,13 +19,7 @@ describe('Notifyre API (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
+    app.useGlobalPipes(createGlobalValidationPipe());
 
     // Swagger is wired imperatively in main.ts, not via AppModule — replicate it here
     // so this test exercises the same bootstrap behavior a real boot has.
