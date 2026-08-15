@@ -9,22 +9,24 @@ diverged from those original designs — and when — see
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (76 unit tests + a real e2e suite + a 29-request/50-assertion
+Analytics are all implemented and tested (80 unit tests + a real e2e suite + a 29-request/50-assertion
 Postman/Newman run, CI on every push). See `docs/api-contract.md` for the full picture.
 
-**Phase 2 — Product Surfaces, in progress.** The Node.js SDK (`packages/sdk`) is built and tested —
+**Phase 2 — Product Surfaces, complete.** The Node.js SDK (`packages/sdk`) is built and tested —
 a full typed client (`Notifyre` class, one resource per module: `notifications`, `templates`,
-`preferences`, `apiKeys`, `widget`, `analytics`), retry-with-backoff on network errors/5xx/429, and
-`Notifyre.createProject()` as the static unauthenticated entry point. The embeddable widget
-(`apps/widget`) is also built and tested — a single `<script>`-tag bundle (14.8KB gzipped) exposing
-`window.NotifyreWidget.initNotifyre({ userId, token })`, connecting live to the WebSocket gateway
-built in Phase 1. The dashboard (`apps/dashboard`) now has all four planned screens built and
-verified against the real API in a real browser: connect/create-project, notifications
-(list + detail), analytics (stat cards + a delivery-over-time chart), templates (list +
-create/edit/delete, with a live `{{variable}}` substitution preview), preferences (look up a
-userId, edit/add/remove per-type-per-channel rules), and settings (list/create/revoke API keys).
-Phase 2's product surfaces are functionally complete — remaining dashboard work (test coverage,
-project rename, etc.) is polish rather than new screens.
+`preferences`, `projects`, `apiKeys`, `widget`, `analytics`), retry-with-backoff on network
+errors/5xx/429, and `Notifyre.createProject()` as the static unauthenticated entry point. The
+embeddable widget (`apps/widget`) is built and tested — a single `<script>`-tag bundle
+(15.5KB gzipped — ⚠️ a touch over `coding.md`'s 15KB target since the preference center was added,
+see `docs/decision-log.md`'s 2026-08-15 entry) exposing
+`window.NotifyreWidget.initNotifyre({ userId, token })`: a real-time notification bell plus an
+embedded preference center (email/in-app channel toggles) over the same WebSocket connection. The
+dashboard (`apps/dashboard`) has all four planned screens built and verified against the real API
+in a real browser: connect/create-project, notifications (list + detail), analytics (stat cards +
+a delivery-over-time chart), templates (list + create/edit/delete, with a live `{{variable}}`
+substitution preview), preferences (look up a userId, edit/add/remove per-type-per-channel rules),
+and settings (list/create/revoke API keys). Remaining dashboard work (test coverage, project
+rename, etc.) is polish rather than new screens.
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
@@ -210,7 +212,7 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 76 unit tests, mocked prisma
+      7. npm test --workspace=@notifyre/api           # 80 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
 
   sdk-and-widget:                                 # no real infra needed — runs in parallel with `api`
@@ -218,7 +220,7 @@ jobs:
       1-3. checkout / setup-node / npm ci (same as above)
       4. npm test --workspace=@notifyre/sdk           # 26 tests, mocked fetch
       5. npm run build --workspace=@notifyre/sdk
-      6. npm test --workspace=@notifyre/widget         # 26 tests, jsdom, mocked socket.io-client
+      6. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
       7. npm run typecheck --workspace=@notifyre/widget
       8. npm run build --workspace=@notifyre/widget
 ```
@@ -234,7 +236,7 @@ so it isn't gated behind Postgres/Redis health checks it doesn't need — both s
 
 ### Automated
 From `apps/api`:
-- `npm test` — 76 unit tests (services, guards, providers, the validation-error formatter — mocked
+- `npm test` — 80 unit tests (services, guards, providers, the validation-error formatter — mocked
   DB/Redis)
 - `npm run test:e2e` — 7 e2e tests against **real** Postgres + Redis (create-project →
   send-notification flow, auth rejection, validation, templates)
@@ -244,11 +246,27 @@ Both also run in CI on every push/PR to `main`.
 From `packages/sdk`: `npm test` — 26 unit tests (mocked `fetch`/`HttpClient`) covering every
 resource method, URL building, retry/backoff, and error normalization.
 
-From `apps/widget`: `npm test` — 26 unit tests (jsdom) covering the store, the socket wrapper
-(mocked `socket.io-client`), DOM construction (bell/panel, including that a `<script>`/`<img>` in
-notification content renders as literal text, never executes), and the full `initNotifyre()` wiring.
-`npm run build` produces `dist/notifyre-widget.js` (single `<script>`-tag bundle, ~14.8KB gzipped);
-`npm run typecheck` runs `tsc --noEmit`.
+From `apps/widget`: `npm test` — 48 unit tests (jsdom) covering the store, the preferences store,
+the socket wrapper (mocked `socket.io-client`), DOM construction (bell/panel/preferences-view,
+including that a `<script>`/`<img>` in notification content renders as literal text, never
+executes), and the full `initNotifyre()` wiring. `npm run build` produces `dist/notifyre-widget.js`
+(single `<script>`-tag bundle, ~15.5KB gzipped — see the note on the embeddable preference center
+below); `npm run typecheck` runs `tsc --noEmit`.
+
+**Embeddable preference center** (added 2026-08-15, completing Phase 2's widget scope): a gear
+toggle in the bell panel switches to a small view with an on/off toggle per channel that actually
+has a provider built (email, in-app — not push/sms, which don't exist yet). It talks to two new
+WebSocket events, `get_preferences`/`set_preferences`, rather than the REST preferences endpoints —
+the widget only ever holds a short-lived per-user JWT, never a project API key, so it can't call
+`GET/PUT /v1/preferences/:userId` (those require `ApiKeyGuard`). Verified live: the actual built
+bundle, loaded via a real `<script>` tag in jsdom, connects a real `socket.io-client` to the real
+gateway, opens the preferences view (a real `get_preferences` round trip, defaulting every channel
+to enabled), toggles a channel off (a real `set_preferences`), and confirms the change persisted by
+calling `GET /v1/preferences/:userId` — a completely separate REST code path — rather than trusting
+the socket's own echo. Pushed the gzipped bundle from 14.8KB to 15.5KB, a touch over `coding.md`'s
+15KB target; see `docs/decision-log.md`'s 2026-08-15 entry for what was already trimmed (plain
+glyphs instead of SVG icons for the in-panel toggle, no push/sms rows) and why the remaining
+overage was accepted rather than chased further.
 
 `apps/dashboard` has no automated test suite yet (no `test` script in `package.json` — Vitest would
 be the natural fit given Vite, not yet decided). It was verified with a real browser instead: `npm
@@ -330,6 +348,21 @@ Send a fresh notification for that same `userId` via Postman and watch the event
 hop (`notify:{userId}` → Redis pub/sub → `NotificationsGateway` → Socket.io room) never touches
 Postgres at all.
 
+The same socket also drives the widget's embeddable preference center — try it right after the
+snippet above:
+```js
+socket.emit('get_preferences')
+socket.on('preferences', console.log) // { preferences: [] } if you haven't set any yet
+socket.emit('set_preferences', { preferences: [{ notificationType: '*', channel: 'email', enabled: false }] })
+// logs the fresh { preferences: [...] } again — the server always echoes its own post-write view
+```
+Unlike `mark_read`, this *does* touch Postgres — check `user_preferences` in Studio and you'll see
+the same row `21. Set preferences` (Preferences folder) would have created via the REST endpoint.
+That's deliberate: the widget can't call `GET/PUT /v1/preferences/:userId` directly (those require
+a project API key via `ApiKeyGuard`, and the widget only ever holds this per-user JWT), so
+`get_preferences`/`set_preferences` exist specifically to give it the same capability scoped to
+its own connection.
+
 **Advanced** — after running it, check `delivery_logs`: a `FAILED` row, `channel = email`,
 `error_message` populated with Resend's actual rejection (since `RESEND_API_KEY` is a placeholder —
 intended failure path, not a bug).
@@ -352,9 +385,10 @@ apps/
   dashboard/    Customer control plane — Vite + React (not Next.js — the original plan changed;
                 CLAUDE.md/hld.md/system-design.md are reconciled). All four planned screens built
                 and verified: connect, notifications, analytics, templates, preferences, settings
-  widget/       Embeddable notification bell — built and tested (Phase 2)
+                (Phase 2, complete)
+  widget/       Embeddable notification bell + preference center — built and tested (Phase 2, complete)
 packages/
-  sdk/          Node.js SDK — built and tested (Phase 2)
+  sdk/          Node.js SDK — built and tested (Phase 2, complete)
   types/        Shared TypeScript types
   database/     Prisma schema, migrations, seed script
 ```

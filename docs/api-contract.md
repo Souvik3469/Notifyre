@@ -476,6 +476,7 @@ Auth: API key (server-side call from developer's backend).
 |---|---|---|
 | `notification` | `{ id, type, title, body, actionUrl, createdAt }` | New notification for this user |
 | `notification.read` | `{ notificationId }` | Confirmed server received read |
+| `preferences` | `{ preferences: [{ notificationType, channel, enabled }] }` | Sent in response to `get_preferences`, and again after `set_preferences` finishes — always the server's own fresh view, scoped to the connected socket's `userId`/`projectId` |
 
 ### Client → Server Events
 
@@ -483,3 +484,5 @@ Auth: API key (server-side call from developer's backend).
 |---|---|---|
 | `mark_read` | `{ notificationId }` | User marks a notification as read. Persists `notifications.read_at` (only if the notification belongs to the connected socket's `userId`/`projectId` — otherwise a silent no-op), then echoes `notification.read` back. |
 | `mark_all_read` | `{}` | User marks all as read. 🚧 Documented here, not implemented — no handler exists in `notifications.gateway.ts`. |
+| `get_preferences` | `{}` | Fetches the connected user's preferences (same data as `GET /v1/preferences/:userId`, but scoped implicitly by the socket's own identity — no `userId` param needed or accepted). Responds with `preferences`. Added for the widget's embeddable preference center (Phase 2). |
+| `set_preferences` | `{ preferences: [{ notificationType, channel, enabled }] }` | Upserts the given rules (same semantics as `PUT /v1/preferences/:userId`). Malformed entries (bad `channel` enum value, empty/oversized `notificationType`, wrong types) are silently dropped rather than erroring, since socket messages aren't run through NestJS's `ValidationPipe`. Responds with `preferences`, the server's fresh view after the write. |
