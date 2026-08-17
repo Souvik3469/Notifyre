@@ -48,6 +48,20 @@ export interface NotificationDetail {
   deliveryTimeline: DeliveryTimelineEntry[]
 }
 
+export interface StatusCheck {
+  status: 'up' | 'down'
+  latencyMs: number | null
+}
+
+export interface SystemStatus {
+  status: 'operational' | 'degraded'
+  checks: {
+    database: StatusCheck
+    redis: StatusCheck
+  }
+  timestamp: string
+}
+
 export interface CurrentProjectResult {
   id: string
   name: string
