@@ -18,6 +18,7 @@ import { PreferencesModule } from './modules/preferences/preferences.module';
 import { WidgetModule } from './modules/widget/widget.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { DigestModule } from './modules/digest/digest.module';
+import { StatusModule } from './modules/status/status.module';
 import { ProvidersModule } from './providers/providers.module';
 import { WorkersModule } from './workers/workers.module';
 import { WebsocketModule } from './websocket/websocket.module';
@@ -66,6 +67,7 @@ import { WebsocketModule } from './websocket/websocket.module';
     WidgetModule,
     AnalyticsModule,
     DigestModule,
+    StatusModule,
     ProvidersModule,
     WorkersModule,
     WebsocketModule,

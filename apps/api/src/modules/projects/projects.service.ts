@@ -4,6 +4,7 @@ import { prisma, type Project } from '@notifyre/database';
 import { NotFoundError, ForbiddenError } from '../../common/errors';
 import type { CreateProjectDto } from './dto/create-project.dto';
 import type { CreateApiKeyDto } from './dto/create-api-key.dto';
+import type { UpdateProjectDto } from './dto/update-project.dto';
 
 const API_KEY_BYTE_LENGTH = 24;
 const KEY_PREFIX_DISPLAY_LENGTH = 13; // e.g. "nfy_test_ab12"
@@ -50,6 +51,19 @@ export class ProjectsService {
       name: callerProject.name,
       mode: callerProject.mode,
     };
+  }
+
+  async updateProject(
+    callerProject: Project,
+    projectId: string,
+    dto: UpdateProjectDto,
+  ) {
+    this.assertOwnership(callerProject, projectId);
+    const project = await prisma.project.update({
+      where: { id: projectId },
+      data: { name: dto.name },
+    });
+    return { id: project.id, name: project.name, mode: project.mode };
   }
 
   async createApiKey(
