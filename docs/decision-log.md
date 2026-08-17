@@ -468,3 +468,84 @@ touches.
 This closes out Phase 2 (Product Surfaces) as originally scoped: SDK, widget (bell + preference
 center), and dashboard (all four screens) are built, tested, and verified against the real running
 system. `.claude/CLAUDE.md`'s phase checklist updated accordingly.
+
+---
+
+## 2026-08-17 — Phase 3 scoped down from the original plan, and kicked off with a dashboard test suite
+
+**Phase 3 is not being built as originally planned in full.** The project owner asked Claude to
+decide Phase 3's actual scope based on what best serves a deployable demo and real end-user
+testing — not feature completeness for its own sake, and explicitly deprioritized Phase 4 (its only
+item, AI send-time optimization) entirely in favor of getting to deployment sooner.
+
+**Building:** a dashboard automated test suite (this entry), scheduled/delayed sends, digest/
+batching (with a configurable interval so it can actually be demoed live), a fuller
+project-settings UI (project rename — Settings currently only covers API keys), and a public
+status page.
+
+**Explicitly cut, not deferred quietly:** push notifications and SMS (each only proves a pattern
+email already proves, or needs a paid Twilio account for no real demo payoff), outbound webhooks
+(a B2B integration concern no demo audience sees directly), and team members/roles (would sit
+awkwardly on top of the already-deferred real-session-auth decision from 2026-07-28). All of these,
+plus the unscheduled gaps already known (per-user-per-channel rate limiting, priority queue
+ordering, the richer analytics design in `system-design.md`, `mark_all_read`, dashboard bundle
+code-splitting, the widget's 15.5KB bundle overage) are parked for later, after deployment and demo
+testing — not abandoned, just not part of this push.
+
+**First piece: `apps/dashboard` gets a real test suite (Vitest), built before the new
+project-settings screen** rather than after, so that new UI gets test coverage as it's written
+instead of tests being retrofitted onto finished code. Vitest (not Jest, unlike every other package
+in this monorepo) because it shares Vite's own transform pipeline and plugin config — no separate
+babel/ts-jest setup needed, and it was always the documented "natural fit given Vite" going back to
+the dashboard's own scaffolding notes. `npm test` runs `vitest run` (one-shot; plain `vitest` alone
+defaults to watch mode, which would hang forever under `turbo run test`); `npm run test:watch` for
+local dev, matching the one-shot/watch split.
+
+Structural pieces: `vitest.config.ts` (separate from `vite.config.ts`, same plugins) and a
+dedicated `tsconfig.test.json` carrying `vitest/globals` + `@testing-library/jest-dom` types.
+`tsconfig.app.json` excludes `*.spec.ts(x)` and `test/` entirely — the exact same problem
+`apps/widget/tsconfig.json` already solved the same way, for the same reason: the production app's
+own tsconfig has no reason to resolve test-only global types, and `tsc -b` (used by `npm run build`)
+would otherwise fail trying to type-check spec files against a config that's never heard of
+`describe`/`it`/`expect`. `render-with-providers.tsx` wraps `render()` with
+`QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mirroring the real provider stack in `main.tsx`,
+so components that call `useAuth()` or TanStack Query hooks can be tested without hand-rolling that
+setup per test file.
+
+29 tests written across four files: the three pure-logic modules that had zero coverage
+(`template-variables.ts`, `error-message.ts`, `auth-storage.ts`) and one real component test
+(`protected-route.spec.tsx`) proving the harness actually works end-to-end with routing — seeding
+`localStorage` before render and asserting the redirect-vs-render behavior both ways. CI
+(`.github/workflows/ci.yml`) updated: the `sdk-and-widget` job is renamed `sdk-widget-dashboard` and
+gained two more steps (dashboard test + build) — still no real Postgres/Redis needed, since Vitest
++ jsdom is just as fully mocked as the SDK's and widget's suites.
+
+**A real bug found and fixed along the way, unrelated to the dashboard itself:** installing the new
+Vitest devDependencies triggered `npm audit` for the first time this project (this is an npm
+workspaces monorepo — one shared lockfile, so the audit covers everything, not just what was just
+installed). That surfaced `@nestjs/core` resolved to `11.2.1` while `@nestjs/common` was resolved to
+`11.1.17` — a genuine version mismatch between two packages from the same framework release that
+are supposed to move in lockstep, even though `apps/api/package.json` itself never changed
+(`"@nestjs/core": "^11.0.1"` and `"@nestjs/common": "^11.0.1"` both already permitted either
+version). The mismatch broke `apps/api`'s entire unit test suite at import time
+(`@nestjs/core`'s router trying to import a `sse-signal.decorator` export that only exists in
+`@nestjs/common` 11.2.x+), which had been passing cleanly earlier in this same work session — most
+likely npm's workspace-wide dependency re-resolution, triggered by adding new devDependencies to a
+different workspace (`apps/dashboard`), reshuffled hoisting decisions for an entirely unrelated
+package. Fixed by explicitly running `npm update` scoped to the full `@nestjs/*` family in
+`apps/api`, forcing npm to re-resolve them together as one consistent set (landed on `11.2.1`
+across the board) rather than letting them drift independently. All 80 api unit tests, all 7 api
+e2e tests, and the rest of the monorepo's suites (183 tests total) reconfirmed passing afterward.
+
+**A second, larger finding from that same audit, deliberately not acted on now:** 19 pre-existing
+vulnerabilities across the monorepo, never checked before this point in the project. Real
+runtime-dependency concerns: `axios` (`apps/dashboard`'s `api-client.ts`, high severity — a plain
+`npm audit fix` didn't move its version), `react-router-dom` (the dashboard's actual router,
+several CVEs, needs a version bump npm doesn't consider automatic), `sanitize-html`
+(`apps/api`'s `email.provider.ts` — the thing preventing XSS in rendered email HTML, moderate
+severity, fix is outside the currently declared version range). Lower-risk, dev-tooling-only
+findings (never shipped): `esbuild` (widget's build tool), `ajv`/`effect`/`js-yaml` (transitive, via
+`@nestjs/cli` and Prisma's dev CLI). Confirmed with the project owner: don't pull this thread now —
+it's real work (verifying nothing breaks, especially for a major router version bump) that belongs
+in the "later" bucket alongside the rest of what got deprioritized above, not something to rush
+through as a side effect of adding tests.

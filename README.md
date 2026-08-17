@@ -25,8 +25,14 @@ dashboard (`apps/dashboard`) has all four planned screens built and verified aga
 in a real browser: connect/create-project, notifications (list + detail), analytics (stat cards +
 a delivery-over-time chart), templates (list + create/edit/delete, with a live `{{variable}}`
 substitution preview), preferences (look up a userId, edit/add/remove per-type-per-channel rules),
-and settings (list/create/revoke API keys). Remaining dashboard work (test coverage, project
-rename, etc.) is polish rather than new screens.
+and settings (list/create/revoke API keys).
+
+**Phase 3 — Polish & Hardening, in progress.** Scoped down from the original plan to what actually
+serves a deployable demo, not full feature completeness — see `docs/decision-log.md`'s 2026-08-17
+entry for the reasoning and the full list of what got cut (push, SMS, webhooks, team roles) versus
+what's being built (a dashboard test suite, scheduled/delayed sends, digest/batching, a fuller
+project-settings UI, a public status page). First piece done: `apps/dashboard` now has a real
+Vitest test suite (29 tests) — before this it had none.
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
@@ -215,7 +221,7 @@ jobs:
       7. npm test --workspace=@notifyre/api           # 80 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
 
-  sdk-and-widget:                                 # no real infra needed — runs in parallel with `api`
+  sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
     steps:
       1-3. checkout / setup-node / npm ci (same as above)
       4. npm test --workspace=@notifyre/sdk           # 26 tests, mocked fetch
@@ -223,12 +229,16 @@ jobs:
       6. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
       7. npm run typecheck --workspace=@notifyre/widget
       8. npm run build --workspace=@notifyre/widget
+      9. npm test --workspace=@notifyre/dashboard      # 29 tests, Vitest + jsdom
+      10. npm run build --workspace=@notifyre/dashboard
 ```
 `api`'s step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw
 `.ts` — without building it first, `apps/api` can't `require()` it. Step 5 uses `migrate deploy`
 specifically because `migrate dev` prompts for a migration name interactively and hangs forever in a
-non-interactive CI shell. `sdk-and-widget` is a separate job (not more steps in `api`) specifically
-so it isn't gated behind Postgres/Redis health checks it doesn't need — both suites are fully mocked.
+non-interactive CI shell. `sdk-widget-dashboard` is a separate job (not more steps in `api`)
+specifically so it isn't gated behind Postgres/Redis health checks it doesn't need — all three
+suites are fully mocked (renamed from `sdk-and-widget` when the dashboard's Vitest suite was added,
+Phase 3, 2026-08-17).
 
 ---
 
@@ -268,18 +278,23 @@ the socket's own echo. Pushed the gzipped bundle from 14.8KB to 15.5KB, a touch 
 glyphs instead of SVG icons for the in-panel toggle, no push/sms rows) and why the remaining
 overage was accepted rather than chased further.
 
-`apps/dashboard` has no automated test suite yet (no `test` script in `package.json` — Vitest would
-be the natural fit given Vite, not yet decided). It was verified with a real browser instead: `npm
-run dev` (port 3000) alongside a running `apps/api`, driven with Playwright through the full
-connect → create-project → notifications-list (real seeded data) → notification-detail →
-analytics flow, separately through the full templates flow (create with live variable-preview
-substitution → list → edit, confirmed prefilled from a real `GET` → update → delete → list empty
-again), separately through the preferences flow (load a fresh userId → add a rule → save → full
-page reload → reload the same userId and confirm the rule round-tripped through the real API), and
-separately through the settings flow across two browser contexts (create/reveal/revoke a key in
-one; connect via "paste an existing key" in the other and confirm Settings self-heals its
-`projectId` via `GET /v1/projects/me`, showing the same two keys), screenshotted at each step and
-checked for console errors (none found on any run).
+From `apps/dashboard`: `npm test` — 29 Vitest tests (jsdom) covering the pure logic
+(`template-variables`, `error-message`, `auth-storage`) and one component test
+(`protected-route.spec.tsx`, via a `render-with-providers` helper wrapping
+`QueryClientProvider`/`MemoryRouter`/`AuthProvider`) proving the redirect-when-unauthenticated
+behavior end-to-end. `npm run test:watch` for local dev. Added Phase 3 (2026-08-17) — before this,
+`apps/dashboard` had no automated tests at all.
+
+It was also verified with a real browser: `npm run dev` (port 3000) alongside a running `apps/api`,
+driven with Playwright through the full connect → create-project → notifications-list (real seeded
+data) → notification-detail → analytics flow, separately through the full templates flow (create
+with live variable-preview substitution → list → edit, confirmed prefilled from a real `GET` →
+update → delete → list empty again), separately through the preferences flow (load a fresh userId
+→ add a rule → save → full page reload → reload the same userId and confirm the rule round-tripped
+through the real API), and separately through the settings flow across two browser contexts
+(create/reveal/revoke a key in one; connect via "paste an existing key" in the other and confirm
+Settings self-heals its `projectId` via `GET /v1/projects/me`, showing the same two keys),
+screenshotted at each step and checked for console errors (none found on any run).
 
 ### Manually via Postman
 A ready-to-import collection lives at
