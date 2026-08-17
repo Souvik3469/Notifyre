@@ -88,6 +88,10 @@ class ProjectsResource {
   getCurrent(): Promise<CurrentProjectResult> {
     return this.http.request('GET', 'projects/me')
   }
+
+  rename(projectId: string, name: string): Promise<CurrentProjectResult> {
+    return this.http.request('PATCH', `projects/${projectId}`, { body: { name } })
+  }
 }
 
 class ApiKeysResource {

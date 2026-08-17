@@ -91,6 +91,14 @@ describe('Notifyre', () => {
     expect(requestMock).toHaveBeenCalledWith('GET', 'projects/me')
   })
 
+  it('projects.rename PATCHes the project name', async () => {
+    const client = new Notifyre('k')
+    await client.projects.rename('proj_1', 'New Name')
+    expect(requestMock).toHaveBeenCalledWith('PATCH', 'projects/proj_1', {
+      body: { name: 'New Name' },
+    })
+  })
+
   it('apiKeys.create scopes to the given projectId', async () => {
     const client = new Notifyre('k')
     await client.apiKeys.create('proj_1', 'CI Key')
