@@ -633,3 +633,39 @@ content `"3 new order.shipped updates"`. This is also the first Phase 3 feature 
 `DIGEST_INTERVAL_SECONDS` as a real demo knob, per the plan's own reasoning for building digest at
 all (configurable interval so it can be shown working live in ~30s instead of the documented
 5-minute production default).
+
+---
+
+## 2026-08-17 — Project rename and a public status page — Phase 3 complete
+
+Fourth and fifth (last) items of the scoped Phase 3 plan.
+
+**Project rename**, `PATCH /v1/projects/:projectId`: the smallest possible addition — one field,
+one ownership check reusing the exact pattern already established for the API-key routes
+(`assertOwnership`, `403 FORBIDDEN` on a mismatch). Surfaced in the dashboard's Settings screen as
+a "Project name" field above the existing API-key section. The one thing worth noting: on save, the
+handler calls `connect({...auth, projectName: result.name})` to update the local auth context
+immediately — without this, the nav header would keep showing the old name until the next full
+page load, since `auth.projectName` (not a fresh server read) is what the header actually renders
+from. Verified live: renamed a project, confirmed the nav header updated instantly, then did a full
+page reload and confirmed the new name survived — proving it persisted server-side, not just in
+local state.
+
+**Public status page**, `GET /v1/status`: the one deliberately unauthenticated route added this
+phase (joining `/health` in that category — see the updated line in `security/guidelines.md`).
+Checks Postgres (`SELECT 1`) and Redis (`.ping()`) in parallel and reports `operational` only if
+both are up, `degraded` otherwise. No `@nestjs/terminus` — that's a dependency this project already
+has transitively (via `@nestjs-modules/ioredis`) but never actually uses; a plain controller +
+service calling the two checks directly is simpler and easier to reason about for two checks.
+Deliberately does **not** track incident history or uptime-over-time — that's a genuinely different
+feature (persistent storage, a whole incident-management concern) and wasn't asked for; this is
+live status only, matching the "cheap, high demo-credibility payoff" reasoning that put it in scope
+for Phase 3 in the first place. The dashboard's `/status` route sits outside `ProtectedRoute`
+entirely, alongside `/connect` — verified in a completely fresh, never-connected browser context
+that it renders real, live latency numbers with zero auth required.
+
+**This closes out Phase 3 as scoped** (`.claude/CLAUDE.md` updated accordingly): dashboard test
+suite, scheduled/delayed sends, digest/batching, project rename, and the public status page are all
+built, tested, and verified against the real running system. Per the standing roadmap plan, next is
+real end-user testing, then deployment targeting "demo ready" — no new features are in scope until
+those are done, per the user's own stated ordering.

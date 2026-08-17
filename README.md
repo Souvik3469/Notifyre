@@ -9,7 +9,7 @@ diverged from those original designs — and when — see
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (99 unit tests + a real e2e suite + a 29-request/50-assertion
+Analytics are all implemented and tested (105 unit tests + a real e2e suite + a 29-request/50-assertion
 Postman/Newman run, CI on every push). See `docs/api-contract.md` for the full picture.
 
 **Phase 2 — Product Surfaces, complete.** The Node.js SDK (`packages/sdk`) is built and tested —
@@ -27,11 +27,10 @@ a delivery-over-time chart), templates (list + create/edit/delete, with a live `
 substitution preview), preferences (look up a userId, edit/add/remove per-type-per-channel rules),
 and settings (list/create/revoke API keys).
 
-**Phase 3 — Polish & Hardening, in progress.** Scoped down from the original plan to what actually
+**Phase 3 — Polish & Hardening, complete.** Scoped down from the original plan to what actually
 serves a deployable demo, not full feature completeness — see `docs/decision-log.md`'s 2026-08-17
 entries for the reasoning and the full list of what got cut (push, SMS, webhooks, team roles)
-versus what's being built (a dashboard test suite, scheduled/delayed sends, digest/batching, a
-fuller project-settings UI, a public status page). Three pieces done so far:
+versus what got built:
 - `apps/dashboard` has a real Vitest test suite (29 tests) — before this it had none.
 - **Scheduled/delayed sends**: `POST /v1/notifications` takes an optional `scheduledAt` (ISO 8601);
   `Notification.scheduledAt` had existed in the schema since Phase 0 but was never wired up until
@@ -42,6 +41,16 @@ fuller project-settings UI, a public status page). Three pieces done so far:
   min default) drives the grouping; a BullMQ worker builds and sends each summary. Verified live:
   3 individual notifications stayed queued, then arrived as one combined "3 new order.shipped
   updates" notification once the interval ticked.
+- **Project rename**: `PATCH /v1/projects/:projectId`, surfaced as a "Project name" field at the
+  top of the dashboard's Settings screen — the nav header updates immediately on save, not just
+  after a reload.
+- **Public status page**: `GET /v1/status` (no auth, same category as `/health`) checks Postgres
+  and Redis in parallel and reports `operational`/`degraded`; `/status` in the dashboard polls it
+  every 10s and is reachable without connecting a project at all.
+
+Next: real end-user testing, then deployment targeting "demo ready" — see the roadmap notes in
+`docs/decision-log.md` for what's deliberately parked for later (push/SMS/webhooks/team roles, the
+dependency security audit, a few smaller gaps).
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
@@ -228,13 +237,13 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 99 unit tests, mocked prisma
+      7. npm test --workspace=@notifyre/api           # 105 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
     steps:
       1-3. checkout / setup-node / npm ci (same as above)
-      4. npm test --workspace=@notifyre/sdk           # 26 tests, mocked fetch
+      4. npm test --workspace=@notifyre/sdk           # 28 tests, mocked fetch
       5. npm run build --workspace=@notifyre/sdk
       6. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
       7. npm run typecheck --workspace=@notifyre/widget
@@ -256,7 +265,7 @@ Phase 3, 2026-08-17).
 
 ### Automated
 From `apps/api`:
-- `npm test` — 99 unit tests (services, guards, providers, the validation-error formatter — mocked
+- `npm test` — 105 unit tests (services, guards, providers, the validation-error formatter — mocked
   DB/Redis)
 - `npm run test:e2e` — 7 e2e tests against **real** Postgres + Redis (create-project →
   send-notification flow, auth rejection, validation, templates)

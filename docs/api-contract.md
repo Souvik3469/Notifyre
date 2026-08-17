@@ -453,6 +453,20 @@ the "paste an existing API key" connect flow, where none is returned up front th
 { "id": "proj_uuid", "name": "My First Project", "mode": "test" }
 ```
 
+### `PATCH /v1/projects/:projectId`
+Rename a project. Added Phase 3 (2026-08-17). Auth: a valid key **for this same project** — a key
+from a different project gets `403 FORBIDDEN`, same ownership check as the API-key routes below.
+
+**Request:**
+```json
+{ "name": "My Renamed Project" }
+```
+
+**Response — 200 OK:**
+```json
+{ "id": "proj_uuid", "name": "My Renamed Project", "mode": "test" }
+```
+
 ### `GET /v1/projects/:projectId/api-keys`
 List API keys for a project (shows prefix + metadata, never the hash). Auth: a valid key **for
 this same project** — a key from a different project gets `403 FORBIDDEN`.
@@ -529,3 +543,26 @@ Auth: API key (server-side call from developer's backend).
 | `mark_all_read` | `{}` | User marks all as read. 🚧 Documented here, not implemented — no handler exists in `notifications.gateway.ts`. |
 | `get_preferences` | `{}` | Fetches the connected user's preferences (same data as `GET /v1/preferences/:userId`, but scoped implicitly by the socket's own identity — no `userId` param needed or accepted). Responds with `preferences`. Added for the widget's embeddable preference center (Phase 2). |
 | `set_preferences` | `{ preferences: [{ notificationType, channel, enabled }] }` | Upserts the given rules (same semantics as `PUT /v1/preferences/:userId`). Malformed entries (bad `channel` enum value, empty/oversized `notificationType`, wrong types) are silently dropped rather than erroring, since socket messages aren't run through NestJS's `ValidationPipe`. Responds with `preferences`, the server's fresh view after the write. |
+
+---
+
+## System Status
+
+### `GET /v1/status`
+Public — **no authentication required** (same category as `/health`; see `security/guidelines.md`).
+Checks whether the shared database and Redis are currently reachable. Added Phase 3 (2026-08-17).
+
+**Response — 200 OK:**
+```json
+{
+  "status": "operational",
+  "checks": {
+    "database": { "status": "up", "latencyMs": 4 },
+    "redis": { "status": "up", "latencyMs": 1 }
+  },
+  "timestamp": "2024-03-28T12:00:00.000Z"
+}
+```
+`status` is `"operational"` only if both checks are `"up"`, otherwise `"degraded"`. Never
+project-scoped — there's no per-project status, and nothing here reveals which projects exist or
+what they've sent.
