@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { usePreferences, useSetPreferences } from '@/hooks/use-preferences'
 import { getErrorMessage } from '@/lib/error-message'
-import type { ChannelType, PreferenceEntry } from '@/lib/api-types'
+import type { ChannelType, NotificationFrequency, PreferenceEntry } from '@/lib/api-types'
 
 const CHANNELS: ChannelType[] = ['email', 'inapp', 'push', 'sms']
+const FREQUENCIES: NotificationFrequency[] = ['INSTANT', 'DIGEST']
 
 const inputClass =
   'rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500'
@@ -37,7 +38,10 @@ export function PreferencesPage() {
   }
 
   function addRow(): void {
-    setRows((prev) => [...prev, { notificationType: '', channel: 'email', enabled: false }])
+    setRows((prev) => [
+      ...prev,
+      { notificationType: '', channel: 'email', enabled: false, frequency: 'INSTANT' },
+    ])
   }
 
   function handleSave(): void {
@@ -76,7 +80,9 @@ export function PreferencesPage() {
               <p className="mb-4 text-sm text-gray-500">
                 Rules for <strong className="text-gray-700">{activeUserId}</strong>. A{' '}
                 <code>notificationType</code> of <code>*</code> applies to every type unless a more
-                specific rule exists. Anything not listed here defaults to enabled.
+                specific rule exists. Anything not listed here defaults to enabled and instant.
+                Setting a rule's frequency to <strong>Digest</strong> batches that channel's
+                notifications into a periodic summary instead of sending each one immediately.
               </p>
 
               {rows.length === 0 && (
@@ -91,6 +97,7 @@ export function PreferencesPage() {
                         <th className="px-4 py-2 font-medium">Notification type</th>
                         <th className="px-4 py-2 font-medium">Channel</th>
                         <th className="px-4 py-2 font-medium">Enabled</th>
+                        <th className="px-4 py-2 font-medium">Frequency</th>
                         <th className="px-4 py-2" />
                       </tr>
                     </thead>
@@ -127,6 +134,23 @@ export function PreferencesPage() {
                               onChange={(e) => updateRow(index, { enabled: e.target.checked })}
                               className="h-4 w-4 accent-indigo-600"
                             />
+                          </td>
+                          <td className="px-4 py-2">
+                            <select
+                              value={row.frequency ?? 'INSTANT'}
+                              onChange={(e) =>
+                                updateRow(index, {
+                                  frequency: e.target.value as NotificationFrequency,
+                                })
+                              }
+                              className={inputClass}
+                            >
+                              {FREQUENCIES.map((frequency) => (
+                                <option key={frequency} value={frequency}>
+                                  {frequency === 'INSTANT' ? 'Instant' : 'Digest'}
+                                </option>
+                              ))}
+                            </select>
                           </td>
                           <td className="px-4 py-2 text-right">
                             <button
