@@ -166,11 +166,13 @@ routing.service.resolve(projectId, userId, notificationType):
 4. Apply preference rules:
    - channel.enabled = false → skip channel
    - channel.schedule: { from, to, timezone } → check if current time in window
-   - channel.frequency: "instant" | "digest" → instant = send now, digest = queue for batching
-   - ⚠️ Only `enabled` exists today. `UserPreference` has no `schedule` or `frequency` columns —
-     the schedule/digest-frequency rules above are design intent for a later phase, not current behavior.
+   - channel.frequency: "INSTANT" | "DIGEST" → INSTANT = send now, DIGEST = defer to a batch
+   - ⚠️ `frequency` was implemented Phase 3 (2026-08-17) — see `RoutingService.resolve()`, which now
+     returns `{immediate, digest}` instead of a flat channel list. `schedule`/`{from,to,timezone}`
+     (time-of-day windows) still doesn't exist — that's a separate, still-unbuilt idea from this one.
 
-5. Return list of channels to send to immediately
+5. Return two lists — channels to send immediately, and channels deferred to a digest batch
+   (RoutingService.resolve()'s actual return shape: `{ immediate: ChannelType[], digest: ChannelType[] }`)
 ```
 
 ---
@@ -236,10 +238,20 @@ notification.queue
   - removeOnFail: { count: 5000 } (keep for debugging)
   - Priority: TRANSACTIONAL > MARKETING (⚠️ not implemented — no priority field is set on enqueue)
 
-digest.queue (Phase 3)
-  - Cron-based: runs every 5 min
-  - Groups pending digest notifications per user per type
-  - Generates summary and enqueues to notification.queue as TRANSACTIONAL
+digest.queue (Phase 3 — ⚠️ built 2026-08-17, two stages rather than the single cron sketched here)
+  - Stage 1: DigestSchedulerService, a real @nestjs/schedule interval (DIGEST_INTERVAL_SECONDS,
+    default 300s = 5 min, matching the plan) — not a BullMQ repeatable job. Queries
+    PendingDigestItem for distinct (project, user, notificationType, channel) groups with
+    unprocessed rows and enqueues one PROCESS_DIGEST job per group onto this queue.
+  - Stage 2: DigestWorker (a real BullMQ processor on this queue) builds one summary notification
+    per group and enqueues it to notification.queue via channelsOverride (so it can't be re-deferred
+    into another digest) — this is the "enqueues to notification.queue" part of the original plan.
+  - ⚠️ Grouping is per channel too, not just per user per type as originally written here — a
+    digest summary has to go out over one specific channel (email needs subject/html, in-app needs
+    title/body), so a user opted into digest for both email and in-app gets two separate summaries.
+  - ⚠️ "as TRANSACTIONAL" was never implemented — priority isn't set on enqueue anywhere in this
+    codebase (see the priority note two lines up); the summary is a normal-priority job like any
+    other send.
 
 analytics.queue (nice to have — async write path)
   - Offloads delivery event writes from hot path

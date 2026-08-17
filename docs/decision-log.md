@@ -549,3 +549,87 @@ findings (never shipped): `esbuild` (widget's build tool), `ajv`/`effect`/`js-ya
 it's real work (verifying nothing breaks, especially for a major router version bump) that belongs
 in the "later" bucket alongside the rest of what got deprioritized above, not something to rush
 through as a side effect of adding tests.
+
+---
+
+## 2026-08-17 — Scheduled/delayed sends and digest/batching built
+
+Second and third items of the scoped Phase 3 plan (after the dashboard test suite).
+
+### Scheduled / delayed sends
+
+Turned out to require zero schema changes: `Notification.scheduledAt` has existed in
+`schema.prisma` since Phase 0 (`db-schema.md` even already annotated it "NULL = send immediately
+(Phase 3)"), but nothing ever read or wrote it. Added `scheduledAt` (optional ISO 8601) to
+`SendNotificationDto`; `NotificationsService.send()` computes `Math.max(0, scheduledAt - now)` and
+passes it as BullMQ's own `delay` job option — no separate scheduler needed, BullMQ just doesn't
+hand the job to a worker until the delay elapses. A `scheduledAt` already in the past is treated as
+immediate (delay 0), not rejected — the response always echoes back exactly what was requested,
+never silently nulled out, so a caller can tell "I asked for X and it happened to be immediate"
+from "I never asked for scheduling at all." Verified live: sent one notification scheduled 8s out
+and one immediate in the same run — the immediate one was `delivered` within 1.5s while the
+scheduled one was still `queued`, then `delivered` only after the 8s mark passed.
+
+### Digest / batching
+
+The bigger piece. `system-design.md` sketched this as a single cron-driven queue: "runs every 5
+min, groups pending digest notifications per user per type, generates summary and enqueues to
+notification.queue as TRANSACTIONAL." Building it surfaced two real gaps in that one-paragraph plan:
+
+**Grouping needed to include channel, not just user + type.** A digest summary has to actually go
+out over one specific channel — email needs a subject/HTML body, in-app needs a title/body — so two
+items for the same user and type but different channels (one email, one in-app) can't be merged
+into a single summary. `ProcessDigestJobPayload` (already existed in `packages/types`, unused since
+Phase 0) gained a `channel: ChannelType` field to reflect this.
+
+**Two stages, not one, and the periodic tick uses `@nestjs/schedule`, not a BullMQ repeatable
+job.** This is a deliberate return to the project's own original tech-stack memory, which named
+"Cron Jobs (digest batching)" as a distinct, separately-justified choice from "Bull Queues
+(delivery engine)" — not the same mechanism reused twice. So:
+- `DigestSchedulerService` (`modules/digest/`) — a real `@Interval()` from `@nestjs/schedule`,
+  reading `DIGEST_INTERVAL_SECONDS` directly from `process.env` (not `ConfigService` — the
+  decorator's argument is evaluated before Nest's DI container exists, so it can only read the raw
+  env var). On each tick, groups unprocessed `PendingDigestItem` rows by
+  (project, user, notificationType, channel) and enqueues one `PROCESS_DIGEST` job per group.
+- `DigestWorker` (`workers/`, matching where `notification.worker.ts` already lives — workers are a
+  folder, not scattered per-module) — the actual BullMQ processor. Builds one summary per group,
+  creates a new `Notification` row, and enqueues it to `notification.queue` with
+  `channelsOverride: [channel]`. This override is load-bearing: `RoutingService.resolve()` already
+  treats an override as bypassing preferences entirely (existing Phase 1 behavior), which is
+  exactly what prevents a digest summary from being deferred into *another* digest if the user
+  still has that channel set to `DIGEST` — without it, digests could recurse.
+
+**New table `PendingDigestItem`, not the originally-imagined "DigestConfig."** One row per
+individual notification event whose channel resolved to `DIGEST` — not a config table, an actual
+work queue backed by Postgres (`processedAt IS NULL` is the pending-work query). Linked back to its
+originating `Notification` for traceability.
+
+**A fully-digested notification is not a failure.** The pre-existing worker code treated "zero
+channels resolved" as `FAILED` — reasonable when the only way to resolve zero channels was
+everything being disabled. Now that channels can resolve to `digest` instead of `immediate`, a
+notification whose every channel got deferred needs to stay `QUEUED` (not `FAILED`, not stuck in
+`SENDING` forever) until its eventual digest summary — a separate `Notification` row — reaches its
+own `DELIVERED`. `channelsResolved` on the original notification still lists both immediate and
+digest channels together, since both are legitimate resolved outcomes, just on different timelines.
+
+**Summary content is intentionally generic.** There's no per-notification-type "digest template"
+concept anywhere in this project, so `DigestWorker` doesn't try to render the batched items'
+individual content — it builds a plain count + aggregate message ("3 new order.shipped updates").
+The recipient email address (for the email channel) is recovered from the first batched item's own
+`data.email`, since it's the same user throughout the batch.
+
+**`frequency` added to `UserPreference`** (`INSTANT` default | `DIGEST`), one per
+(type, channel) row — same specificity fallback as `enabled` already had (exact type beats
+wildcard). Exposed on both `PUT`/`GET /v1/preferences/:userId` and the dashboard's Preferences page
+(a new "Frequency" column, Instant/Digest select, defaulting new rows to Instant) — verified live
+via Playwright: set a rule to Digest, saved, reloaded the whole page, reloaded the same userId, and
+confirmed both the channel and frequency round-tripped through the real API.
+
+**Verified live end-to-end**, not just unit-tested: set `*`/`inapp` to `DIGEST` for a test user,
+sent 3 separate `order.shipped` notifications, confirmed all 3 stayed `queued` (never delivered
+individually), waited past a shortened `DIGEST_INTERVAL_SECONDS=8` demo interval, then confirmed a
+4th, separate notification appeared — `delivered`, channel `[inapp]`, with the exact aggregate
+content `"3 new order.shipped updates"`. This is also the first Phase 3 feature to actually exercise
+`DIGEST_INTERVAL_SECONDS` as a real demo knob, per the plan's own reasoning for building digest at
+all (configurable interval so it can be shown working live in ~30s instead of the documented
+5-minute production default).

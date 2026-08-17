@@ -83,15 +83,19 @@ Send a notification. Returns immediately (202) — delivery is async.
 | `data.inappTitle` | string | No | Inline in-app title (only if no templateId) |
 | `data.inappBody` | string | No | Inline in-app body (only if no templateId) |
 | `channels` | string[] | No | Override routing: `["email", "inapp"]`. Omit to use preference routing |
+| `scheduledAt` | ISO 8601 datetime | No | Deliver at this time instead of immediately (Phase 3). A time already in the past is treated as immediate — not an error. Omit to send now. |
 
 **Response — 202 Accepted:**
 ```json
 {
   "notificationId": "notif_uuid",
   "status": "queued",
-  "channels": ["email", "inapp"]
+  "channels": ["email", "inapp"],
+  "scheduledAt": null
 }
 ```
+`scheduledAt` echoes back exactly what was requested (`null` if omitted or not provided) — it's not
+cleared just because a past timestamp resolved to immediate delivery.
 
 **Response — 202 Accepted (duplicate `idempotencyKey`):** intentional final contract — replaying the
 same request isn't an error, the client gets back exactly what it already has:
@@ -100,12 +104,19 @@ same request isn't an error, the client gets back exactly what it already has:
   "notificationId": "notif_uuid_original",
   "status": "delivered",
   "channels": ["email", "inapp"],
-  "duplicate": true
+  "duplicate": true,
+  "scheduledAt": null
 }
 ```
 This now matches the fresh-send response exactly (`notificationId`/`channels`/lowercase `status`) —
 both paths were unified in `notifications.service.ts` (see `notifications.service.spec.ts` for the
 regression tests covering this).
+
+**Implementation note:** delayed delivery is implemented with BullMQ's own `delay` job option
+(`scheduledAt.getTime() - Date.now()`, clamped to `>= 0`) — the job simply isn't picked up by
+`NotificationWorker` until that much time has passed. No separate scheduler/cron process exists for
+this; `Notification.scheduledAt` (a column that existed in the schema since Phase 0, unused until
+now — see `db-schema.md`) is persisted purely for display/audit, not for driving the delay itself.
 
 ---
 
@@ -133,7 +144,8 @@ List notifications for the project.
       "type": "order.shipped",
       "status": "delivered",
       "channels": ["email", "inapp"],
-      "createdAt": "2024-03-28T12:00:00.000Z"
+      "createdAt": "2024-03-28T12:00:00.000Z",
+      "scheduledAt": null
     }
   ],
   "pagination": {
@@ -159,6 +171,7 @@ Get a single notification with full delivery timeline.
   "channels": ["email", "inapp"],
   "data": { "orderNumber": "#456" },
   "createdAt": "2024-03-28T12:00:00.000Z",
+  "scheduledAt": null,
   "deliveryTimeline": [
     {
       "channel": "email",
@@ -256,16 +269,21 @@ Get all preferences for a user across notification types.
     {
       "notificationType": "*",
       "channel": "sms",
-      "enabled": false
+      "enabled": false,
+      "frequency": "INSTANT"
     },
     {
       "notificationType": "marketing.weekly",
       "channel": "email",
-      "enabled": false
+      "enabled": false,
+      "frequency": "DIGEST"
     }
   ]
 }
 ```
+`frequency` (Phase 3): `"INSTANT"` (default) sends as soon as the notification is processed;
+`"DIGEST"` batches that channel's matching notifications into a periodic summary instead — see
+"Digest / Batching" below.
 
 ---
 
@@ -284,11 +302,13 @@ Set channel preferences for a user. Upserts (creates or updates).
     {
       "notificationType": "order.shipped",
       "channel": "email",
-      "enabled": true
+      "enabled": true,
+      "frequency": "DIGEST"
     }
   ]
 }
 ```
+`frequency` is optional per entry — omit it to leave (or default to) `"INSTANT"`.
 
 **Response — 200 OK:**
 ```json
@@ -297,6 +317,29 @@ Set channel preferences for a user. Upserts (creates or updates).
   "updated": 2
 }
 ```
+
+---
+
+## Digest / Batching
+
+Not a REST endpoint — a background behavior triggered entirely by `frequency: "DIGEST"` preference
+rules (above). Implemented Phase 3 (2026-08-17):
+
+1. A notification's channel resolves to `DIGEST` at send time (`RoutingService`) → instead of
+   delivering immediately, a `PendingDigestItem` row is written and the original notification's
+   status stays `queued` (not a failure — just not delivered yet).
+2. A periodic scheduler (`DigestSchedulerService`, interval controlled by
+   `DIGEST_INTERVAL_SECONDS`, default 300 = 5 minutes) groups pending items by
+   project + user + notification type + **channel**, and enqueues one `PROCESS_DIGEST` job per
+   group.
+3. `DigestWorker` builds one summary notification per group (count + a generic aggregate
+   message — there's no per-type "digest template"), and sends it through the normal
+   notification pipeline with the channel forced via `channelsOverride` (so the summary itself can
+   never be re-deferred into another digest).
+
+The original, individual notifications stay in their own `queued` state permanently — only the
+summary notification (a new, separate row) ever reaches `delivered`. There is no API to read digest
+grouping or force an early flush; it's purely driven by the scheduler interval.
 
 ---
 

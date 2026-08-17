@@ -9,7 +9,7 @@ diverged from those original designs — and when — see
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (80 unit tests + a real e2e suite + a 29-request/50-assertion
+Analytics are all implemented and tested (99 unit tests + a real e2e suite + a 29-request/50-assertion
 Postman/Newman run, CI on every push). See `docs/api-contract.md` for the full picture.
 
 **Phase 2 — Product Surfaces, complete.** The Node.js SDK (`packages/sdk`) is built and tested —
@@ -29,10 +29,19 @@ and settings (list/create/revoke API keys).
 
 **Phase 3 — Polish & Hardening, in progress.** Scoped down from the original plan to what actually
 serves a deployable demo, not full feature completeness — see `docs/decision-log.md`'s 2026-08-17
-entry for the reasoning and the full list of what got cut (push, SMS, webhooks, team roles) versus
-what's being built (a dashboard test suite, scheduled/delayed sends, digest/batching, a fuller
-project-settings UI, a public status page). First piece done: `apps/dashboard` now has a real
-Vitest test suite (29 tests) — before this it had none.
+entries for the reasoning and the full list of what got cut (push, SMS, webhooks, team roles)
+versus what's being built (a dashboard test suite, scheduled/delayed sends, digest/batching, a
+fuller project-settings UI, a public status page). Three pieces done so far:
+- `apps/dashboard` has a real Vitest test suite (29 tests) — before this it had none.
+- **Scheduled/delayed sends**: `POST /v1/notifications` takes an optional `scheduledAt` (ISO 8601);
+  `Notification.scheduledAt` had existed in the schema since Phase 0 but was never wired up until
+  now. Delivery is delayed via BullMQ's own `delay` job option — no separate scheduler needed.
+- **Digest/batching**: set a preference's `frequency` to `DIGEST` (new field, alongside the
+  existing `enabled`) and that channel's notifications get batched into one periodic summary
+  instead of sent individually. A real `@nestjs/schedule` interval (`DIGEST_INTERVAL_SECONDS`, 5
+  min default) drives the grouping; a BullMQ worker builds and sends each summary. Verified live:
+  3 individual notifications stayed queued, then arrived as one combined "3 new order.shipped
+  updates" notification once the interval ticked.
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
@@ -133,6 +142,7 @@ Full variable list and who actually reads each one:
 | `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | `EmailProvider` | placeholder → email sends fail on purpose (see the Advanced test case below) | same placeholder |
 | `CORS_ORIGINS` | `main.ts` | dashboard origin | unused in CI |
 | `NODE_ROLE`, `API_KEY_SECRET` | read into config, **used nowhere else** | required to boot, but dead config — don't spend test time on them | same |
+| `DIGEST_INTERVAL_SECONDS` | `digest-scheduler.service.ts` (direct `process.env`, not `ConfigService`) | unset → defaults to 300 (5 min); lower it (e.g. 15) to actually see a digest fire during a demo | unused — no test waits on the scheduler's own tick |
 
 ---
 
@@ -218,7 +228,7 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 80 unit tests, mocked prisma
+      7. npm test --workspace=@notifyre/api           # 99 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
@@ -246,7 +256,7 @@ Phase 3, 2026-08-17).
 
 ### Automated
 From `apps/api`:
-- `npm test` — 80 unit tests (services, guards, providers, the validation-error formatter — mocked
+- `npm test` — 99 unit tests (services, guards, providers, the validation-error formatter — mocked
   DB/Redis)
 - `npm run test:e2e` — 7 e2e tests against **real** Postgres + Redis (create-project →
   send-notification flow, auth rejection, validation, templates)
