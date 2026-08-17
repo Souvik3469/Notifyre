@@ -73,10 +73,10 @@ jobs:
       - name: E2E tests
         run: npm run test:e2e --workspace=@notifyre/api
 
-  sdk-and-widget:
+  sdk-widget-dashboard:
     runs-on: ubuntu-latest
-    # No Postgres/Redis needed — both suites are fully mocked (fetch, socket.io-client),
-    # so this runs in parallel with the `api` job instead of waiting on it.
+    # No Postgres/Redis needed — all three suites are fully mocked (fetch, socket.io-client,
+    # jsdom), so this runs in parallel with the `api` job instead of waiting on it.
 
     steps:
       - uses: actions/checkout@v4
@@ -103,3 +103,9 @@ jobs:
 
       - name: Widget build
         run: npm run build --workspace=@notifyre/widget
+
+      - name: Dashboard tests
+        run: npm test --workspace=@notifyre/dashboard
+
+      - name: Dashboard build
+        run: npm run build --workspace=@notifyre/dashboard
