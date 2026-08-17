@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsArray,
   IsEnum,
+  IsISO8601,
   MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -43,4 +44,13 @@ export class SendNotificationDto {
   @IsArray()
   @IsEnum(ChannelType, { each: true })
   channels?: ChannelType[];
+
+  @ApiPropertyOptional({
+    example: '2024-03-28T15:00:00.000Z',
+    description:
+      'ISO 8601 datetime to deliver at instead of immediately. Omit to send now; a time already in the past is treated as immediate.',
+  })
+  @IsOptional()
+  @IsISO8601()
+  scheduledAt?: string;
 }

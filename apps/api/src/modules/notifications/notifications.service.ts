@@ -35,7 +35,12 @@ export class NotificationsService {
     if (existing) {
       const existingNotification = await prisma.notification.findUnique({
         where: { id: existing },
-        select: { id: true, status: true, channelsResolved: true },
+        select: {
+          id: true,
+          status: true,
+          channelsResolved: true,
+          scheduledAt: true,
+        },
       });
       if (existingNotification) {
         return {
@@ -43,6 +48,7 @@ export class NotificationsService {
           status: existingNotification.status.toLowerCase(),
           channels: existingNotification.channelsResolved,
           duplicate: true,
+          scheduledAt: existingNotification.scheduledAt?.toISOString() ?? null,
         };
       }
     }
@@ -55,7 +61,14 @@ export class NotificationsService {
       if (!template) throw new UnprocessableError('Template not found');
     }
 
-    // 3. Create notification record
+    // 3. Resolve scheduling — a past or omitted scheduledAt means send immediately (delay 0);
+    // BullMQ's own `delay` option is what actually holds the job back from processing.
+    const scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : null;
+    const delayMs = scheduledAt
+      ? Math.max(0, scheduledAt.getTime() - Date.now())
+      : 0;
+
+    // 4. Create notification record
     const notification = await prisma.notification.create({
       data: {
         projectId: project.id,
@@ -66,13 +79,14 @@ export class NotificationsService {
         data: dto.data as Prisma.InputJsonValue,
         channelsResolved: dto.channels ?? project.defaultChannels,
         status: 'QUEUED',
+        scheduledAt,
       },
     });
 
-    // 4. Set dedup key
+    // 5. Set dedup key
     await this.cache.set(dedupKey, notification.id, DEDUP_TTL_MS);
 
-    // 5. Enqueue job
+    // 6. Enqueue job
     const jobPayload: SendNotificationJobPayload = {
       notificationId: notification.id,
       projectId: project.id,
@@ -88,10 +102,13 @@ export class NotificationsService {
       backoff: { type: 'exponential', delay: 5000 },
       removeOnComplete: { count: 1000 },
       removeOnFail: { count: 5000 },
+      delay: delayMs,
     });
 
     this.logger.log(
-      `Notification ${notification.id} queued for user ${dto.userId}`,
+      scheduledAt
+        ? `Notification ${notification.id} scheduled for ${scheduledAt.toISOString()} for user ${dto.userId}`
+        : `Notification ${notification.id} queued for user ${dto.userId}`,
     );
 
     return {
@@ -99,6 +116,7 @@ export class NotificationsService {
       status: 'queued',
       channels: notification.channelsResolved,
       duplicate: false,
+      scheduledAt: scheduledAt ? scheduledAt.toISOString() : null,
     };
   }
 
@@ -129,6 +147,7 @@ export class NotificationsService {
         status: true,
         channelsResolved: true,
         createdAt: true,
+        scheduledAt: true,
       },
       orderBy: { createdAt: 'desc' },
       take: limit + 1,
@@ -147,6 +166,7 @@ export class NotificationsService {
       status: n.status.toLowerCase(),
       channels: n.channelsResolved,
       createdAt: n.createdAt,
+      scheduledAt: n.scheduledAt?.toISOString() ?? null,
     }));
 
     return {
@@ -176,6 +196,7 @@ export class NotificationsService {
       channels: notification.channelsResolved,
       data: notification.data,
       createdAt: notification.createdAt,
+      scheduledAt: notification.scheduledAt?.toISOString() ?? null,
       deliveryTimeline: notification.deliveryLogs.map((log) => ({
         channel: log.channel,
         status: log.status.toLowerCase(),
