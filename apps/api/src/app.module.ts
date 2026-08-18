@@ -11,6 +11,8 @@ import { APP_FILTER } from '@nestjs/core';
 import { configuration } from './config/configuration';
 import { validate } from './config/config.validation';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { GuardsModule } from './common/guards/guards.module';
+import { AuthModule } from './modules/auth/auth.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { TemplatesModule } from './modules/templates/templates.module';
@@ -59,7 +61,10 @@ import { WebsocketModule } from './websocket/websocket.module';
       inject: [ConfigService],
     }),
 
+    GuardsModule,
+
     // Feature modules
+    AuthModule,
     NotificationsModule,
     ProjectsModule,
     TemplatesModule,
