@@ -1,0 +1,81 @@
+import {
+  Controller,
+  Post,
+  Get,
+  Body,
+  Req,
+  Res,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiSecurity } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import type { User } from '@notifyre/database';
+import { AuthRateLimitGuard } from '../../common/guards/auth-rate-limit.guard';
+import { IpRateLimitGuard } from '../../common/guards/ip-rate-limit.guard';
+import { SessionGuard, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from '../../common/guards/session.guard';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AuthService } from './auth.service';
+import { SignupDto } from './dto/signup.dto';
+import { LoginDto } from './dto/login.dto';
+
+@ApiTags('Auth')
+@Controller('v1/auth')
+export class AuthController {
+  constructor(private readonly authService: AuthService) {}
+
+  @Post('signup')
+  @UseGuards(IpRateLimitGuard)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a dashboard account and start a session' })
+  async signup(@Body() dto: SignupDto, @Res({ passthrough: true }) res: Response) {
+    const { token, user } = await this.authService.signup(dto);
+    this.setSessionCookie(res, token);
+    return user;
+  }
+
+  @Post('login')
+  @UseGuards(AuthRateLimitGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Log in and start a session' })
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { token, user } = await this.authService.login(dto, req.ip ?? '');
+    this.setSessionCookie(res, token);
+    return user;
+  }
+
+  @Post('logout')
+  @UseGuards(SessionGuard)
+  @ApiSecurity('session')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'End the current session' })
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const token = req.signedCookies?.[SESSION_COOKIE_NAME];
+    if (token) await this.authService.logout(token);
+    res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+  }
+
+  @Get('me')
+  @UseGuards(SessionGuard)
+  @ApiSecurity('session')
+  @ApiOperation({ summary: 'Get the current user and their project, if any' })
+  me(@CurrentUser() user: User) {
+    return this.authService.me(user);
+  }
+
+  private setSessionCookie(res: Response, token: string): void {
+    res.cookie(SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      signed: true,
+      path: '/',
+      maxAge: SESSION_TTL_SECONDS * 1000,
+    });
+  }
+}

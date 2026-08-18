@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiSecurity, ApiOperation } from '@nestjs/swagger';
 import type { Project } from '@notifyre/database';
-import { ApiKeyGuard } from '../../common/guards/api-key.guard';
+import { ApiKeyOrSessionGuard } from '../../common/guards/api-key-or-session.guard';
 import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 import { CurrentProject } from '../../common/decorators/project.decorator';
 import { TemplatesService } from './templates.service';
@@ -21,7 +21,8 @@ import { UpdateTemplateDto } from './dto/update-template.dto';
 
 @ApiTags('Templates')
 @ApiSecurity('api-key')
-@UseGuards(ApiKeyGuard, RateLimitGuard)
+@ApiSecurity('session')
+@UseGuards(ApiKeyOrSessionGuard, RateLimitGuard)
 @Controller('v1/templates')
 export class TemplatesController {
   constructor(private readonly templatesService: TemplatesService) {}

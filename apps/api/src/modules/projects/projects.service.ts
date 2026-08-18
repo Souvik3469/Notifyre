@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomBytes, createHash } from 'crypto';
-import { prisma, type Project } from '@notifyre/database';
+import { prisma, type Project, type User } from '@notifyre/database';
 import { NotFoundError, ForbiddenError } from '../../common/errors';
 import type { CreateProjectDto } from './dto/create-project.dto';
 import type { CreateApiKeyDto } from './dto/create-api-key.dto';
@@ -11,23 +11,11 @@ const KEY_PREFIX_DISPLAY_LENGTH = 13; // e.g. "nfy_test_ab12"
 
 @Injectable()
 export class ProjectsService {
-  async createProject(dto: CreateProjectDto) {
-    // No password-based login exists yet (Phase 2) — this account is only
-    // reachable via its project's API keys until real session auth is built.
-    const owner = await prisma.user.upsert({
-      where: { email: dto.ownerEmail },
-      update: {},
-      create: {
-        email: dto.ownerEmail,
-        name: dto.ownerEmail.split('@')[0] ?? dto.ownerEmail,
-        passwordHash: randomBytes(32).toString('hex'),
-      },
-    });
-
+  async createProject(user: User, dto: CreateProjectDto) {
     const project = await prisma.project.create({
       data: {
         name: dto.name,
-        ownerId: owner.id,
+        ownerId: user.id,
         mode: 'test',
         defaultChannels: ['inapp'],
       },
@@ -53,12 +41,8 @@ export class ProjectsService {
     };
   }
 
-  async updateProject(
-    callerProject: Project,
-    projectId: string,
-    dto: UpdateProjectDto,
-  ) {
-    this.assertOwnership(callerProject, projectId);
+  async updateProject(user: User, projectId: string, dto: UpdateProjectDto) {
+    await this.assertOwnership(user, projectId);
     const project = await prisma.project.update({
       where: { id: projectId },
       data: { name: dto.name },
@@ -66,17 +50,13 @@ export class ProjectsService {
     return { id: project.id, name: project.name, mode: project.mode };
   }
 
-  async createApiKey(
-    callerProject: Project,
-    projectId: string,
-    dto: CreateApiKeyDto,
-  ) {
-    this.assertOwnership(callerProject, projectId);
-    return this.issueApiKey(projectId, dto.name, callerProject.mode);
+  async createApiKey(user: User, projectId: string, dto: CreateApiKeyDto) {
+    const project = await this.assertOwnership(user, projectId);
+    return this.issueApiKey(projectId, dto.name, project.mode);
   }
 
-  async listApiKeys(callerProject: Project, projectId: string) {
-    this.assertOwnership(callerProject, projectId);
+  async listApiKeys(user: User, projectId: string) {
+    await this.assertOwnership(user, projectId);
     return prisma.apiKey.findMany({
       where: { projectId },
       select: {
@@ -92,8 +72,8 @@ export class ProjectsService {
     });
   }
 
-  async revokeApiKey(callerProject: Project, projectId: string, keyId: string) {
-    this.assertOwnership(callerProject, projectId);
+  async revokeApiKey(user: User, projectId: string, keyId: string) {
+    await this.assertOwnership(user, projectId);
     const result = await prisma.apiKey.updateMany({
       where: { id: keyId, projectId },
       data: { revokedAt: new Date() },
@@ -101,12 +81,12 @@ export class ProjectsService {
     if (result.count === 0) throw new NotFoundError('API key');
   }
 
-  private assertOwnership(callerProject: Project, projectId: string) {
-    if (callerProject.id !== projectId) {
-      throw new ForbiddenError(
-        "This API key doesn't grant access to that project",
-      );
+  private async assertOwnership(user: User, projectId: string): Promise<Project> {
+    const project = await prisma.project.findUnique({ where: { id: projectId } });
+    if (!project || project.ownerId !== user.id) {
+      throw new ForbiddenError("You don't have access to that project");
     }
+    return project;
   }
 
   private async issueApiKey(projectId: string, name: string, mode: string) {
