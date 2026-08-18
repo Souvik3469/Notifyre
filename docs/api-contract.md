@@ -533,7 +533,7 @@ Auth: API key (server-side call from developer's backend).
 |---|---|---|
 | `notification` | `{ id, type, title, body, actionUrl, createdAt }` | New notification for this user |
 | `notification.read` | `{ notificationId }` | Confirmed server received read |
-| `preferences` | `{ preferences: [{ notificationType, channel, enabled }] }` | Sent in response to `get_preferences`, and again after `set_preferences` finishes — always the server's own fresh view, scoped to the connected socket's `userId`/`projectId` |
+| `preferences` | `{ preferences: [{ notificationType, channel, enabled, frequency }] }` | Sent in response to `get_preferences`, and again after `set_preferences` finishes — always the server's own fresh view, scoped to the connected socket's `userId`/`projectId`. `frequency` (`"INSTANT"` \| `"DIGEST"`) is included in this echo but can't be set via `set_preferences` (see below) — only via the REST `PUT /v1/preferences/:userId` |
 
 ### Client → Server Events
 

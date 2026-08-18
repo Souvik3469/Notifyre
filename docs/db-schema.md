@@ -267,12 +267,13 @@ model Project {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  owner           User             @relation("ProjectOwner", fields: [ownerId], references: [id])
-  apiKeys         ApiKey[]
-  templates       Template[]
-  notifications   Notification[]
-  teamMembers     TeamMember[]
-  userPreferences UserPreference[]
+  owner              User                @relation("ProjectOwner", fields: [ownerId], references: [id])
+  apiKeys            ApiKey[]
+  templates          Template[]
+  notifications      Notification[]
+  teamMembers        TeamMember[]
+  userPreferences    UserPreference[]
+  pendingDigestItems PendingDigestItem[]
 
   @@index([ownerId])
   @@map("projects")
@@ -348,9 +349,10 @@ model Notification {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  template     Template?     @relation(fields: [templateId], references: [id])
-  deliveryLogs DeliveryLog[]
+  project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  template           Template?           @relation(fields: [templateId], references: [id])
+  deliveryLogs       DeliveryLog[]
+  pendingDigestItems PendingDigestItem[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId, createdAt(sort: Desc)])
