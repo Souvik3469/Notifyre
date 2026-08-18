@@ -1,12 +1,18 @@
 import { Routes, Route } from 'react-router-dom'
-import { renderWithProviders, screen } from '@/test/render-with-providers'
-import { setStoredAuth, clearStoredAuth } from '@/lib/auth-storage'
+import { vi } from 'vitest'
+import { renderWithProviders, screen, waitFor } from '@/test/render-with-providers'
 import { ProtectedRoute } from './protected-route'
+
+vi.mock('@/lib/api-client', () => ({
+  apiClient: { get: vi.fn() },
+}))
+
+import { apiClient } from '@/lib/api-client'
 
 function TestRoutes() {
   return (
     <Routes>
-      <Route path="/connect" element={<div>Connect Page</div>} />
+      <Route path="/login" element={<div>Login Page</div>} />
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<div>Protected Content</div>} />
       </Route>
@@ -16,22 +22,30 @@ function TestRoutes() {
 
 describe('ProtectedRoute', () => {
   afterEach(() => {
-    clearStoredAuth()
+    vi.clearAllMocks()
   })
 
-  it('redirects to /connect when there is no stored auth', () => {
-    clearStoredAuth()
+  it('redirects to /login when there is no active session', async () => {
+    ;(apiClient.get as ReturnType<typeof vi.fn>).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 401 },
+    })
     renderWithProviders(<TestRoutes />, { initialEntries: ['/'] })
 
-    expect(screen.getByText('Connect Page')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Login Page')).toBeInTheDocument())
     expect(screen.queryByText('Protected Content')).not.toBeInTheDocument()
   })
 
-  it('renders the protected route when auth is already stored', () => {
-    setStoredAuth({ apiKey: 'nfy_test_x' })
+  it('renders the protected route when a session is active', async () => {
+    ;(apiClient.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: {
+        user: { id: 'u1', email: 'a@b.com', name: 'A', emailVerified: false },
+        project: null,
+      },
+    })
     renderWithProviders(<TestRoutes />, { initialEntries: ['/'] })
 
-    expect(screen.getByText('Protected Content')).toBeInTheDocument()
-    expect(screen.queryByText('Connect Page')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Protected Content')).toBeInTheDocument())
+    expect(screen.queryByText('Login Page')).not.toBeInTheDocument()
   })
 })

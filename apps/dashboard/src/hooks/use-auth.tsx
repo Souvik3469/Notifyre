@@ -1,28 +1,60 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
-import { getStoredAuth, setStoredAuth, clearStoredAuth, type StoredAuth } from '@/lib/auth-storage'
+import { createContext, useContext, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useMe, ME_QUERY_KEY } from './use-me'
+import { useLogin } from './use-login'
+import { useSignup } from './use-signup'
+import { useLogout } from './use-logout'
+import type { AuthUser, CurrentProjectResult, LoginInput, SignupInput } from '@/lib/api-types'
 
 interface AuthContextValue {
-  auth: StoredAuth | null
-  connect: (auth: StoredAuth) => void
-  disconnect: () => void
+  user: AuthUser | null
+  project: CurrentProjectResult | null
+  isLoading: boolean
+  login: (input: LoginInput) => Promise<AuthUser>
+  signup: (input: SignupInput) => Promise<AuthUser>
+  logout: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [auth, setAuth] = useState<StoredAuth | null>(() => getStoredAuth())
+  const queryClient = useQueryClient()
+  const meQuery = useMe()
+  const loginMutation = useLogin()
+  const signupMutation = useSignup()
+  const logoutMutation = useLogout()
 
-  const connect = useCallback((newAuth: StoredAuth) => {
-    setStoredAuth(newAuth)
-    setAuth(newAuth)
-  }, [])
+  async function login(input: LoginInput): Promise<AuthUser> {
+    const user = await loginMutation.mutateAsync(input)
+    await queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY })
+    return user
+  }
 
-  const disconnect = useCallback(() => {
-    clearStoredAuth()
-    setAuth(null)
-  }, [])
+  async function signup(input: SignupInput): Promise<AuthUser> {
+    const user = await signupMutation.mutateAsync(input)
+    await queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY })
+    return user
+  }
 
-  return <AuthContext.Provider value={{ auth, connect, disconnect }}>{children}</AuthContext.Provider>
+  async function logout(): Promise<void> {
+    await logoutMutation.mutateAsync()
+    queryClient.clear()
+  }
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user: meQuery.data?.user ?? null,
+        project: meQuery.data?.project ?? null,
+        isLoading: meQuery.isLoading,
+        login,
+        signup,
+        logout,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  )
 }
 
 export function useAuth(): AuthContextValue {
