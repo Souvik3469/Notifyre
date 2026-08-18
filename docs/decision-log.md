@@ -669,3 +669,101 @@ suite, scheduled/delayed sends, digest/batching, project rename, and the public 
 built, tested, and verified against the real running system. Per the standing roadmap plan, next is
 real end-user testing, then deployment targeting "demo ready" — no new features are in scope until
 those are done, per the user's own stated ordering.
+
+---
+
+## 2026-08-18 — Real dashboard auth, pre-deployment
+
+The user asked directly: *"this app as a SaaS product doesn't have auth, shouldn't we do that?"*
+They were right, and it was a known, tracked gap, not an oversight — `projects.service.ts` had
+carried a comment since Phase 1 saying a project's owner `User` row was *"reachable via its
+project's API keys until real session auth is built."* The dashboard's only "login" was pasting a
+raw API key into `localStorage`, or minting one via a fully public, anonymous `POST /v1/projects`
+— the same secret used for the programmatic notification API doubled as the only way into the
+control plane. `security/guidelines.md` had said all along that "Dashboard routes use session-based
+auth (httpOnly cookies, Secure flag, SameSite=Lax)" — that line was just never implemented.
+
+**Scope, confirmed with the user before writing any code:** full email+password signup/login with
+server-side sessions (not a lighter magic-link, not just hardening the existing key-in-localStorage
+model), and — the harder call — **project creation now requires being logged in first**, retiring
+the anonymous `POST /v1/projects` bootstrap entirely rather than keeping it as a parallel path. The
+user picked this explicitly over "keep it open, add login separately" specifically because keeping
+an anonymous bypass around would defeat the point of adding real auth.
+
+**Hand-rolled Redis sessions, not Better Auth** (the library `system-design.md`'s original Phase 0
+tech-stack table named for this). Every other auth mechanism in this codebase — `ApiKeyGuard`,
+`RateLimitGuard` — is a small hand-rolled guard backed by the same Redis already in the stack;
+adopting a new, unfamiliar auth framework this late, with its own adapter/session-table conventions,
+was judged more risk than value. `AuthService` bcrypt-hashes passwords (cost 12 — separate from the
+SHA-256 API-key pattern, which has no salt/work-factor and was never appropriate for passwords),
+`SessionGuard` reads a signed httpOnly `notifyre_session` cookie and looks up an opaque
+`session:{token}` → `userId` key in Redis via `@InjectRedis()` (same pattern as
+`inapp.provider.ts`), sliding the TTL (7 days) on every validated request. `AuthRateLimitGuard`
+implements the guideline's already-documented "10 failed attempts per IP per 15 min" rule — a
+`authfail:{ip}` counter the guard checks and `AuthService` increments only on a wrong password,
+clearing it on success.
+
+**A real gap this surfaced, found only by actually running the flow in a browser, not by reasoning
+about it up front:** Notifications/Templates/Preferences/Analytics are still, correctly,
+`ApiKeyGuard`-protected for the SDK — but the dashboard's `api-client.ts` no longer attaches *any*
+Authorization header once the Bearer-token-from-localStorage interceptor was removed. The first
+Playwright pass through the new flow showed exactly this: signup and project creation both
+succeeded, then `GET /v1/notifications` came back `401` and bounced the whole session back to
+`/login`. Re-introducing a client-held API key (even in memory, never persisted) doesn't actually
+work given the existing "the full key is shown exactly once" security rule — there'd be no way to
+re-obtain it after a reload or a fresh login. The fix: a new `ApiKeyOrSessionGuard`
+(`common/guards/api-key-or-session.guard.ts`) that resolves `request.project` from *either* an
+`Authorization` header (delegating to the existing `ApiKeyGuard`) *or*, if none is present, the
+session cookie plus the caller's first owned project — never both on one request, so
+`security/guidelines.md`'s "never mix" rule holds in spirit (no request is ever authenticated by
+two credentials at once; the route just supports two caller types). Swapped into the Notifications,
+Templates, Preferences, and Analytics controllers with no other changes needed, since they all
+already depend on `@CurrentProject()`, not on how it got resolved. This needed `ApiKeyGuard` and
+`SessionGuard` to become real DI providers for the first time (a new `@Global()`
+`common/guards/guards.module.ts`) — using a guard class as another guard's constructor dependency
+doesn't work through the same lazy-resolution path that `@UseGuards(SomeGuard)` alone gets away
+with.
+
+**Projects module, split cleanly by caller:** `POST /v1/projects` (now `{name}` only, owner is
+`request.user`), `PATCH /v1/projects/:projectId`, and the API-key CRUD trio all moved from
+`ApiKeyGuard` to `SessionGuard`, with ownership now `project.ownerId === user.id` instead of
+comparing the API-key-resolved project's own id. `GET /v1/projects/me` deliberately did **not**
+move — it stays API-key-authed, kept for the SDK to resolve which project its own key belongs to.
+
+**SDK surface reduced, not left silently broken:** `Notifyre.createProject()`,
+`ProjectsResource.rename()`, and the whole `ApiKeysResource` called routes that no longer accept an
+API key at all — a server-to-server SDK has no browser to hold a session cookie in, so these
+couldn't be ported, only removed. `ProjectsResource.getCurrent()` stays. SDK test count: 28 → 24.
+
+**Dashboard rewrite:** `lib/auth-storage.ts` deleted outright — the browser's own cookie jar holds
+the session now, there's nothing left to persist client-side. `hooks/use-auth.tsx` rebuilt around a
+`GET /v1/auth/me` bootstrap query (`use-me.ts`) instead of reading `localStorage` synchronously;
+`/connect` became `/login` (same two-tab UX shape, real email+password fields); a new
+`RequireProject` wrapper shows a name-only `create-project-page.tsx` for a freshly signed-up user
+with no project yet. `use-api-keys.ts` and `use-update-project.ts` needed no URL changes at all —
+same routes, cookie-authenticated instead of Bearer-authenticated, transparently. Dashboard test
+count: 29 → 24 (`auth-storage.spec.ts` deleted with the file it tested; `protected-route.spec.tsx`
+rewritten to mock `GET /v1/auth/me` instead of `localStorage`).
+
+**Verified end-to-end against the real running stack** (Postgres + Redis via `docker compose`, a
+real `apps/api` dev server, a real `apps/dashboard` dev server), via a fresh Playwright driver, not
+just the test suites: an unauthenticated visit to `/notifications` redirected to `/login`; signup
+landed on a "create your project" prompt (no project yet); creating a project revealed the normal
+dashboard nav *and* a real live notification list (the bug above, caught and fixed in this same
+pass); Settings showed the real `nfy_test_` key; the session survived a full page reload; logging
+out redirected to `/login`; logging back in with the same credentials restored the *same* project
+(no re-prompt to create one); and a second, independent signup in a fresh browser context correctly
+saw its own empty "create your project" state, not the first account's project — confirming
+per-user isolation, not just that the happy path renders. Zero unexpected console errors (the four
+logged were all expected `401`s from the auth-state checks themselves — the initial unauthenticated
+probe and the post-logout probe). Separately, via `curl`: the old anonymous `POST /v1/projects`
+now returns `401` with no session; 11 rapid wrong-password attempts against `/v1/auth/login`
+returned `401` ten times and `429` on the eleventh, confirming the rate limit fires exactly at the
+documented threshold.
+
+**Deliberately out of scope for this pass, left as known gaps:** email verification isn't enforced
+anywhere (`User.emailVerified` exists, always starts `false`, nothing reads it yet); there's no
+forgot-password flow; there's no multi-project switcher UI (a user's dashboard shows their
+first-created project — the DB already supports one user owning several, nothing in the UI exposes
+that yet). None of these were part of what was asked for, and adding them now would have been scope
+creep against the stated goal of closing the auth gap before deployment.
