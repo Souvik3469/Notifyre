@@ -272,7 +272,7 @@ From `apps/api`:
 
 Both also run in CI on every push/PR to `main`.
 
-From `packages/sdk`: `npm test` — 26 unit tests (mocked `fetch`/`HttpClient`) covering every
+From `packages/sdk`: `npm test` — 28 unit tests (mocked `fetch`/`HttpClient`) covering every
 resource method, URL building, retry/backoff, and error normalization.
 
 From `apps/widget`: `npm test` — 48 unit tests (jsdom) covering the store, the preferences store,
