@@ -8,7 +8,7 @@ function navLinkClass({ isActive }: { isActive: boolean }): string {
 }
 
 export function Layout() {
-  const { auth, disconnect } = useAuth()
+  const { project, logout } = useAuth()
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -38,13 +38,13 @@ export function Layout() {
             <Link to="/status" className="text-sm text-gray-500 hover:text-gray-900">
               Status
             </Link>
-            {auth?.projectName && <span className="text-sm text-gray-500">{auth.projectName}</span>}
+            {project?.name && <span className="text-sm text-gray-500">{project.name}</span>}
             <button
               type="button"
-              onClick={disconnect}
+              onClick={() => void logout()}
               className="text-sm text-gray-500 hover:text-gray-900"
             >
-              Disconnect
+              Log out
             </button>
           </div>
         </div>

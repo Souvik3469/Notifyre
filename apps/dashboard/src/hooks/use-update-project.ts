@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
 import type { CurrentProjectResult } from '@/lib/api-types'
+import { ME_QUERY_KEY } from './use-me'
 
 export function useUpdateProject(projectId: string | undefined) {
   const queryClient = useQueryClient()
@@ -12,7 +13,7 @@ export function useUpdateProject(projectId: string | undefined) {
       return data
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['current-project'] })
+      void queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY })
     },
   })
 }
