@@ -9,7 +9,7 @@ diverged from those original designs — and when — see
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (80 unit tests + a real e2e suite + a 29-request/50-assertion
+Analytics are all implemented and tested (105 unit tests + a real e2e suite + a 29-request/50-assertion
 Postman/Newman run, CI on every push). See `docs/api-contract.md` for the full picture.
 
 **Phase 2 — Product Surfaces, complete.** The Node.js SDK (`packages/sdk`) is built and tested —
@@ -25,8 +25,32 @@ dashboard (`apps/dashboard`) has all four planned screens built and verified aga
 in a real browser: connect/create-project, notifications (list + detail), analytics (stat cards +
 a delivery-over-time chart), templates (list + create/edit/delete, with a live `{{variable}}`
 substitution preview), preferences (look up a userId, edit/add/remove per-type-per-channel rules),
-and settings (list/create/revoke API keys). Remaining dashboard work (test coverage, project
-rename, etc.) is polish rather than new screens.
+and settings (list/create/revoke API keys).
+
+**Phase 3 — Polish & Hardening, complete.** Scoped down from the original plan to what actually
+serves a deployable demo, not full feature completeness — see `docs/decision-log.md`'s 2026-08-17
+entries for the reasoning and the full list of what got cut (push, SMS, webhooks, team roles)
+versus what got built:
+- `apps/dashboard` has a real Vitest test suite (29 tests) — before this it had none.
+- **Scheduled/delayed sends**: `POST /v1/notifications` takes an optional `scheduledAt` (ISO 8601);
+  `Notification.scheduledAt` had existed in the schema since Phase 0 but was never wired up until
+  now. Delivery is delayed via BullMQ's own `delay` job option — no separate scheduler needed.
+- **Digest/batching**: set a preference's `frequency` to `DIGEST` (new field, alongside the
+  existing `enabled`) and that channel's notifications get batched into one periodic summary
+  instead of sent individually. A real `@nestjs/schedule` interval (`DIGEST_INTERVAL_SECONDS`, 5
+  min default) drives the grouping; a BullMQ worker builds and sends each summary. Verified live:
+  3 individual notifications stayed queued, then arrived as one combined "3 new order.shipped
+  updates" notification once the interval ticked.
+- **Project rename**: `PATCH /v1/projects/:projectId`, surfaced as a "Project name" field at the
+  top of the dashboard's Settings screen — the nav header updates immediately on save, not just
+  after a reload.
+- **Public status page**: `GET /v1/status` (no auth, same category as `/health`) checks Postgres
+  and Redis in parallel and reports `operational`/`degraded`; `/status` in the dashboard polls it
+  every 10s and is reachable without connecting a project at all.
+
+Next: real end-user testing, then deployment targeting "demo ready" — see the roadmap notes in
+`docs/decision-log.md` for what's deliberately parked for later (push/SMS/webhooks/team roles, the
+dependency security audit, a few smaller gaps).
 
 One thing worth knowing up front: **creating a project requires no authentication** — `POST
 /v1/projects` works like signing up for Resend or Postmark, returning a working API key
@@ -127,6 +151,7 @@ Full variable list and who actually reads each one:
 | `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | `EmailProvider` | placeholder → email sends fail on purpose (see the Advanced test case below) | same placeholder |
 | `CORS_ORIGINS` | `main.ts` | dashboard origin | unused in CI |
 | `NODE_ROLE`, `API_KEY_SECRET` | read into config, **used nowhere else** | required to boot, but dead config — don't spend test time on them | same |
+| `DIGEST_INTERVAL_SECONDS` | `digest-scheduler.service.ts` (direct `process.env`, not `ConfigService`) | unset → defaults to 300 (5 min); lower it (e.g. 15) to actually see a digest fire during a demo | unused — no test waits on the scheduler's own tick |
 
 ---
 
@@ -212,23 +237,27 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 80 unit tests, mocked prisma
+      7. npm test --workspace=@notifyre/api           # 105 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
 
-  sdk-and-widget:                                 # no real infra needed — runs in parallel with `api`
+  sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
     steps:
       1-3. checkout / setup-node / npm ci (same as above)
-      4. npm test --workspace=@notifyre/sdk           # 26 tests, mocked fetch
+      4. npm test --workspace=@notifyre/sdk           # 28 tests, mocked fetch
       5. npm run build --workspace=@notifyre/sdk
       6. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
       7. npm run typecheck --workspace=@notifyre/widget
       8. npm run build --workspace=@notifyre/widget
+      9. npm test --workspace=@notifyre/dashboard      # 29 tests, Vitest + jsdom
+      10. npm run build --workspace=@notifyre/dashboard
 ```
 `api`'s step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw
 `.ts` — without building it first, `apps/api` can't `require()` it. Step 5 uses `migrate deploy`
 specifically because `migrate dev` prompts for a migration name interactively and hangs forever in a
-non-interactive CI shell. `sdk-and-widget` is a separate job (not more steps in `api`) specifically
-so it isn't gated behind Postgres/Redis health checks it doesn't need — both suites are fully mocked.
+non-interactive CI shell. `sdk-widget-dashboard` is a separate job (not more steps in `api`)
+specifically so it isn't gated behind Postgres/Redis health checks it doesn't need — all three
+suites are fully mocked (renamed from `sdk-and-widget` when the dashboard's Vitest suite was added,
+Phase 3, 2026-08-17).
 
 ---
 
@@ -236,14 +265,14 @@ so it isn't gated behind Postgres/Redis health checks it doesn't need — both s
 
 ### Automated
 From `apps/api`:
-- `npm test` — 80 unit tests (services, guards, providers, the validation-error formatter — mocked
+- `npm test` — 105 unit tests (services, guards, providers, the validation-error formatter — mocked
   DB/Redis)
 - `npm run test:e2e` — 7 e2e tests against **real** Postgres + Redis (create-project →
   send-notification flow, auth rejection, validation, templates)
 
 Both also run in CI on every push/PR to `main`.
 
-From `packages/sdk`: `npm test` — 26 unit tests (mocked `fetch`/`HttpClient`) covering every
+From `packages/sdk`: `npm test` — 28 unit tests (mocked `fetch`/`HttpClient`) covering every
 resource method, URL building, retry/backoff, and error normalization.
 
 From `apps/widget`: `npm test` — 48 unit tests (jsdom) covering the store, the preferences store,
@@ -268,18 +297,23 @@ the socket's own echo. Pushed the gzipped bundle from 14.8KB to 15.5KB, a touch 
 glyphs instead of SVG icons for the in-panel toggle, no push/sms rows) and why the remaining
 overage was accepted rather than chased further.
 
-`apps/dashboard` has no automated test suite yet (no `test` script in `package.json` — Vitest would
-be the natural fit given Vite, not yet decided). It was verified with a real browser instead: `npm
-run dev` (port 3000) alongside a running `apps/api`, driven with Playwright through the full
-connect → create-project → notifications-list (real seeded data) → notification-detail →
-analytics flow, separately through the full templates flow (create with live variable-preview
-substitution → list → edit, confirmed prefilled from a real `GET` → update → delete → list empty
-again), separately through the preferences flow (load a fresh userId → add a rule → save → full
-page reload → reload the same userId and confirm the rule round-tripped through the real API), and
-separately through the settings flow across two browser contexts (create/reveal/revoke a key in
-one; connect via "paste an existing key" in the other and confirm Settings self-heals its
-`projectId` via `GET /v1/projects/me`, showing the same two keys), screenshotted at each step and
-checked for console errors (none found on any run).
+From `apps/dashboard`: `npm test` — 29 Vitest tests (jsdom) covering the pure logic
+(`template-variables`, `error-message`, `auth-storage`) and one component test
+(`protected-route.spec.tsx`, via a `render-with-providers` helper wrapping
+`QueryClientProvider`/`MemoryRouter`/`AuthProvider`) proving the redirect-when-unauthenticated
+behavior end-to-end. `npm run test:watch` for local dev. Added Phase 3 (2026-08-17) — before this,
+`apps/dashboard` had no automated tests at all.
+
+It was also verified with a real browser: `npm run dev` (port 3000) alongside a running `apps/api`,
+driven with Playwright through the full connect → create-project → notifications-list (real seeded
+data) → notification-detail → analytics flow, separately through the full templates flow (create
+with live variable-preview substitution → list → edit, confirmed prefilled from a real `GET` →
+update → delete → list empty again), separately through the preferences flow (load a fresh userId
+→ add a rule → save → full page reload → reload the same userId and confirm the rule round-tripped
+through the real API), and separately through the settings flow across two browser contexts
+(create/reveal/revoke a key in one; connect via "paste an existing key" in the other and confirm
+Settings self-heals its `projectId` via `GET /v1/projects/me`, showing the same two keys),
+screenshotted at each step and checked for console errors (none found on any run).
 
 ### Manually via Postman
 A ready-to-import collection lives at

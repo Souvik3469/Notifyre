@@ -68,13 +68,71 @@ describe('NotificationsService', () => {
         status: 'queued',
         channels: ['inapp'],
         duplicate: false,
+        scheduledAt: null,
       });
       expect(queue.add).toHaveBeenCalledTimes(1);
+      expect(queue.add).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.anything(),
+        expect.objectContaining({ delay: 0 }),
+      );
       expect(cache.set).toHaveBeenCalledWith(
         'nfy:dedup:proj_1:key-1',
         'notif_1',
         24 * 60 * 60 * 1000,
       );
+    });
+
+    it('computes a BullMQ delay from a future scheduledAt and persists it on the row', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2024-01-01T00:00:00.000Z'));
+      (prisma.notification.create as jest.Mock).mockResolvedValue({
+        id: 'notif_1',
+        channelsResolved: ['inapp'],
+      });
+
+      const result = await service.send(
+        project,
+        makeDto({ scheduledAt: '2024-01-01T00:05:00.000Z' }),
+      );
+
+      expect(prisma.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            scheduledAt: new Date('2024-01-01T00:05:00.000Z'),
+          }),
+        }),
+      );
+      expect(queue.add).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.anything(),
+        expect.objectContaining({ delay: 5 * 60 * 1000 }),
+      );
+      expect(result.scheduledAt).toBe('2024-01-01T00:05:00.000Z');
+
+      jest.useRealTimers();
+    });
+
+    it('treats a scheduledAt already in the past as immediate (delay 0), not an error', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2024-01-01T00:05:00.000Z'));
+      (prisma.notification.create as jest.Mock).mockResolvedValue({
+        id: 'notif_1',
+        channelsResolved: ['inapp'],
+      });
+
+      const result = await service.send(
+        project,
+        makeDto({ scheduledAt: '2024-01-01T00:00:00.000Z' }),
+      );
+
+      expect(queue.add).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.anything(),
+        expect.objectContaining({ delay: 0 }),
+      );
+      // Still reports the requested time — just resolved to immediate delivery, not nulled out.
+      expect(result.scheduledAt).toBe('2024-01-01T00:00:00.000Z');
+
+      jest.useRealTimers();
     });
 
     it('falls back to project.defaultChannels when no channels override is given', async () => {
@@ -98,6 +156,7 @@ describe('NotificationsService', () => {
         id: 'notif_original',
         status: 'DELIVERED',
         channelsResolved: ['email', 'inapp'],
+        scheduledAt: null,
       });
 
       const result = await service.send(project, makeDto());
@@ -107,6 +166,7 @@ describe('NotificationsService', () => {
         status: 'delivered',
         channels: ['email', 'inapp'],
         duplicate: true,
+        scheduledAt: null,
       });
       expect(prisma.notification.create).not.toHaveBeenCalled();
       expect(queue.add).not.toHaveBeenCalled();
@@ -160,6 +220,7 @@ describe('NotificationsService', () => {
           status: 'DELIVERED',
           channelsResolved: ['email'],
           createdAt: new Date('2024-01-01'),
+          scheduledAt: null,
         },
       ]);
 
@@ -172,6 +233,7 @@ describe('NotificationsService', () => {
         status: 'delivered',
         channels: ['email'],
         createdAt: new Date('2024-01-01'),
+        scheduledAt: null,
       });
     });
 

@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { prisma } from '@notifyre/database';
+import { NotificationFrequency } from '@notifyre/types';
 import type { SetPreferencesDto } from './dto/set-preferences.dto';
 
 @Injectable()
@@ -11,7 +12,12 @@ export class PreferencesService {
   async findAll(projectId: string, userId: string) {
     const preferences = await prisma.userPreference.findMany({
       where: { projectId, userId },
-      select: { notificationType: true, channel: true, enabled: true },
+      select: {
+        notificationType: true,
+        channel: true,
+        enabled: true,
+        frequency: true,
+      },
     });
 
     return { userId, preferences };
@@ -19,8 +25,9 @@ export class PreferencesService {
 
   async upsertMany(projectId: string, userId: string, dto: SetPreferencesDto) {
     await prisma.$transaction(
-      dto.preferences.map((pref) =>
-        prisma.userPreference.upsert({
+      dto.preferences.map((pref) => {
+        const frequency = pref.frequency ?? NotificationFrequency.INSTANT;
+        return prisma.userPreference.upsert({
           where: {
             projectId_userId_notificationType_channel: {
               projectId,
@@ -29,16 +36,17 @@ export class PreferencesService {
               channel: pref.channel,
             },
           },
-          update: { enabled: pref.enabled },
+          update: { enabled: pref.enabled, frequency },
           create: {
             projectId,
             userId,
             notificationType: pref.notificationType,
             channel: pref.channel,
             enabled: pref.enabled,
+            frequency,
           },
-        }),
-      ),
+        });
+      }),
     );
 
     // RoutingService caches preferences per (projectId, userId, notificationType) for

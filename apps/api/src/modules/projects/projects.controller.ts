@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Get,
+  Patch,
   Delete,
   Param,
   Body,
@@ -17,6 +18,7 @@ import { CurrentProject } from '../../common/decorators/project.decorator';
 import { ProjectsService } from './projects.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
+import { UpdateProjectDto } from './dto/update-project.dto';
 
 @ApiTags('Projects')
 @Controller('v1/projects')
@@ -41,6 +43,18 @@ export class ProjectsController {
   })
   getCurrentProject(@CurrentProject() project: Project) {
     return this.projectsService.getCurrentProject(project);
+  }
+
+  @Patch(':projectId')
+  @UseGuards(ApiKeyGuard)
+  @ApiSecurity('api-key')
+  @ApiOperation({ summary: 'Rename a project (requires a valid key for it)' })
+  updateProject(
+    @CurrentProject() project: Project,
+    @Param('projectId') projectId: string,
+    @Body() dto: UpdateProjectDto,
+  ) {
+    return this.projectsService.updateProject(project, projectId, dto);
   }
 
   @Get(':projectId/api-keys')

@@ -15,6 +15,7 @@ export interface NotificationSummary {
   status: string
   channels: string[]
   createdAt: string
+  scheduledAt: string | null
 }
 
 export interface ListNotificationsResult {
@@ -43,7 +44,22 @@ export interface NotificationDetail {
   channels: string[]
   data: Record<string, unknown>
   createdAt: string
+  scheduledAt: string | null
   deliveryTimeline: DeliveryTimelineEntry[]
+}
+
+export interface StatusCheck {
+  status: 'up' | 'down'
+  latencyMs: number | null
+}
+
+export interface SystemStatus {
+  status: 'operational' | 'degraded'
+  checks: {
+    database: StatusCheck
+    redis: StatusCheck
+  }
+  timestamp: string
 }
 
 export interface CurrentProjectResult {
@@ -126,10 +142,13 @@ export interface TemplateSummary {
 
 export type ChannelType = 'email' | 'inapp' | 'push' | 'sms'
 
+export type NotificationFrequency = 'INSTANT' | 'DIGEST'
+
 export interface PreferenceEntry {
   notificationType: string
   channel: ChannelType
   enabled: boolean
+  frequency?: NotificationFrequency
 }
 
 export interface GetPreferencesResult {

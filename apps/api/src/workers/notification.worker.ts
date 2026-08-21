@@ -1,7 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
-import { prisma } from '@notifyre/database';
+import { prisma, Prisma } from '@notifyre/database';
 import {
   QUEUE_NAMES,
   NotificationStatus,
@@ -44,13 +44,9 @@ export class NotificationWorker extends WorkerHost {
       return;
     }
 
-    await this.deliveryService.updateNotificationStatus(
-      notificationId,
-      NotificationStatus.SENDING,
-    );
-
-    // Resolve channels via routing service
-    const channels = await this.routingService.resolve(
+    // Resolve channels via routing service — split between channels to send now
+    // and channels deferred to a later digest batch.
+    const { immediate, digest } = await this.routingService.resolve(
       projectId,
       userId,
       type,
@@ -58,7 +54,7 @@ export class NotificationWorker extends WorkerHost {
       channelsOverride,
     );
 
-    if (channels.length === 0) {
+    if (immediate.length === 0 && digest.length === 0) {
       this.logger.warn(
         `No channels resolved for notification ${notificationId}`,
       );
@@ -69,15 +65,42 @@ export class NotificationWorker extends WorkerHost {
       return;
     }
 
-    // Update channelsResolved on the notification record
+    // channelsResolved reflects every channel this notification resolved to, immediate
+    // or digest — both are legitimate outcomes, just on different timelines.
     await prisma.notification.update({
       where: { id: notificationId },
-      data: { channelsResolved: channels },
+      data: { channelsResolved: [...immediate, ...digest] },
     });
 
-    // Send to each channel in parallel
+    if (digest.length > 0) {
+      await prisma.pendingDigestItem.createMany({
+        data: digest.map((channel) => ({
+          projectId,
+          userId,
+          notificationType: type,
+          channel,
+          notificationId,
+          data: data as Prisma.InputJsonValue,
+        })),
+      });
+      this.logger.log(
+        `Deferred ${digest.length} channel(s) to digest for notification ${notificationId}`,
+      );
+    }
+
+    // Fully deferred to digest — nothing to send right now. Leave status as QUEUED
+    // (set at creation time): not a failure, just not actively delivering yet. The
+    // eventual digest summary is tracked as its own, separate Notification.
+    if (immediate.length === 0) return;
+
+    await this.deliveryService.updateNotificationStatus(
+      notificationId,
+      NotificationStatus.SENDING,
+    );
+
+    // Send to each immediate channel in parallel
     await Promise.allSettled(
-      channels.map((channel) =>
+      immediate.map((channel) =>
         this.sendToChannel({
           channel,
           notificationId,

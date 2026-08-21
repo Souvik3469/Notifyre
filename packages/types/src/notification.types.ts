@@ -21,6 +21,11 @@ export enum DeliveryStatus {
   BOUNCED = 'BOUNCED',
 }
 
+export enum NotificationFrequency {
+  INSTANT = 'INSTANT',
+  DIGEST = 'DIGEST',
+}
+
 export interface NotificationPayload {
   userId: string
   type: string

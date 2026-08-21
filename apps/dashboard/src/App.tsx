@@ -9,11 +9,13 @@ import { TemplatesPage } from '@/routes/templates-page'
 import { TemplateFormPage } from '@/routes/template-form-page'
 import { PreferencesPage } from '@/routes/preferences-page'
 import { SettingsPage } from '@/routes/settings-page'
+import { StatusPage } from '@/routes/status-page'
 
 export function App() {
   return (
     <Routes>
       <Route path="/connect" element={<ConnectPage />} />
+      <Route path="/status" element={<StatusPage />} />
       <Route element={<ProtectedRoute />}>
         <Route element={<Layout />}>
           <Route path="/" element={<Navigate to="/notifications" replace />} />
