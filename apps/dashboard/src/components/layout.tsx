@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 
 function navLinkClass({ isActive }: { isActive: boolean }): string {
@@ -35,6 +35,9 @@ export function Layout() {
             </nav>
           </div>
           <div className="flex items-center gap-4">
+            <Link to="/status" className="text-sm text-gray-500 hover:text-gray-900">
+              Status
+            </Link>
             {auth?.projectName && <span className="text-sm text-gray-500">{auth.projectName}</span>}
             <button
               type="button"

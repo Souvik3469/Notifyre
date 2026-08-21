@@ -3,13 +3,14 @@ import {
   IsNotEmpty,
   IsEnum,
   IsBoolean,
+  IsOptional,
   MaxLength,
   ValidateNested,
   ArrayMinSize,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { ApiProperty } from '@nestjs/swagger';
-import { ChannelType } from '@notifyre/types';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ChannelType, NotificationFrequency } from '@notifyre/types';
 
 class PreferenceItemDto {
   @ApiProperty({
@@ -28,6 +29,15 @@ class PreferenceItemDto {
   @ApiProperty({ example: false })
   @IsBoolean()
   enabled: boolean = true;
+
+  @ApiPropertyOptional({
+    enum: NotificationFrequency,
+    description:
+      'INSTANT (default) sends immediately; DIGEST batches into a periodic summary instead.',
+  })
+  @IsOptional()
+  @IsEnum(NotificationFrequency)
+  frequency?: NotificationFrequency;
 }
 
 export class SetPreferencesDto {

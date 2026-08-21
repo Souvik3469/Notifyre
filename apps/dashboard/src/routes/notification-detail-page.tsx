@@ -18,9 +18,16 @@ export function NotificationDetailPage() {
         ← Back to notifications
       </Link>
       <h1 className="mb-1 text-lg font-semibold text-gray-900">{data.type}</h1>
-      <p className="mb-6 text-sm text-gray-500">
-        {data.userId} · {new Date(data.createdAt).toLocaleString()} · status: {data.status}
-      </p>
+      <div className="mb-6">
+        <p className="text-sm text-gray-500">
+          {data.userId} · {new Date(data.createdAt).toLocaleString()} · status: {data.status}
+        </p>
+        {data.scheduledAt && (
+          <p className="text-sm text-indigo-600">
+            Scheduled for {new Date(data.scheduledAt).toLocaleString()}
+          </p>
+        )}
+      </div>
 
       <h2 className="mb-2 text-sm font-semibold text-gray-700">Delivery timeline</h2>
       <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">

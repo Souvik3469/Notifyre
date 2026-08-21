@@ -31,12 +31,13 @@ model Project {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  owner           User             @relation("ProjectOwner", fields: [ownerId], references: [id])
-  apiKeys         ApiKey[]
-  templates       Template[]
-  notifications   Notification[]
-  teamMembers     TeamMember[]
-  userPreferences UserPreference[]
+  owner              User                 @relation("ProjectOwner", fields: [ownerId], references: [id])
+  apiKeys            ApiKey[]
+  templates          Template[]
+  notifications      Notification[]
+  teamMembers        TeamMember[]
+  userPreferences    UserPreference[]
+  pendingDigestItems PendingDigestItem[]
 
   @@index([ownerId])
   @@map("projects")
@@ -112,9 +113,10 @@ model Notification {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  template     Template?     @relation(fields: [templateId], references: [id])
-  deliveryLogs DeliveryLog[]
+  project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  template           Template?           @relation(fields: [templateId], references: [id])
+  deliveryLogs       DeliveryLog[]
+  pendingDigestItems PendingDigestItem[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId, createdAt(sort: Desc)])
@@ -152,6 +154,7 @@ model UserPreference {
   notificationType String   @map("notification_type")
   channel          String
   enabled          Boolean  @default(true)
+  frequency        String   @default("INSTANT") // INSTANT | DIGEST
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
@@ -160,4 +163,22 @@ model UserPreference {
   @@unique([projectId, userId, notificationType, channel])
   @@index([projectId, userId])
   @@map("user_preferences")
+}
+
+model PendingDigestItem {
+  id               String    @id @default(uuid())
+  projectId        String    @map("project_id")
+  userId           String    @map("user_id")
+  notificationType String    @map("notification_type")
+  channel          String
+  notificationId   String    @map("notification_id")
+  data             Json
+  createdAt        DateTime  @default(now()) @map("created_at")
+  processedAt      DateTime? @map("processed_at")
+
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, userId, notificationType, channel, processedAt])
+  @@map("pending_digest_items")
 }

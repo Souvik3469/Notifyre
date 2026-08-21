@@ -143,7 +143,9 @@ notifications
   data              JSONB        NOT NULL           -- template variables or inline content
   channels_resolved TEXT[]       NOT NULL           -- channels actually attempted e.g. ['email', 'inapp']
   status            TEXT         NOT NULL           -- QUEUED | SENDING | DELIVERED | PARTIALLY_DELIVERED | FAILED
-  scheduled_at      TIMESTAMPTZ                     -- NULL = send immediately (Phase 3)
+  scheduled_at      TIMESTAMPTZ                     -- NULL = sent immediately; implemented Phase 3
+                                                     --   (2026-08-17) via BullMQ's own `delay` job
+                                                     --   option, not a separate scheduler process
   read_at           TIMESTAMPTZ                     -- NULL = unread; set by the 'mark_read' WS event
   created_at        TIMESTAMPTZ  default: now()
   updated_at        TIMESTAMPTZ  default: now()
@@ -193,11 +195,36 @@ user_preferences
   notification_type TEXT         NOT NULL           -- 'user.welcome' | '*' for global
   channel           TEXT         NOT NULL           -- 'email' | 'inapp' | 'push' | 'sms'
   enabled           BOOLEAN      NOT NULL  default: true
+  frequency         TEXT         NOT NULL  default: 'INSTANT'  -- INSTANT | DIGEST; added Phase 3
   created_at        TIMESTAMPTZ  default: now()
   updated_at        TIMESTAMPTZ  default: now()
 
 UNIQUE: (project_id, user_id, notification_type, channel)
 INDEX: user_preferences(project_id, user_id)  -- routing service lookup (hot path, also cached in Redis)
+```
+
+---
+
+### `pending_digest_items`
+One row per individual notification event whose channel resolved to `frequency: DIGEST` instead of
+sending immediately. Added Phase 3 (2026-08-17) — not in the original Phase 0 design.
+
+```sql
+pending_digest_items
+  id                UUID         PK  default: gen_random_uuid()
+  project_id        UUID         FK → projects.id  NOT NULL
+  user_id           TEXT         NOT NULL
+  notification_type TEXT         NOT NULL
+  channel           TEXT         NOT NULL           -- grouping is per channel, not just per type —
+                                                     -- a digest summary has to go out over one
+                                                     -- specific channel (see docs/decision-log.md)
+  notification_id   UUID         FK → notifications.id  NOT NULL  -- the original, individual event
+  data              JSONB        NOT NULL           -- copy of that notification's data payload
+  created_at        TIMESTAMPTZ  default: now()
+  processed_at      TIMESTAMPTZ                     -- NULL = not yet folded into a digest summary
+
+INDEX: pending_digest_items(project_id, user_id, notification_type, channel, processed_at)
+  -- the digest scheduler's own grouping query (WHERE processed_at IS NULL)
 ```
 
 ---
@@ -240,12 +267,13 @@ model Project {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  owner           User             @relation("ProjectOwner", fields: [ownerId], references: [id])
-  apiKeys         ApiKey[]
-  templates       Template[]
-  notifications   Notification[]
-  teamMembers     TeamMember[]
-  userPreferences UserPreference[]
+  owner              User                @relation("ProjectOwner", fields: [ownerId], references: [id])
+  apiKeys            ApiKey[]
+  templates          Template[]
+  notifications      Notification[]
+  teamMembers        TeamMember[]
+  userPreferences    UserPreference[]
+  pendingDigestItems PendingDigestItem[]
 
   @@index([ownerId])
   @@map("projects")
@@ -321,9 +349,10 @@ model Notification {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  template     Template?     @relation(fields: [templateId], references: [id])
-  deliveryLogs DeliveryLog[]
+  project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  template           Template?           @relation(fields: [templateId], references: [id])
+  deliveryLogs       DeliveryLog[]
+  pendingDigestItems PendingDigestItem[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId, createdAt(sort: Desc)])
@@ -361,6 +390,7 @@ model UserPreference {
   notificationType String   @map("notification_type")
   channel          String
   enabled          Boolean  @default(true)
+  frequency        String   @default("INSTANT") // INSTANT | DIGEST
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
@@ -369,5 +399,23 @@ model UserPreference {
   @@unique([projectId, userId, notificationType, channel])
   @@index([projectId, userId])
   @@map("user_preferences")
+}
+
+model PendingDigestItem {
+  id               String    @id @default(uuid())
+  projectId        String    @map("project_id")
+  userId           String    @map("user_id")
+  notificationType String    @map("notification_type")
+  channel          String
+  notificationId   String    @map("notification_id")
+  data             Json
+  createdAt        DateTime  @default(now()) @map("created_at")
+  processedAt      DateTime? @map("processed_at")
+
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, userId, notificationType, channel, processedAt])
+  @@map("pending_digest_items")
 }
 ```

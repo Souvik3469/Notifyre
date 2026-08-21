@@ -7,6 +7,8 @@ export interface SendNotificationInput {
   data: Record<string, unknown>
   templateId?: string
   channels?: ChannelType[]
+  /** ISO 8601 datetime to deliver at instead of immediately. A past time is treated as immediate. */
+  scheduledAt?: string
 }
 
 export interface SendNotificationResult {
@@ -14,6 +16,7 @@ export interface SendNotificationResult {
   status: string
   channels: string[]
   duplicate: boolean
+  scheduledAt: string | null
 }
 
 export interface ListNotificationsQuery {
@@ -31,6 +34,7 @@ export interface NotificationSummary {
   status: string
   channels: string[]
   createdAt: string
+  scheduledAt: string | null
 }
 
 export interface ListNotificationsResult {
@@ -59,6 +63,7 @@ export interface NotificationDetail {
   channels: string[]
   data: Record<string, unknown>
   createdAt: string
+  scheduledAt: string | null
   deliveryTimeline: DeliveryTimelineEntry[]
 }
 
@@ -140,10 +145,14 @@ export interface TemplateDetail {
   updatedAt: string
 }
 
+export type NotificationFrequency = 'INSTANT' | 'DIGEST'
+
 export interface PreferenceEntry {
   notificationType: string
   channel: ChannelType
   enabled: boolean
+  /** INSTANT (default) sends immediately; DIGEST batches into a periodic summary instead. */
+  frequency?: NotificationFrequency
 }
 
 export interface GetPreferencesResult {

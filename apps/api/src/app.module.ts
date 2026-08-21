@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { BullModule } from '@nestjs/bullmq';
 import { CacheModule } from '@nestjs/cache-manager';
 import { JwtModule } from '@nestjs/jwt';
+import { ScheduleModule } from '@nestjs/schedule';
 import { RedisModule } from '@nestjs-modules/ioredis';
 import { Keyv } from 'keyv';
 import KeyvRedis from '@keyv/redis';
@@ -16,6 +17,8 @@ import { TemplatesModule } from './modules/templates/templates.module';
 import { PreferencesModule } from './modules/preferences/preferences.module';
 import { WidgetModule } from './modules/widget/widget.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { DigestModule } from './modules/digest/digest.module';
+import { StatusModule } from './modules/status/status.module';
 import { ProvidersModule } from './providers/providers.module';
 import { WorkersModule } from './workers/workers.module';
 import { WebsocketModule } from './websocket/websocket.module';
@@ -24,6 +27,7 @@ import { WebsocketModule } from './websocket/websocket.module';
   imports: [
     // Infrastructure — global, available everywhere
     ConfigModule.forRoot({ isGlobal: true, load: [configuration], validate }),
+    ScheduleModule.forRoot(),
     RedisModule.forRootAsync({
       useFactory: (configService: ConfigService) => ({
         type: 'single',
@@ -62,6 +66,8 @@ import { WebsocketModule } from './websocket/websocket.module';
     PreferencesModule,
     WidgetModule,
     AnalyticsModule,
+    DigestModule,
+    StatusModule,
     ProvidersModule,
     WorkersModule,
     WebsocketModule,

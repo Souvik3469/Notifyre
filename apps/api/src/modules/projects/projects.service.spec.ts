@@ -6,7 +6,7 @@ import { NotFoundError, ForbiddenError } from '../../common/errors';
 jest.mock('@notifyre/database', () => ({
   prisma: {
     user: { upsert: jest.fn() },
-    project: { create: jest.fn() },
+    project: { create: jest.fn(), update: jest.fn() },
     apiKey: { create: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
   },
 }));
@@ -93,6 +93,36 @@ describe('ProjectsService', () => {
         name: 'My Project',
         mode: 'test',
       });
+    });
+  });
+
+  describe('updateProject', () => {
+    it("renames the caller's own project", async () => {
+      const callerProject = { id: 'proj_1' } as Project;
+      (prisma.project.update as jest.Mock).mockResolvedValue({
+        id: 'proj_1',
+        name: 'New Name',
+        mode: 'test',
+      });
+
+      const result = await service.updateProject(callerProject, 'proj_1', {
+        name: 'New Name',
+      });
+
+      expect(prisma.project.update).toHaveBeenCalledWith({
+        where: { id: 'proj_1' },
+        data: { name: 'New Name' },
+      });
+      expect(result).toEqual({ id: 'proj_1', name: 'New Name', mode: 'test' });
+    });
+
+    it('rejects renaming a project the caller key does not belong to', async () => {
+      const callerProject = { id: 'proj_mine' } as Project;
+
+      await expect(
+        service.updateProject(callerProject, 'proj_other', { name: 'X' }),
+      ).rejects.toThrow(ForbiddenError);
+      expect(prisma.project.update).not.toHaveBeenCalled();
     });
   });
 

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useCurrentProject } from '@/hooks/use-current-project'
+import { useUpdateProject } from '@/hooks/use-update-project'
 import { useApiKeys, useCreateApiKey, useRevokeApiKey } from '@/hooks/use-api-keys'
 import { getErrorMessage } from '@/lib/error-message'
 
@@ -31,9 +32,15 @@ export function SettingsPage() {
   const apiKeysQuery = useApiKeys(projectId)
   const createApiKey = useCreateApiKey(projectId)
   const revokeApiKey = useRevokeApiKey(projectId)
+  const updateProject = useUpdateProject(projectId)
 
   const [newKeyName, setNewKeyName] = useState('')
   const [issuedKey, setIssuedKey] = useState<string | null>(null)
+  const [projectNameInput, setProjectNameInput] = useState('')
+
+  useEffect(() => {
+    if (projectName) setProjectNameInput(projectName)
+  }, [projectName])
 
   function handleCreate(event: FormEvent): void {
     event.preventDefault()
@@ -41,6 +48,17 @@ export function SettingsPage() {
       onSuccess: (result) => {
         setIssuedKey(result.key)
         setNewKeyName('')
+      },
+    })
+  }
+
+  function handleRename(event: FormEvent): void {
+    event.preventDefault()
+    const trimmed = projectNameInput.trim()
+    if (!trimmed || !auth) return
+    updateProject.mutate(trimmed, {
+      onSuccess: (result) => {
+        connect({ ...auth, projectId: result.id, projectName: result.name })
       },
     })
   }
@@ -61,10 +79,32 @@ export function SettingsPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-lg font-semibold text-gray-900">Settings</h1>
+      <h1 className="mb-6 text-lg font-semibold text-gray-900">Settings</h1>
+
+      <h2 className="mb-2 text-sm font-semibold text-gray-700">Project name</h2>
+      <form onSubmit={handleRename} className="mb-2 flex gap-2">
+        <input
+          required
+          value={projectNameInput}
+          onChange={(e) => setProjectNameInput(e.target.value)}
+          className={`${inputClass} w-64`}
+        />
+        <button
+          type="submit"
+          disabled={updateProject.isPending || projectNameInput.trim() === projectName}
+          className={buttonClass}
+        >
+          {updateProject.isPending ? 'Saving…' : 'Save'}
+        </button>
+        {updateProject.isSuccess && <span className="self-center text-sm text-green-600">Saved.</span>}
+      </form>
+      {updateProject.isError && (
+        <p className="mb-4 text-sm text-red-600">{getErrorMessage(updateProject.error)}</p>
+      )}
+
+      <h2 className="mb-2 mt-8 text-sm font-semibold text-gray-700">API keys</h2>
       <p className="mb-6 text-sm text-gray-500">
-        API keys for <strong className="text-gray-700">{projectName ?? 'this project'}</strong>. A
-        new key is shown in full exactly once, at creation — it can't be retrieved again.
+        A new key is shown in full exactly once, at creation — it can't be retrieved again.
       </p>
 
       {issuedKey && (

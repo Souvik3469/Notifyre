@@ -37,6 +37,26 @@ describe('Notifyre', () => {
     })
   })
 
+  it('notifications.send passes scheduledAt through when given', async () => {
+    const client = new Notifyre('k')
+    await client.notifications.send({
+      userId: 'u',
+      type: 't',
+      idempotencyKey: 'i',
+      data: {},
+      scheduledAt: '2024-03-28T15:00:00.000Z',
+    })
+    expect(requestMock).toHaveBeenCalledWith('POST', 'notifications', {
+      body: {
+        userId: 'u',
+        type: 't',
+        idempotencyKey: 'i',
+        data: {},
+        scheduledAt: '2024-03-28T15:00:00.000Z',
+      },
+    })
+  })
+
   it('notifications.get fetches by id', async () => {
     const client = new Notifyre('k')
     await client.notifications.get('notif_1')
@@ -69,6 +89,14 @@ describe('Notifyre', () => {
     const client = new Notifyre('k')
     await client.projects.getCurrent()
     expect(requestMock).toHaveBeenCalledWith('GET', 'projects/me')
+  })
+
+  it('projects.rename PATCHes the project name', async () => {
+    const client = new Notifyre('k')
+    await client.projects.rename('proj_1', 'New Name')
+    expect(requestMock).toHaveBeenCalledWith('PATCH', 'projects/proj_1', {
+      body: { name: 'New Name' },
+    })
   })
 
   it('apiKeys.create scopes to the given projectId', async () => {

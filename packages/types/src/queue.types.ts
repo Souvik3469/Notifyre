@@ -25,4 +25,8 @@ export interface ProcessDigestJobPayload {
   projectId: string
   userId: string
   notificationType: string
+  // Not in the original Phase 0 design (which grouped "per user per type" only) — a digest
+  // summary has to go out over one specific channel (email needs subject/html, in-app needs
+  // title/body), so grouping — and this job — is scoped per channel too.
+  channel: ChannelType
 }

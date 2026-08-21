@@ -3,9 +3,23 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Inject } from '@nestjs/common';
 import type { Cache } from 'cache-manager';
 import { prisma } from '@notifyre/database';
-import { ChannelType } from '@notifyre/types';
+import { ChannelType, NotificationFrequency } from '@notifyre/types';
 
 const PREFS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+interface PreferenceRow {
+  notificationType: string;
+  channel: string;
+  enabled: boolean;
+  frequency: string;
+}
+
+export interface ResolvedChannels {
+  /** Send now, in this same worker run. */
+  immediate: ChannelType[];
+  /** Deferred — a PendingDigestItem is written instead of sending, to be batched later. */
+  digest: ChannelType[];
+}
 
 @Injectable()
 export class RoutingService {
@@ -19,10 +33,11 @@ export class RoutingService {
     notificationType: string,
     defaultChannels: string[],
     channelsOverride?: ChannelType[],
-  ): Promise<ChannelType[]> {
-    // Override bypasses preference routing entirely
+  ): Promise<ResolvedChannels> {
+    // Override bypasses preference routing entirely — including frequency, so a digest
+    // summary itself (always sent with an override) can never be re-deferred into a digest.
     if (channelsOverride?.length) {
-      return channelsOverride;
+      return { immediate: channelsOverride, digest: [] };
     }
 
     const prefs = await this.getPreferences(
@@ -31,35 +46,40 @@ export class RoutingService {
       notificationType,
     );
 
-    // Start with project defaults, filter by user preferences
-    const resolved = defaultChannels.filter((channel) => {
+    const immediate: ChannelType[] = [];
+    const digest: ChannelType[] = [];
+
+    for (const channel of defaultChannels) {
       // Check type-specific preference first, then global (*) preference
       const typePref = prefs.find(
         (p) => p.notificationType === notificationType && p.channel === channel,
       );
-      if (typePref) return typePref.enabled;
-
       const globalPref = prefs.find(
         (p) => p.notificationType === '*' && p.channel === channel,
       );
-      if (globalPref) return globalPref.enabled;
+      const activePref = typePref ?? globalPref;
 
-      return true; // no preference = enabled by default
-    }) as ChannelType[];
+      const enabled = activePref ? activePref.enabled : true;
+      if (!enabled) continue;
 
-    return resolved;
+      const frequency = activePref?.frequency ?? NotificationFrequency.INSTANT;
+      if (frequency === NotificationFrequency.DIGEST) {
+        digest.push(channel as ChannelType);
+      } else {
+        immediate.push(channel as ChannelType);
+      }
+    }
+
+    return { immediate, digest };
   }
 
   private async getPreferences(
     projectId: string,
     userId: string,
     notificationType: string,
-  ) {
+  ): Promise<PreferenceRow[]> {
     const cacheKey = `prefs:${projectId}:${userId}:${notificationType}`;
-    const cached =
-      await this.cache.get<
-        Array<{ notificationType: string; channel: string; enabled: boolean }>
-      >(cacheKey);
+    const cached = await this.cache.get<PreferenceRow[]>(cacheKey);
     if (cached) return cached;
 
     const prefs = await prisma.userPreference.findMany({
@@ -68,7 +88,12 @@ export class RoutingService {
         userId,
         notificationType: { in: [notificationType, '*'] },
       },
-      select: { notificationType: true, channel: true, enabled: true },
+      select: {
+        notificationType: true,
+        channel: true,
+        enabled: true,
+        frequency: true,
+      },
     });
 
     await this.cache.set(cacheKey, prefs, PREFS_CACHE_TTL_MS);

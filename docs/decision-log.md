@@ -468,3 +468,204 @@ touches.
 This closes out Phase 2 (Product Surfaces) as originally scoped: SDK, widget (bell + preference
 center), and dashboard (all four screens) are built, tested, and verified against the real running
 system. `.claude/CLAUDE.md`'s phase checklist updated accordingly.
+
+---
+
+## 2026-08-17 — Phase 3 scoped down from the original plan, and kicked off with a dashboard test suite
+
+**Phase 3 is not being built as originally planned in full.** The project owner asked Claude to
+decide Phase 3's actual scope based on what best serves a deployable demo and real end-user
+testing — not feature completeness for its own sake, and explicitly deprioritized Phase 4 (its only
+item, AI send-time optimization) entirely in favor of getting to deployment sooner.
+
+**Building:** a dashboard automated test suite (this entry), scheduled/delayed sends, digest/
+batching (with a configurable interval so it can actually be demoed live), a fuller
+project-settings UI (project rename — Settings currently only covers API keys), and a public
+status page.
+
+**Explicitly cut, not deferred quietly:** push notifications and SMS (each only proves a pattern
+email already proves, or needs a paid Twilio account for no real demo payoff), outbound webhooks
+(a B2B integration concern no demo audience sees directly), and team members/roles (would sit
+awkwardly on top of the already-deferred real-session-auth decision from 2026-07-28). All of these,
+plus the unscheduled gaps already known (per-user-per-channel rate limiting, priority queue
+ordering, the richer analytics design in `system-design.md`, `mark_all_read`, dashboard bundle
+code-splitting, the widget's 15.5KB bundle overage) are parked for later, after deployment and demo
+testing — not abandoned, just not part of this push.
+
+**First piece: `apps/dashboard` gets a real test suite (Vitest), built before the new
+project-settings screen** rather than after, so that new UI gets test coverage as it's written
+instead of tests being retrofitted onto finished code. Vitest (not Jest, unlike every other package
+in this monorepo) because it shares Vite's own transform pipeline and plugin config — no separate
+babel/ts-jest setup needed, and it was always the documented "natural fit given Vite" going back to
+the dashboard's own scaffolding notes. `npm test` runs `vitest run` (one-shot; plain `vitest` alone
+defaults to watch mode, which would hang forever under `turbo run test`); `npm run test:watch` for
+local dev, matching the one-shot/watch split.
+
+Structural pieces: `vitest.config.ts` (separate from `vite.config.ts`, same plugins) and a
+dedicated `tsconfig.test.json` carrying `vitest/globals` + `@testing-library/jest-dom` types.
+`tsconfig.app.json` excludes `*.spec.ts(x)` and `test/` entirely — the exact same problem
+`apps/widget/tsconfig.json` already solved the same way, for the same reason: the production app's
+own tsconfig has no reason to resolve test-only global types, and `tsc -b` (used by `npm run build`)
+would otherwise fail trying to type-check spec files against a config that's never heard of
+`describe`/`it`/`expect`. `render-with-providers.tsx` wraps `render()` with
+`QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mirroring the real provider stack in `main.tsx`,
+so components that call `useAuth()` or TanStack Query hooks can be tested without hand-rolling that
+setup per test file.
+
+29 tests written across four files: the three pure-logic modules that had zero coverage
+(`template-variables.ts`, `error-message.ts`, `auth-storage.ts`) and one real component test
+(`protected-route.spec.tsx`) proving the harness actually works end-to-end with routing — seeding
+`localStorage` before render and asserting the redirect-vs-render behavior both ways. CI
+(`.github/workflows/ci.yml`) updated: the `sdk-and-widget` job is renamed `sdk-widget-dashboard` and
+gained two more steps (dashboard test + build) — still no real Postgres/Redis needed, since Vitest
++ jsdom is just as fully mocked as the SDK's and widget's suites.
+
+**A real bug found and fixed along the way, unrelated to the dashboard itself:** installing the new
+Vitest devDependencies triggered `npm audit` for the first time this project (this is an npm
+workspaces monorepo — one shared lockfile, so the audit covers everything, not just what was just
+installed). That surfaced `@nestjs/core` resolved to `11.2.1` while `@nestjs/common` was resolved to
+`11.1.17` — a genuine version mismatch between two packages from the same framework release that
+are supposed to move in lockstep, even though `apps/api/package.json` itself never changed
+(`"@nestjs/core": "^11.0.1"` and `"@nestjs/common": "^11.0.1"` both already permitted either
+version). The mismatch broke `apps/api`'s entire unit test suite at import time
+(`@nestjs/core`'s router trying to import a `sse-signal.decorator` export that only exists in
+`@nestjs/common` 11.2.x+), which had been passing cleanly earlier in this same work session — most
+likely npm's workspace-wide dependency re-resolution, triggered by adding new devDependencies to a
+different workspace (`apps/dashboard`), reshuffled hoisting decisions for an entirely unrelated
+package. Fixed by explicitly running `npm update` scoped to the full `@nestjs/*` family in
+`apps/api`, forcing npm to re-resolve them together as one consistent set (landed on `11.2.1`
+across the board) rather than letting them drift independently. All 80 api unit tests, all 7 api
+e2e tests, and the rest of the monorepo's suites (183 tests total) reconfirmed passing afterward.
+
+**A second, larger finding from that same audit, deliberately not acted on now:** 19 pre-existing
+vulnerabilities across the monorepo, never checked before this point in the project. Real
+runtime-dependency concerns: `axios` (`apps/dashboard`'s `api-client.ts`, high severity — a plain
+`npm audit fix` didn't move its version), `react-router-dom` (the dashboard's actual router,
+several CVEs, needs a version bump npm doesn't consider automatic), `sanitize-html`
+(`apps/api`'s `email.provider.ts` — the thing preventing XSS in rendered email HTML, moderate
+severity, fix is outside the currently declared version range). Lower-risk, dev-tooling-only
+findings (never shipped): `esbuild` (widget's build tool), `ajv`/`effect`/`js-yaml` (transitive, via
+`@nestjs/cli` and Prisma's dev CLI). Confirmed with the project owner: don't pull this thread now —
+it's real work (verifying nothing breaks, especially for a major router version bump) that belongs
+in the "later" bucket alongside the rest of what got deprioritized above, not something to rush
+through as a side effect of adding tests.
+
+---
+
+## 2026-08-17 — Scheduled/delayed sends and digest/batching built
+
+Second and third items of the scoped Phase 3 plan (after the dashboard test suite).
+
+### Scheduled / delayed sends
+
+Turned out to require zero schema changes: `Notification.scheduledAt` has existed in
+`schema.prisma` since Phase 0 (`db-schema.md` even already annotated it "NULL = send immediately
+(Phase 3)"), but nothing ever read or wrote it. Added `scheduledAt` (optional ISO 8601) to
+`SendNotificationDto`; `NotificationsService.send()` computes `Math.max(0, scheduledAt - now)` and
+passes it as BullMQ's own `delay` job option — no separate scheduler needed, BullMQ just doesn't
+hand the job to a worker until the delay elapses. A `scheduledAt` already in the past is treated as
+immediate (delay 0), not rejected — the response always echoes back exactly what was requested,
+never silently nulled out, so a caller can tell "I asked for X and it happened to be immediate"
+from "I never asked for scheduling at all." Verified live: sent one notification scheduled 8s out
+and one immediate in the same run — the immediate one was `delivered` within 1.5s while the
+scheduled one was still `queued`, then `delivered` only after the 8s mark passed.
+
+### Digest / batching
+
+The bigger piece. `system-design.md` sketched this as a single cron-driven queue: "runs every 5
+min, groups pending digest notifications per user per type, generates summary and enqueues to
+notification.queue as TRANSACTIONAL." Building it surfaced two real gaps in that one-paragraph plan:
+
+**Grouping needed to include channel, not just user + type.** A digest summary has to actually go
+out over one specific channel — email needs a subject/HTML body, in-app needs a title/body — so two
+items for the same user and type but different channels (one email, one in-app) can't be merged
+into a single summary. `ProcessDigestJobPayload` (already existed in `packages/types`, unused since
+Phase 0) gained a `channel: ChannelType` field to reflect this.
+
+**Two stages, not one, and the periodic tick uses `@nestjs/schedule`, not a BullMQ repeatable
+job.** This is a deliberate return to the project's own original tech-stack memory, which named
+"Cron Jobs (digest batching)" as a distinct, separately-justified choice from "Bull Queues
+(delivery engine)" — not the same mechanism reused twice. So:
+- `DigestSchedulerService` (`modules/digest/`) — a real `@Interval()` from `@nestjs/schedule`,
+  reading `DIGEST_INTERVAL_SECONDS` directly from `process.env` (not `ConfigService` — the
+  decorator's argument is evaluated before Nest's DI container exists, so it can only read the raw
+  env var). On each tick, groups unprocessed `PendingDigestItem` rows by
+  (project, user, notificationType, channel) and enqueues one `PROCESS_DIGEST` job per group.
+- `DigestWorker` (`workers/`, matching where `notification.worker.ts` already lives — workers are a
+  folder, not scattered per-module) — the actual BullMQ processor. Builds one summary per group,
+  creates a new `Notification` row, and enqueues it to `notification.queue` with
+  `channelsOverride: [channel]`. This override is load-bearing: `RoutingService.resolve()` already
+  treats an override as bypassing preferences entirely (existing Phase 1 behavior), which is
+  exactly what prevents a digest summary from being deferred into *another* digest if the user
+  still has that channel set to `DIGEST` — without it, digests could recurse.
+
+**New table `PendingDigestItem`, not the originally-imagined "DigestConfig."** One row per
+individual notification event whose channel resolved to `DIGEST` — not a config table, an actual
+work queue backed by Postgres (`processedAt IS NULL` is the pending-work query). Linked back to its
+originating `Notification` for traceability.
+
+**A fully-digested notification is not a failure.** The pre-existing worker code treated "zero
+channels resolved" as `FAILED` — reasonable when the only way to resolve zero channels was
+everything being disabled. Now that channels can resolve to `digest` instead of `immediate`, a
+notification whose every channel got deferred needs to stay `QUEUED` (not `FAILED`, not stuck in
+`SENDING` forever) until its eventual digest summary — a separate `Notification` row — reaches its
+own `DELIVERED`. `channelsResolved` on the original notification still lists both immediate and
+digest channels together, since both are legitimate resolved outcomes, just on different timelines.
+
+**Summary content is intentionally generic.** There's no per-notification-type "digest template"
+concept anywhere in this project, so `DigestWorker` doesn't try to render the batched items'
+individual content — it builds a plain count + aggregate message ("3 new order.shipped updates").
+The recipient email address (for the email channel) is recovered from the first batched item's own
+`data.email`, since it's the same user throughout the batch.
+
+**`frequency` added to `UserPreference`** (`INSTANT` default | `DIGEST`), one per
+(type, channel) row — same specificity fallback as `enabled` already had (exact type beats
+wildcard). Exposed on both `PUT`/`GET /v1/preferences/:userId` and the dashboard's Preferences page
+(a new "Frequency" column, Instant/Digest select, defaulting new rows to Instant) — verified live
+via Playwright: set a rule to Digest, saved, reloaded the whole page, reloaded the same userId, and
+confirmed both the channel and frequency round-tripped through the real API.
+
+**Verified live end-to-end**, not just unit-tested: set `*`/`inapp` to `DIGEST` for a test user,
+sent 3 separate `order.shipped` notifications, confirmed all 3 stayed `queued` (never delivered
+individually), waited past a shortened `DIGEST_INTERVAL_SECONDS=8` demo interval, then confirmed a
+4th, separate notification appeared — `delivered`, channel `[inapp]`, with the exact aggregate
+content `"3 new order.shipped updates"`. This is also the first Phase 3 feature to actually exercise
+`DIGEST_INTERVAL_SECONDS` as a real demo knob, per the plan's own reasoning for building digest at
+all (configurable interval so it can be shown working live in ~30s instead of the documented
+5-minute production default).
+
+---
+
+## 2026-08-17 — Project rename and a public status page — Phase 3 complete
+
+Fourth and fifth (last) items of the scoped Phase 3 plan.
+
+**Project rename**, `PATCH /v1/projects/:projectId`: the smallest possible addition — one field,
+one ownership check reusing the exact pattern already established for the API-key routes
+(`assertOwnership`, `403 FORBIDDEN` on a mismatch). Surfaced in the dashboard's Settings screen as
+a "Project name" field above the existing API-key section. The one thing worth noting: on save, the
+handler calls `connect({...auth, projectName: result.name})` to update the local auth context
+immediately — without this, the nav header would keep showing the old name until the next full
+page load, since `auth.projectName` (not a fresh server read) is what the header actually renders
+from. Verified live: renamed a project, confirmed the nav header updated instantly, then did a full
+page reload and confirmed the new name survived — proving it persisted server-side, not just in
+local state.
+
+**Public status page**, `GET /v1/status`: the one deliberately unauthenticated route added this
+phase (joining `/health` in that category — see the updated line in `security/guidelines.md`).
+Checks Postgres (`SELECT 1`) and Redis (`.ping()`) in parallel and reports `operational` only if
+both are up, `degraded` otherwise. No `@nestjs/terminus` — that's a dependency this project already
+has transitively (via `@nestjs-modules/ioredis`) but never actually uses; a plain controller +
+service calling the two checks directly is simpler and easier to reason about for two checks.
+Deliberately does **not** track incident history or uptime-over-time — that's a genuinely different
+feature (persistent storage, a whole incident-management concern) and wasn't asked for; this is
+live status only, matching the "cheap, high demo-credibility payoff" reasoning that put it in scope
+for Phase 3 in the first place. The dashboard's `/status` route sits outside `ProtectedRoute`
+entirely, alongside `/connect` — verified in a completely fresh, never-connected browser context
+that it renders real, live latency numbers with zero auth required.
+
+**This closes out Phase 3 as scoped** (`.claude/CLAUDE.md` updated accordingly): dashboard test
+suite, scheduled/delayed sends, digest/batching, project rename, and the public status page are all
+built, tested, and verified against the real running system. Per the standing roadmap plan, next is
+real end-user testing, then deployment targeting "demo ready" — no new features are in scope until
+those are done, per the user's own stated ordering.
