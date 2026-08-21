@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
+import { useAuth } from '@/hooks/use-auth'
 import type {
   CreateTemplateInput,
   TemplateDetail,
@@ -8,8 +9,9 @@ import type {
 } from '@/lib/api-types'
 
 export function useTemplates() {
+  const { project } = useAuth()
   return useQuery({
-    queryKey: ['templates'],
+    queryKey: ['templates', project?.id],
     queryFn: async () => {
       const { data } = await apiClient.get<TemplateSummary[]>('/templates')
       return data

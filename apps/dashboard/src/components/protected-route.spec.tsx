@@ -41,6 +41,7 @@ describe('ProtectedRoute', () => {
       data: {
         user: { id: 'u1', email: 'a@b.com', name: 'A', emailVerified: false },
         project: null,
+        projects: [],
       },
     })
     renderWithProviders(<TestRoutes />, { initialEntries: ['/'] })
