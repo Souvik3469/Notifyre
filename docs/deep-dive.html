@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Notifyre — Full-Stack Deep Dive (HLD / LLD / Intuition)</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg-alt: #161925;
+    --panel: #1a1e2b;
+    --border: #2a2f40;
+    --text: #dbe1ee;
+    --text-dim: #8b93a7;
+    --accent: #7aa2ff;
+    --accent2: #c792ea;
+    --good: #4fd1a5;
+    --warn: #f0b74e;
+    --bad: #ff7a85;
+    --code-bg: #10131c;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --maxw: 980px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.6; }
+  body { display: flex; min-height: 100vh; }
+
+  /* Sidebar */
+  nav.toc {
+    position: sticky; top: 0; align-self: flex-start;
+    width: 280px; min-width: 280px; height: 100vh; overflow-y: auto;
+    background: var(--bg-alt); border-right: 1px solid var(--border);
+    padding: 20px 16px 60px;
+  }
+  nav.toc .brand { font-weight: 700; font-size: 1.1rem; color: var(--accent); margin-bottom: 4px; }
+  nav.toc .brand-sub { font-size: .78rem; color: var(--text-dim); margin-bottom: 18px; }
+  nav.toc a { display: block; color: var(--text-dim); text-decoration: none; font-size: .84rem; padding: 3px 0 3px 10px; border-left: 2px solid transparent; }
+  nav.toc a:hover { color: var(--accent); border-left-color: var(--accent); }
+  nav.toc .lvl1 { font-weight: 700; color: var(--text); margin-top: 14px; font-size: .9rem; padding-left: 0; border-left: none; }
+  nav.toc .lvl1:first-child { margin-top: 0; }
+  nav.toc .lvl3 { padding-left: 22px; font-size: .78rem; opacity: .85; }
+
+  main { flex: 1; min-width: 0; padding: 40px clamp(20px, 5vw, 70px) 120px; }
+  .wrap { max-width: var(--maxw); margin: 0 auto; }
+
+  h1 { font-size: 2rem; color: #fff; margin-bottom: .2em; }
+  h1 .sub { display:block; font-size: 1rem; font-weight: 400; color: var(--text-dim); margin-top: 6px;}
+  h2 { font-size: 1.5rem; color: #fff; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-top: 3.2em; scroll-margin-top: 20px; }
+  h3 { font-size: 1.18rem; color: var(--accent); margin-top: 2.4em; scroll-margin-top: 20px; }
+  h4 { font-size: 1rem; color: var(--accent2); margin-top: 1.8em; margin-bottom: .5em; }
+  p { color: var(--text); }
+  a { color: var(--accent); }
+  code { font-family: var(--mono); background: var(--code-bg); padding: .1em .4em; border-radius: 4px; font-size: .88em; color: #ffd479; border: 1px solid var(--border); }
+  pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: .84rem; }
+  pre code { border: none; background: none; padding: 0; color: #cdd6e4; }
+  ul, ol { padding-left: 1.4em; }
+  li { margin-bottom: .35em; }
+  table { width: 100%; border-collapse: collapse; margin: 1em 0 1.6em; font-size: .9rem; }
+  th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-alt); color: var(--accent); font-weight: 600; }
+  tr:nth-child(even) td { background: rgba(255,255,255,0.015); }
+
+  /* Callouts */
+  .box { border-radius: 10px; padding: 14px 16px; margin: 1.1em 0; border: 1px solid var(--border); }
+  .why { background: rgba(122,162,255,0.07); border-color: rgba(122,162,255,0.35); }
+  .why .tag { color: var(--accent); font-weight: 700; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+  .gotcha { background: rgba(255,122,133,0.07); border-color: rgba(255,122,133,0.4); }
+  .gotcha .tag { color: var(--bad); font-weight: 700; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+  .fact { background: rgba(79,209,165,0.07); border-color: rgba(79,209,165,0.35); }
+  .fact .tag { color: var(--good); font-weight: 700; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+  .interview { background: rgba(199,146,234,0.08); border-color: rgba(199,146,234,0.4); }
+  .interview .tag { color: var(--accent2); font-weight: 700; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+  .box p:first-of-type { margin-top: .4em; }
+  .box p:last-child { margin-bottom: 0; }
+
+  /* File cards / HLD tables */
+  .filecard { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; background: var(--panel); }
+  .filecard .path { font-family: var(--mono); color: var(--warn); font-size: .82rem; }
+  .filecard .purpose { color: var(--text-dim); font-size: .87rem; margin-top: 3px; }
+
+  details { border: 1px solid var(--border); border-radius: 8px; margin: 10px 0; background: var(--panel); }
+  details > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; color: var(--accent); list-style: none; display: flex; align-items: center; gap: 8px;}
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "▸"; display: inline-block; transition: transform .15s; color: var(--text-dim); }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details .inner { padding: 4px 16px 14px; border-top: 1px solid var(--border); }
+
+  /* Flow diagrams */
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; margin: 1.4em 0; }
+  .flow .step { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: .82rem; min-width: 140px; max-width: 220px; flex: 1 1 160px; display:flex; flex-direction:column; justify-content:center;}
+  .flow .step .n { color: var(--accent); font-weight: 700; font-size: .72rem; }
+  .flow .arrow { display: flex; align-items: center; justify-content: center; color: var(--text-dim); font-size: 1.3rem; padding: 0 6px; flex: 0 0 auto; }
+  .flow.vertical { flex-direction: column; }
+  .flow.vertical .arrow { padding: 2px 0; }
+  .flow.vertical .step { max-width: 100%; }
+
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: .72rem; font-weight: 700; margin-right: 4px;}
+  .pill.get { background: rgba(79,209,165,.18); color: var(--good); }
+  .pill.post { background: rgba(122,162,255,.18); color: var(--accent); }
+  .pill.put { background: rgba(240,183,78,.18); color: var(--warn); }
+  .pill.patch { background: rgba(199,146,234,.18); color: var(--accent2); }
+  .pill.delete { background: rgba(255,122,133,.18); color: var(--bad); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } nav.toc { display:none; } main { padding: 24px 16px 100px; } }
+
+  hr.sep { border: none; border-top: 1px dashed var(--border); margin: 3em 0; }
+  .backtotop { font-size: .8rem; }
+  footer { color: var(--text-dim); font-size: .8rem; margin-top: 4em; border-top: 1px solid var(--border); padding-top: 1.4em; }
+</style>
+</head>
+<body>
+
+<nav class="toc">
+  <div class="brand">Notifyre</div>
+  <div class="brand-sub">Full-stack deep dive</div>
+
+  <a class="lvl1" href="#overview">0. System Overview</a>
+  <a class="lvl3" href="#monorepo-map">Monorepo map</a>
+  <a class="lvl3" href="#auth-models">Two auth models</a>
+  <a class="lvl3" href="#send-flow-overview">Send flow, 10,000ft</a>
+
+  <a class="lvl1" href="#api-core">1. apps/api — bootstrap &amp; infra</a>
+  <a class="lvl3" href="#api-bootstrap">main.ts / app.module.ts</a>
+  <a class="lvl3" href="#api-config">config/</a>
+  <a class="lvl3" href="#api-errors">errors.ts / filter / pipe</a>
+
+  <a class="lvl1" href="#api-guards">2. apps/api — auth &amp; guards</a>
+  <a class="lvl3" href="#guard-apikey">ApiKeyGuard</a>
+  <a class="lvl3" href="#guard-session">SessionGuard</a>
+  <a class="lvl3" href="#guard-either">ApiKeyOrSessionGuard</a>
+  <a class="lvl3" href="#guard-ratelimit">Rate-limit guards</a>
+  <a class="lvl3" href="#module-auth">modules/auth/</a>
+  <a class="lvl3" href="#module-projects">modules/projects/</a>
+
+  <a class="lvl1" href="#api-pipeline">3. apps/api — notification pipeline</a>
+  <a class="lvl3" href="#module-notifications">modules/notifications/</a>
+  <a class="lvl3" href="#module-routing">modules/routing/</a>
+  <a class="lvl3" href="#module-delivery">modules/delivery/</a>
+  <a class="lvl3" href="#worker-notification">workers/notification.worker.ts</a>
+  <a class="lvl3" href="#module-digest">modules/digest/ + digest.worker</a>
+  <a class="lvl3" href="#providers">providers/</a>
+  <a class="lvl3" href="#gateway">websocket/notifications.gateway.ts</a>
+
+  <a class="lvl1" href="#api-secondary">4. apps/api — secondary modules</a>
+  <a class="lvl3" href="#module-preferences">modules/preferences/</a>
+  <a class="lvl3" href="#module-templates">modules/templates/</a>
+  <a class="lvl3" href="#module-analytics">modules/analytics/</a>
+  <a class="lvl3" href="#module-status">modules/status/</a>
+  <a class="lvl3" href="#module-widget">modules/widget/</a>
+
+  <a class="lvl1" href="#database">5. packages/database &amp; types</a>
+
+  <a class="lvl1" href="#dashboard">6. apps/dashboard</a>
+  <a class="lvl3" href="#dash-auth">Auth (login/signup/session, switcher)</a>
+  <a class="lvl3" href="#dash-notifications">Notifications pages</a>
+  <a class="lvl3" href="#dash-analytics">Analytics page</a>
+  <a class="lvl3" href="#dash-templates">Templates + preview</a>
+  <a class="lvl3" href="#dash-preferences">Preferences page</a>
+  <a class="lvl3" href="#dash-settings">Settings page</a>
+  <a class="lvl3" href="#dash-status">Status page</a>
+
+  <a class="lvl1" href="#widget">7. apps/widget</a>
+  <a class="lvl1" href="#sdk">8. packages/sdk</a>
+
+  <a class="lvl1" href="#journeys">9. End-to-end journeys</a>
+  <a class="lvl3" href="#j-onboarding">Developer onboarding</a>
+  <a class="lvl3" href="#j-email">Send → email</a>
+  <a class="lvl3" href="#j-inapp">Send → in-app / WS</a>
+  <a class="lvl3" href="#j-scheduled">Scheduled send</a>
+  <a class="lvl3" href="#j-digest">Digest batching</a>
+  <a class="lvl3" href="#j-dashboarduser">Dashboard user flow</a>
+  <a class="lvl3" href="#j-edges">Edge case catalog</a>
+
+  <a class="lvl1" href="#gotchas">10. Fragile points &amp; gotchas</a>
+  <a class="lvl1" href="#interview">11. Interview Q&amp;A prompts</a>
+  <a class="lvl1" href="#glossary">12. Glossary &amp; reference</a>
+</nav>
+
+<main>
+<div class="wrap">
+
+<h1>Notifyre — Full-Stack Deep Dive
+  <span class="sub">HLD (what each file does) · LLD (what each function does) · Intuition (why) · every user journey, happy and edge — written for interview-depth understanding.</span>
+</h1>
+
+<div class="box fact">
+  <span class="tag">How to read this doc</span>
+  <p>Every subsystem gets three passes: <strong>HLD</strong> (a one-line purpose per file, in a table), <strong>LLD</strong> (function-by-function, in expandable <code>▸</code> panels — click to open), and <strong>Intuition</strong> (blue boxes) explaining <em>why</em> that shape was chosen over the obvious alternative. Amber/red boxes flag genuine fragility found by reading the real code, not speculation. Purple boxes are interview-angle notes. Section 9 walks every user journey end-to-end through the actual function calls; section 10 collects every "this could bite you" moment in one place; section 11 turns all of it into rehearsable interview answers.</p>
+</div>
+
+<hr class="sep" id="overview">
+<h2>0. System Overview</h2>
+
+<p>Notifyre is a <strong>notification-infrastructure-as-a-service</strong> platform: a developer makes one API call, and Notifyre routes it to the right channel (email today; in-app fully built; push/SMS scaffolded but not implemented), handles queuing, retries, deduplication, preference-aware routing, digest batching, and delivery tracking — plus a real-time WebSocket "bell" widget any customer can drop into their own product with one <code>&lt;script&gt;</code> tag.</p>
+
+<h3 id="monorepo-map">Monorepo map</h3>
+<table>
+<tr><th>Path</th><th>Stack</th><th>Role</th></tr>
+<tr><td><code>apps/api</code></td><td>NestJS + Prisma + BullMQ + Redis + Socket.io</td><td>The engine — HTTP API, queue workers, WebSocket gateway</td></tr>
+<tr><td><code>apps/dashboard</code></td><td>Vite + React 19 + React Router 7 + TanStack Query</td><td>Customer control plane (SPA, no server runtime)</td></tr>
+<tr><td><code>apps/widget</code></td><td>Vanilla TypeScript, esbuild</td><td>Embeddable real-time bell, &lt;16KB gzipped, zero deps</td></tr>
+<tr><td><code>packages/sdk</code></td><td>TypeScript, fetch</td><td>Node.js client wrapping the REST API, published-shape package</td></tr>
+<tr><td><code>packages/types</code></td><td>TypeScript</td><td>Shared enums + BullMQ job payload types</td></tr>
+<tr><td><code>packages/database</code></td><td>Prisma</td><td>Single schema, migrations, one shared client singleton</td></tr>
+</table>
+
+<div class="box why">
+<span class="tag">Why a monorepo</span>
+<p>One Prisma schema is the single source of truth for every consumer (api, workers, seed scripts); the SDK and dashboard both need the same request/response shapes as the API; and a widget change, an API change, and an SDK change frequently need to ship together for one feature (e.g. the preference center touched all three). Turborepo + npm workspaces gives shared builds without the ceremony of separate repos + a private registry for an app this size.</p>
+</div>
+
+<h3 id="auth-models">Two auth models, one rule: never mixed on a single request</h3>
+<p>This is the single most interview-relevant architectural fact about the whole system, so it's worth stating up front before any file-level detail:</p>
+
+<table>
+<tr><th></th><th>API key</th><th>Session cookie</th></tr>
+<tr><td><strong>Who uses it</strong></td><td>The SDK / a customer's own backend (server-to-server)</td><td>The dashboard, in a real logged-in browser</td></tr>
+<tr><td><strong>Format</strong></td><td><code>nfy_test_…</code> / <code>nfy_live_…</code>, SHA-256 hashed at rest, unsalted (no work factor needed — it's a random high-entropy secret, not a human-chosen password)</td><td>Opaque <code>randomBytes(32)</code> token in a <em>signed, httpOnly</em> cookie; bcrypt (cost 12) protects the password that created the session, not the token itself</td></tr>
+<tr><td><strong>Where it lives</strong></td><td><code>Authorization: Bearer &lt;key&gt;</code> header</td><td><code>notifyre_session</code> cookie, Redis-backed, 7-day <em>sliding</em> TTL</td></tr>
+<tr><td><strong>Guard</strong></td><td><code>ApiKeyGuard</code></td><td><code>SessionGuard</code></td></tr>
+<tr><td><strong>Routes that accept it exclusively</strong></td><td><code>GET /v1/projects/me</code>, <code>POST /v1/widget/token</code></td><td><code>POST /v1/projects</code>, project rename, API-key CRUD, <code>/v1/auth/*</code></td></tr>
+<tr><td><strong>Routes that accept either</strong></td><td colspan="2"><code>ApiKeyOrSessionGuard</code> on Notifications / Templates / Preferences (REST) / Analytics — resolves the same <code>request.project</code> either way, never trusting both on one request</td></tr>
+</table>
+
+<div class="box interview">
+<span class="tag">Interview angle</span>
+<p>This system was <em>retrofitted</em> with session auth after shipping API-key-only auth first (see the decision log). The interesting engineering story isn't "we built session auth" — it's "we had to introduce a second, narrower guard (<code>ApiKeyOrSessionGuard</code>) rather than duplicate four controllers, and we only discovered we needed it by actually running the new login flow in a browser, not by reasoning about it statically." That's a good, honest answer to "tell me about a bug you found through testing, not code review."</p>
+</div>
+
+<h3 id="send-flow-overview">The notification-send flow, 10,000 ft</h3>
+<div class="flow vertical">
+  <div class="step"><span class="n">HTTP</span><br><span class="pill post">POST</span> <code>/v1/notifications</code> → guard checks auth+rate limit → DTO validated → dedup check</div>
+  <div class="arrow">↓</div>
+  <div class="step"><span class="n">DB + QUEUE</span><br><code>Notification</code> row created (<code>QUEUED</code>) → job pushed onto BullMQ <code>notification</code> queue, optionally delayed</div>
+  <div class="arrow">↓</div>
+  <div class="step"><span class="n">WORKER</span><br><code>NotificationWorker</code> reloads the row → <code>RoutingService</code> splits channels into <em>immediate</em> vs <em>digest</em> based on preferences</div>
+  <div class="arrow">↓</div>
+  <div class="step"><span class="n">SEND</span><br>Each immediate channel: <code>ProviderFactory</code> → <code>EmailProvider</code>/<code>InAppProvider</code> → a <code>DeliveryLog</code> row per attempt</div>
+  <div class="arrow">↓</div>
+  <div class="step"><span class="n">STATUS</span><br><code>DeliveryService.resolveNotificationStatus</code> aggregates the logs into the notification's final status</div>
+</div>
+<p>Digest channels skip the "SEND" step entirely and instead accumulate as <code>PendingDigestItem</code> rows, later swept up by a separate scheduler into one combined summary notification that re-enters this exact same pipeline. Full trace in <a href="#j-digest">§9.5</a>.</p>
+
+<hr class="sep" id="api-core">
+<h2>1. apps/api — Bootstrap &amp; Cross-Cutting Infrastructure</h2>
+
+<h3 id="api-bootstrap">main.ts / app.module.ts</h3>
+<div class="filecard"><span class="path">apps/api/src/main.ts</span><div class="purpose">Process entry point — boots Nest, wires global middleware in a specific order, starts Swagger, listens.</div></div>
+<div class="filecard"><span class="path">apps/api/src/app.module.ts</span><div class="purpose">Root module — registers every piece of shared infrastructure (config, Redis, BullMQ, cache, JWT) before importing any feature module.</div></div>
+
+<details><summary>LLD — exact boot sequence</summary><div class="inner">
+<ol>
+<li><code>NestFactory.create(AppModule)</code></li>
+<li><code>app.use(cookieParser(process.env.SESSION_SECRET))</code> — <strong>must</strong> run before the validation pipe/guards, since <code>SessionGuard</code> reads <code>request.signedCookies</code>, which only exists once <code>cookie-parser</code> middleware has run.</li>
+<li><code>app.useGlobalPipes(createGlobalValidationPipe())</code> — <code>whitelist: true, forbidNonWhitelisted: true, transform: true</code>, with a custom <code>exceptionFactory</code> that flattens class-validator's error tree into the app's <code>{error:{code,message,details}}</code> convention.</li>
+<li><code>app.useWebSocketAdapter(new IoAdapter(app))</code></li>
+<li><code>app.enableCors({ origin: CORS_ORIGINS.split(','), credentials: true })</code> — <code>credentials: true</code> is what allows the session cookie to actually be sent/received cross-origin from the dashboard's dev server.</li>
+<li>Swagger setup at <code>/docs</code>, registering both an <code>api-key</code> bearer scheme and a <code>session</code> cookie scheme.</li>
+<li><code>app.listen(API_PORT)</code>.</li>
+</ol>
+<p><strong>app.module.ts import order</strong> (infra first, feature modules after): <code>ConfigModule.forRoot({isGlobal:true, load:[configuration], validate})</code> → <code>ScheduleModule.forRoot()</code> (enables <code>@Interval()</code>) → <code>RedisModule.forRootAsync</code> (raw ioredis, used via <code>@InjectRedis()</code>) → <code>BullModule.forRootAsync</code> (BullMQ's own connection to the <em>same</em> Redis) → <code>CacheModule.registerAsync({isGlobal:true, ...Keyv+@keyv/redis})</code> (this is what backs every <code>CACHE_MANAGER</code> injection: dedup cache, preference cache, rate-limit counters, auth-failure counters) → <code>JwtModule.registerAsync({global:true, ...})</code> (used only by the widget-token minting) → <code>GuardsModule</code> → then all feature modules.</p>
+</div></details>
+
+<div class="box why">
+<span class="tag">Why three separate Redis-backed abstractions instead of one</span>
+<p>Raw <code>ioredis</code> (via <code>@InjectRedis()</code>) is used where the app needs a Redis-native primitive with no cache semantics: pub/sub (<code>inapp.provider.ts</code>, the gateway's subscriber), a health check (<code>status.service.ts</code>), or a session store that the app itself fully owns the TTL semantics for (<code>SessionGuard</code>). <code>CACHE_MANAGER</code> (Keyv) is used everywhere the access pattern is genuinely "cache-aside with a TTL" (API-key resolution, preference reads, rate-limit counters, auth-failure counters, the notification dedup key) — using the generic interface here means swapping the cache backend later wouldn't touch business logic. BullMQ gets its own connection because it manages its own Redis data structures (streams, sorted sets for delays) that would conflict with treating Redis as a plain key-value store.</p>
+</div>
+
+<h3 id="api-config">config/</h3>
+<div class="filecard"><span class="path">config/configuration.ts</span><div class="purpose">Builds one nested config object from <code>process.env</code>, with inline defaults for anything non-critical.</div></div>
+<div class="filecard"><span class="path">config/config.validation.ts</span><div class="purpose">Hard-fails <code>ConfigModule.forRoot()</code> at boot if a <em>required</em> env var is missing — the app never starts half-configured.</div></div>
+
+<details><summary>LLD — required vs optional env vars</summary><div class="inner">
+<p><strong>Required at boot</strong> (a <code>class-validator</code> DTO, <code>@IsString @IsNotEmpty</code>, no default): <code>DATABASE_URL</code>, <code>REDIS_URL</code>, <code>JWT_SECRET</code>, <code>API_KEY_SECRET</code>, <code>SESSION_SECRET</code>. Missing any of these throws synchronously inside <code>ConfigModule.forRoot()</code>, crashing the process before it ever binds a port.</p>
+<p><strong>Optional, defaulted in code, not validated at boot</strong>: <code>RESEND_API_KEY</code>/<code>RESEND_FROM_EMAIL</code> (app boots fine, email sends would just fail at send time with an empty key), <code>CORS_ORIGINS</code> (defaults to <code>http://localhost:3000</code>), <code>NODE_ROLE</code> (defaults <code>all</code>), <code>DIGEST_INTERVAL_SECONDS</code> (read directly via <code>process.env</code> inside <code>digest-scheduler.service.ts</code>, <em>not</em> through <code>ConfigService</code> — see why below).</p>
+</div></details>
+
+<div class="box why">
+<span class="tag">Why DIGEST_INTERVAL_SECONDS bypasses ConfigService</span>
+<p><code>@Interval(ms)</code>'s argument is evaluated when the class is <em>decorated</em> — i.e. at module-definition time, before Nest's dependency-injection container even exists. <code>ConfigService</code> literally cannot be injected yet at that point, so the interval constant is computed once, directly from <code>process.env</code>, at the top of the file: <code>const DIGEST_INTERVAL_MS = Number(process.env.DIGEST_INTERVAL_SECONDS ?? 300) * 1000</code>.</p>
+</div>
+
+<h3 id="api-errors">Errors, the global filter, and the validation pipe</h3>
+<div class="filecard"><span class="path">common/errors.ts</span><div class="purpose">One base <code>AppException</code>, and one thin subclass per error family — each subclass bakes in its own HTTP status and machine-readable code.</div></div>
+<div class="filecard"><span class="path">common/filters/all-exceptions.filter.ts</span><div class="purpose">The single place any thrown error becomes an HTTP response — every route in the app funnels through here.</div></div>
+<div class="filecard"><span class="path">common/global-validation-pipe.ts</span><div class="purpose">Wraps Nest's <code>ValidationPipe</code> with the app's error-shape convention, shared identically by both real boot and the e2e test harness.</div></div>
+<div class="filecard"><span class="path">common/validation-error-formatter.ts</span><div class="purpose">Recursively flattens class-validator's nested <code>ValidationError</code> tree (handles nested DTOs and array items) into a flat <code>{field, message}[]</code>.</div></div>
+
+<details><summary>LLD — the exception hierarchy</summary><div class="inner">
+<table>
+<tr><th>Class</th><th>code</th><th>status</th><th>Used for</th></tr>
+<tr><td><code>NotFoundError(resource)</code></td><td>NOT_FOUND</td><td>404</td><td>Templates missing, etc.</td></tr>
+<tr><td><code>UnauthorizedError(msg)</code></td><td>UNAUTHORIZED</td><td>401</td><td>Missing/invalid/expired API key or session</td></tr>
+<tr><td><code>InvalidCredentialsError()</code></td><td>INVALID_CREDENTIALS</td><td>401</td><td>Login failure — message is always the same generic text</td></tr>
+<tr><td><code>ForbiddenError(msg)</code></td><td>FORBIDDEN</td><td>403</td><td>Ownership mismatch (project you don't own)</td></tr>
+<tr><td><code>DuplicateError(msg)</code></td><td>DUPLICATE</td><td>409</td><td>Email already registered, template name collision</td></tr>
+<tr><td><code>ConflictError(msg)</code></td><td>CONFLICT</td><td>409</td><td>Deleting a template still in use</td></tr>
+<tr><td><code>UnprocessableError(msg)</code></td><td>UNPROCESSABLE</td><td>422</td><td>Referenced template doesn't exist at send time</td></tr>
+<tr><td><code>RateLimitError(msg)</code></td><td>RATE_LIMITED</td><td>429</td><td>Every rate-limit guard</td></tr>
+</table>
+<p><code>AppException extends HttpException</code>, and the constructor does <code>super({error:{code,message}}, status)</code> — meaning the final JSON body is baked into the exception <em>at construction time</em>, not computed later by the filter.</p>
+<p><strong><code>AllExceptionsFilter</code> logic</strong>: if the thrown thing <code>instanceof HttpException</code> (covers every <code>AppException</code> plus Nest's own, like the validation pipe's <code>BadRequestException</code>), take <code>.getStatus()</code>/<code>.getResponse()</code> verbatim (wrapping a bare string response as <code>{error:{code:'HTTP_ERROR', message: body}}</code> defensively). Anything else — a genuinely unexpected error (a stray <code>Error</code>, an uncaught Prisma exception) — gets logged server-side with its full stack trace, and the client always receives a fixed, sanitized <code>500 {error:{code:'INTERNAL_ERROR', message:'An unexpected error occurred'}}</code>. The real stack never leaves the server.</p>
+</div></details>
+
+<div class="box gotcha">
+<span class="tag">Fragile spot</span>
+<p><code>ProviderFactory.getProvider()</code> throws a <strong>plain <code>Error</code></strong>, not an <code>AppException</code> subclass — a direct deviation from <code>coding.md</code>'s "never throw plain Error from services" rule. It matters here specifically because that plain throw is what fires when a project's channel list references <code>push</code>/<code>sms</code>, which have no registered provider — see the "stuck at SENDING forever" bug in <a href="#gotchas">§10</a>.</p>
+</div>
+
+<hr class="sep" id="api-guards">
+<h2>2. apps/api — Auth &amp; Guards</h2>
+
+<p>Five guards, one shared module. Read them in this order — each builds on the last:</p>
+
+<h3 id="guard-apikey">ApiKeyGuard</h3>
+<div class="filecard"><span class="path">common/guards/api-key.guard.ts</span><div class="purpose">Authenticates the programmatic API — resolves and caches which <code>Project</code> a raw key belongs to.</div></div>
+<details><summary>LLD — exact resolution algorithm</summary><div class="inner">
+<pre><code>extractApiKey(req)          // must be exactly "Bearer &lt;key&gt;" — else null
+keyHash = sha256(rawKey)     // unsalted; the key itself IS the entropy
+cacheKey = `auth:apikey:${keyHash}`
+cached = cache.get(cacheKey)              // 5-minute TTL
+if (cached) return cached.project         // <-- NOTE: skips lastUsedAt update entirely
+record = prisma.apiKey.findUnique({ keyHash, include: { project: true } })
+if (!record || record.revokedAt) throw UnauthorizedError()
+if (record.expiresAt &lt; now) throw UnauthorizedError('API key has expired')
+prisma.apiKey.update({ lastUsedAt: now }).catch(logger.error)   // fire-and-forget, not awaited
+cache.set(cacheKey, { project: record.project }, 5 * 60_000)
+request.project = record.project
+</code></pre>
+</div></details>
+
+<div class="box gotcha">
+<span class="tag">Real security-relevant staleness window</span>
+<p>Because the resolved project is cached for 5 minutes <em>keyed only by hash</em>, and <code>revokedAt</code> is only checked on a cache <strong>miss</strong>, a key revoked at 12:00:00 that was last resolved (and cached) at 11:59:00 will keep authenticating successfully until roughly 12:04:00 — the revocation doesn't take effect until the cache entry naturally expires. This is structurally identical to the preferences cache staleness tradeoff (§4), but that one is a UX nuisance; this one is an actual access-control gap worth naming explicitly if asked "what would you change about this system."</p>
+</div>
+
+<h3 id="guard-session">SessionGuard</h3>
+<div class="filecard"><span class="path">common/guards/session.guard.ts</span><div class="purpose">Authenticates the dashboard — resolves a signed cookie to a logged-in <code>User</code>.</div></div>
+<details><summary>LLD</summary><div class="inner">
+<pre><code>token = request.signedCookies['notifyre_session']
+if (!token) throw UnauthorizedError('Not logged in')
+userId = await redis.get(`session:${token}`)
+if (!userId) throw UnauthorizedError('Session expired or invalid')
+user = await prisma.user.findUnique({ id: userId })
+if (!user) throw UnauthorizedError(...)
+await redis.expire(`session:${token}`, SESSION_TTL_SECONDS)   // <-- sliding TTL, refreshed every request
+request.user = user
+</code></pre>
+<p><code>SESSION_TTL_SECONDS = 7 * 24 * 60 * 60</code> (7 days). Because it's an <code>EXPIRE</code> call on every validated request, an actively-used session effectively never expires; a genuinely abandoned browser tab's session dies exactly 7 days after the last request.</p>
+</div></details>
+
+<div class="box why">
+<span class="tag">Why a signed cookie holding an <em>opaque</em> token, not a signed JWT</span>
+<p>A JWT-in-cookie approach would let the server verify the session <em>without</em> a Redis round trip — but it also means the server can't revoke a single session early (a JWT is self-contained and valid until its own expiry, unless you maintain a denylist anyway, at which point you've reinvented the Redis lookup with extra steps). Since logout has to be instant and hard ("delete the Redis key"), an opaque token that's meaningless without a server-side lookup was the simpler, more correct choice for a system that already has Redis in every other auth path.</p>
+</div>
+
+<h3 id="guard-either">ApiKeyOrSessionGuard <span style="font-weight:400;color:var(--text-dim);font-size:.8em;">(the one added to close the real gap)</span></h3>
+<div class="filecard"><span class="path">common/guards/api-key-or-session.guard.ts</span><div class="purpose">Lets Notifications / Templates / Preferences / Analytics work for both the SDK (API key) and the dashboard (session), resolving the same <code>request.project</code> either way.</div></div>
+<details><summary>LLD</summary><div class="inner">
+<pre><code>if (request.headers.authorization) return apiKeyGuard.canActivate(context)   // delegate wholesale
+
+await sessionGuard.canActivate(context)          // throws if not logged in
+user = request.user                              // set by sessionGuard above
+token = request.signedCookies['notifyre_session']
+
+// ⚠️ 2026-08-21: resolves the ACTIVE project, not always the first — see the multi-project
+// switcher below. Falls back to first-owned if the pointer is unset or stale.
+activeId = token ? await redis.get(`session:${token}:project`) : null
+project = activeId ? prisma.project.findFirst({ id: activeId, ownerId: user.id }) : null
+if (project) await redis.expire(`session:${token}:project`, SESSION_TTL_SECONDS)   // slide alongside the session
+if (!project) project = prisma.project.findFirst({ ownerId: user.id, orderBy: { createdAt: 'asc' } })
+if (!project) throw ForbiddenError('No project found for this account')
+request.project = project
+</code></pre>
+<p>Never both credentials trusted on one request — either branch runs exclusively based on whether an <code>Authorization</code> header is present at all.</p>
+</div></details>
+
+<div class="box gotcha">
+<span class="tag">Why this needed its own module (guards.module.ts)</span>
+<p><code>@UseGuards(SomeGuard)</code> alone lets Nest instantiate a guard <em>without</em> it being a registered provider anywhere — Nest's guard-consumer has a special lazy-resolution path for that. But the moment <code>ApiKeyOrSessionGuard</code> needs <code>ApiKeyGuard</code>/<code>SessionGuard</code> as ordinary <strong>constructor</strong> dependencies, standard Nest DI rules apply, and standard DI requires the dependency to be a real provider in a resolvable module. This is exactly the boot error hit live while building this feature: <code>Nest can't resolve dependencies of ApiKeyOrSessionGuard (?, SessionGuard)</code>. Fixed with a small <code>@Global()</code> module providing all three guards as real providers, imported once in <code>app.module.ts</code>.</p>
+</div>
+
+<h3 id="guard-ratelimit">Rate-limit guards</h3>
+<div class="filecard"><span class="path">common/guards/rate-limit.guard.ts</span><div class="purpose">100 req/min per project.</div></div>
+<div class="filecard"><span class="path">common/guards/ip-rate-limit.guard.ts</span><div class="purpose">10 req/15min per IP — for routes with no project/session yet (signup).</div></div>
+<div class="filecard"><span class="path">common/guards/auth-rate-limit.guard.ts</span><div class="purpose">10 <em>failed</em> logins/15min per IP — checks a counter it doesn't itself increment.</div></div>
+
+<details><summary>LLD — the counting algorithm (same shape, three places)</summary><div class="inner">
+<pre><code>windowStart = Math.floor(Date.now() / WINDOW_MS)
+key = `ratelimit:{scope}:{id}:${windowStart}`
+current = cache.get(key) ?? 0
+if (current &gt;= MAX) throw RateLimitError()
+cache.set(key, current + 1, WINDOW_MS)
+</code></pre>
+<p><code>AuthRateLimitGuard</code> is shaped differently on purpose: it only <em>checks</em> <code>authfail:{ip}</code>, never increments it — <code>AuthService.login()</code> itself increments on a wrong password and clears the counter entirely on a correct one. This lets the guard stay a pure precondition check while the service owns the semantics of what counts as "a failure."</p>
+</div></details>
+
+<div class="box gotcha">
+<span class="tag">Naming vs reality</span>
+<p>Both comments and the architecture docs call these "sliding window" limiters. They are not — <code>Math.floor(Date.now()/WINDOW_MS)</code> is a classic <strong>fixed window</strong> counter, which allows up to 2× the stated burst right at a window boundary (99 requests at 11:59:59, 99 more at 12:00:01). Worth knowing the difference and being able to name it correctly if pressed — a true sliding window would need a sorted-set-of-timestamps approach (Redis <code>ZADD</code>/<code>ZREMRANGEBYSCORE</code>), which is more expensive and wasn't judged necessary here.</p>
+</div>
+
+<h3 id="module-auth">modules/auth/</h3>
+<div class="filecard"><span class="path">auth.controller.ts</span><div class="purpose">Five public/session routes: signup, login, logout, me, switch-project.</div></div>
+<div class="filecard"><span class="path">auth.service.ts</span><div class="purpose">bcrypt hashing, session creation/destruction, login-failure counting, active-project switching.</div></div>
+
+<table>
+<tr><th>Route</th><th>Guard</th><th>What it does</th></tr>
+<tr><td><span class="pill post">POST</span><code>/v1/auth/signup</code></td><td><code>IpRateLimitGuard</code></td><td>409 if email taken; else <code>bcrypt.hash(password, 12)</code>, creates <code>User</code>, starts a session, sets the cookie.</td></tr>
+<tr><td><span class="pill post">POST</span><code>/v1/auth/login</code></td><td><code>AuthRateLimitGuard</code></td><td>Look up by email, <code>bcrypt.compare</code>. Wrong → increment <code>authfail:{ip}</code>, throw <code>InvalidCredentialsError</code> (identical message whether the email or password was wrong). Right → clear the counter, start a session.</td></tr>
+<tr><td><span class="pill post">POST</span><code>/v1/auth/logout</code></td><td><code>SessionGuard</code></td><td>Deletes the Redis <code>session:{token}</code> key, clears the cookie. 204.</td></tr>
+<tr><td><span class="pill get">GET</span><code>/v1/auth/me</code></td><td><code>SessionGuard</code></td><td>Returns <code>{user, project, projects}</code> in one round trip — <code>projects</code> is every project the user owns, <code>project</code> is whichever is currently <em>active</em> for this session (defaults to first-created until switched), or <code>null</code> if the user owns none. This is the dashboard's entire bootstrap call.</td></tr>
+<tr><td><span class="pill post">POST</span><code>/v1/auth/switch-project</code></td><td><code>SessionGuard</code></td><td>⚠️ added 2026-08-21. Body <code>{projectId}</code>; re-verifies <code>project.ownerId === user.id</code> (403 otherwise), then writes <code>session:{token}:project → projectId</code> in Redis with the same TTL as the session. Returns the same shape as <code>/me</code> — a switch behaves exactly like a fresh bootstrap.</td></tr>
+</table>
+
+<div class="box why">
+<span class="tag">Why bcrypt (cost 12) and not the SHA-256 already used for API keys</span>
+<p>API keys are machine-generated, high-entropy random strings — brute-forcing one is infeasible regardless of hash speed, so a fast unsalted hash is fine (and desirable, since it's checked on <em>every single API request</em>). Passwords are human-chosen and comparatively low-entropy; a fast hash makes offline brute-force/dictionary attacks against a leaked hash table cheap. bcrypt's deliberate slowness (cost factor 12 ≈ tunable work factor) and built-in salt are exactly the properties passwords need and API keys don't — reusing SHA-256 for passwords would have been a real security mistake, which is why <code>security/guidelines.md</code> calls it out explicitly.</p>
+</div>
+
+<div class="box interview">
+<span class="tag">Interview angle: why hand-rolled sessions instead of a library like Better Auth</span>
+<p>The original Phase 0 design named Better Auth. The actual build went hand-rolled Redis sessions instead — a good "trade-off judgment" story: every other auth primitive in this codebase (API-key hashing, rate limiting) is already a small hand-rolled guard backed by the same Redis; introducing an unfamiliar framework's own adapter/session-table conventions this late, for one feature, was judged more integration risk than the convenience was worth. The honest cost: no built-in email verification or forgot-password flow — both explicitly logged as known, deliberate gaps rather than oversights.</p>
+</div>
+
+<div class="box why">
+<span class="tag">Why the active project is a server-side Redis pointer, not a client-supplied header</span>
+<p>Notifications/Templates/Preferences/Analytics resolve <code>@CurrentProject()</code> with zero <code>projectId</code> anywhere in the request — changing that contract to accept a client-supplied project id (a header, a query param) would touch every one of those controllers and the SDK's request shape. Piggy-backing on the session the server already fully owns is a much smaller change, and it comes with a security property a client-supplied value never could: <code>switchProject()</code> re-verifies real ownership against the DB <em>before</em> writing the pointer, so there is no path — not even a tampered cookie or a forged header — for a session to end up pointed at a project it doesn't own. The pointer lives at <code>session:{token}:project</code>, a sibling key to the session itself, sliding the same TTL and deleted together on logout, so it never outlives (or gets orphaned from) the session it belongs to.</p>
+</div>
+
+<h3 id="module-projects">modules/projects/</h3>
+<div class="filecard"><span class="path">projects.controller.ts / projects.service.ts</span><div class="purpose">Project CRUD and API-key issuance/revocation — split cleanly by <em>who's allowed to call it</em>.</div></div>
+
+<table>
+<tr><th>Route</th><th>Guard</th><th>Notes</th></tr>
+<tr><td><span class="pill post">POST</span><code>/v1/projects</code></td><td><code>SessionGuard</code></td><td>dto is <code>{name}</code> only — owner comes from <code>request.user</code>. <strong>Was fully public/anonymous until this feature</strong> — <code>ownerEmail</code>-in-body bootstrap is gone.</td></tr>
+<tr><td><span class="pill get">GET</span><code>/v1/projects/me</code></td><td><code>ApiKeyGuard</code></td><td>The one deliberate holdout — lets a backend integration ask "which project is my key for" with no human login involved. Kept for the SDK.</td></tr>
+<tr><td><span class="pill patch">PATCH</span><code>/v1/projects/:id</code></td><td><code>SessionGuard</code></td><td>Rename. Ownership now checked as <code>project.ownerId === user.id</code> (fetch-then-compare), not "any valid key for that project."</td></tr>
+<tr><td>API-key CRUD trio</td><td><code>SessionGuard</code></td><td>List/create/revoke — same ownership check.</td></tr>
+</table>
+
+<details><summary>LLD — API-key issuance format</summary><div class="inner">
+<pre><code>prefix = mode === 'live' ? 'nfy_live_' : 'nfy_test_'
+rawKey = prefix + randomBytes(24).toString('hex')      // 48 hex chars of entropy
+keyHash = sha256(rawKey)
+keyPrefix = rawKey.slice(0, 13)                        // e.g. "nfy_test_ab12" — shown in the UI, never the full key again
+prisma.apiKey.create({ keyHash, keyPrefix, ... })
+return { key: rawKey, ... }                            // <-- the ONLY time the raw key is ever returned
+</code></pre>
+<p>Revocation is <code>revokedAt = now</code>, never a row delete — the row (and its <code>keyPrefix</code>/<code>lastUsedAt</code> history) stays visible in the dashboard forever, matching Stripe's "revoked keys stay listed" convention.</p>
+</div></details>
+
+<div class="box interview">
+<span class="tag">Interview angle: the breaking change, made on purpose</span>
+<p>Adding real login meant retiring the old anonymous bootstrap entirely rather than keeping both paths — a deliberate call, confirmed explicitly rather than assumed, since keeping the old public endpoint around "for compatibility" would have quietly defeated the entire point of adding auth (anyone could just skip login). The cost was real: the SDK's <code>Notifyre.createProject()</code>, <code>ProjectsResource.rename()</code>, and the whole <code>ApiKeysResource</code> had to be removed, not deprecated, since a server-to-server SDK has no browser to hold a session cookie in. Good example of choosing correctness over silent backward-compatibility.</p>
+</div>
+
+<hr class="sep" id="api-pipeline">
+<h2>3. apps/api — The Notification Pipeline</h2>
+<p>This is the most algorithmically dense part of the codebase — read it in call order: <strong>controller → service → queue → worker → routing → provider → delivery log</strong>.</p>
+
+<h3 id="module-notifications">modules/notifications/</h3>
+<div class="filecard"><span class="path">notifications.controller.ts</span><div class="purpose">The only entry point into the pipeline. Thin — no logic beyond DTO validation and delegation.</div></div>
+<div class="filecard"><span class="path">notifications.service.ts</span><div class="purpose">Dedup, scheduling math, row creation, job enqueue — every decision that has to happen before a worker ever sees the job.</div></div>
+<div class="filecard"><span class="path">dto/send-notification.dto.ts</span><div class="purpose">The validation boundary — <code>userId</code>, <code>type</code>, <code>idempotencyKey</code> required; <code>data</code> is free-form JSON; <code>channels</code>/<code>scheduledAt</code> optional.</div></div>
+
+<details><summary>LLD — <code>NotificationsService.send()</code>, exact step order</summary><div class="inner">
+<pre><code>// 1. Dedup fast-path
+dedupKey = `nfy:dedup:${projectId}:${idempotencyKey}`
+if (cache.get(dedupKey)) {
+  existing = prisma.notification.findUnique(cachedId)
+  if (existing) return { ...existing, duplicate: true }   // no new row, no new job
+}
+
+// 2. Template existence check (project-scoped — IDOR-safe)
+if (dto.templateId) {
+  template = prisma.template.findFirst({ id: dto.templateId, projectId })
+  if (!template) throw UnprocessableError('Template not found')
+}
+
+// 3. Scheduling
+scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : null
+delayMs = scheduledAt ? Math.max(0, scheduledAt.getTime() - Date.now()) : 0   // past timestamp → 0 → immediate
+
+// 4. Persist
+notification = prisma.notification.create({ status: 'QUEUED', channelsResolved: dto.channels ?? project.defaultChannels, scheduledAt })
+
+// 5. Cache the dedup key AFTER the row exists
+cache.set(dedupKey, notification.id, 24h)
+
+// 6. Enqueue
+notificationQueue.add('send-notification', payload, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },   // ~5s / ~10s / ~20s
+  removeOnComplete: { count: 1000 },
+  removeOnFail: { count: 5000 },
+  delay: delayMs,
+})
+</code></pre>
+</div></details>
+
+<div class="box gotcha">
+<span class="tag">A real race window</span>
+<p>The dedup cache is set <em>after</em> the DB row is created (step 5, after step 4) — so two near-simultaneous requests with the same <code>idempotencyKey</code> can both miss the cache in step 1 and both attempt <code>prisma.notification.create()</code>. The schema's <code>@@unique([projectId, idempotencyKey])</code> constraint is the <em>actual</em> source of truth for idempotency — the Redis cache is purely a fast-path optimization to avoid a DB round trip on the common case. But the second <code>create()</code>'s unique-constraint violation is <strong>not caught</strong> anywhere in this function — it propagates as a raw Prisma error, hits <code>AllExceptionsFilter</code>'s generic branch, and the caller gets a <code>500 INTERNAL_ERROR</code> instead of a clean <code>duplicate: true</code> response. Narrow window, but real — a good "what would you fix" interview answer (wrap the create in a try/catch for the specific Prisma unique-violation error code and fall back to the dedup response).</p>
+</div>
+
+<div class="box why">
+<span class="tag">Why 202 Accepted, not 200/201</span>
+<p>The API never delivers synchronously — it hands the job to a queue and returns immediately. 202 is the semantically correct status for "accepted for processing, not yet complete," and it signals to any client that polling <code>GET /v1/notifications/:id</code> afterward is the expected pattern, not an inconsistency.</p>
+</div>
+
+<h3 id="module-routing">modules/routing/routing.service.ts</h3>
+<div class="filecard"><span class="path">routing.service.ts</span><div class="purpose">The preference-aware brain: given a project's default channels, decides which fire immediately and which get deferred to a digest.</div></div>
+
+<details><summary>LLD — <code>resolve()</code> algorithm, exactly as coded</summary><div class="inner">
+<pre><code>resolve(projectId, userId, notificationType, defaultChannels, channelsOverride?) {
+  if (channelsOverride?.length) return { immediate: channelsOverride, digest: [] }   // bypass everything
+
+  prefs = getPreferences(projectId, userId, notificationType)   // cached, see below
+  immediate = [], digest = []
+
+  for (channel of defaultChannels) {
+    typePref   = prefs.find(p =&gt; p.notificationType === notificationType &amp;&amp; p.channel === channel)
+    globalPref = prefs.find(p =&gt; p.notificationType === '*' &amp;&amp; p.channel === channel)
+    active = typePref ?? globalPref                 // specific rule wins over wildcard
+
+    enabled = active ? active.enabled : true         // <-- default OPEN: no rule = allowed
+    if (!enabled) continue                            // dropped entirely
+
+    frequency = active?.frequency ?? 'INSTANT'
+    (frequency === 'DIGEST' ? digest : immediate).push(channel)
+  }
+  return { immediate, digest }
+}
+
+getPreferences(projectId, userId, notificationType) {
+  key = `prefs:${projectId}:${userId}:${notificationType}`     // 5-minute TTL
+  cached = cache.get(key); if (cached) return cached
+  rows = prisma.userPreference.findMany({ notificationType: { in: [notificationType, '*'] }, projectId, userId })
+  cache.set(key, rows, 5 * 60_000)
+  return rows
+}
+</code></pre>
+</div></details>
+
+<div class="box why">
+<span class="tag">Why "no rule = enabled" instead of opt-in</span>
+<p>The alternative (default-closed: a brand-new user receives nothing until they explicitly opt in) would mean every new integration silently drops notifications until someone remembers to seed preference rows — a terrible default for a notification platform whose entire pitch is reliable delivery. Default-open matches how virtually every real notification product behaves (you're subscribed until you unsubscribe), and it's consistently applied in three independent places: here, the widget's own local default (<code>isChannelEnabled</code> defaults to <code>true</code>), and documented explicitly as intentional in both.</p>
+</div>
+
+<div class="box gotcha">
+<span class="tag">Cache invalidation lives in a different file than the cache itself</span>
+<p>The cache key format (<code>prefs:{projectId}:{userId}:{notificationType}</code>) is defined here, in <code>routing.service.ts</code> — but the code that <em>deletes</em> that key on write lives entirely in <code>preferences.service.ts</code>, which has to independently know and reproduce this exact string format. This is a classic cross-module coupling risk: if the key format ever changes here without a matching change there, preference writes silently stop invalidating the cache and updates take up to 5 minutes to appear — with no compiler or test catching the drift unless there's an integration test asserting the round trip (there is one, per the widget's e2e verification notes, but only for the widget's socket path, not the REST path directly).</p>
+<p>There's a second, narrower staleness gap even when the key format stays in sync: writing only the <code>'*'</code> wildcard rule invalidates <code>prefs:{p}:{u}:*</code>, but not any already-cached <code>prefs:{p}:{u}:order.shipped</code> key that had bundled the old wildcard value into its own cached result set. That specific-type cache entry keeps serving the stale wildcard value for up to 5 minutes — a deliberate, bounded-staleness tradeoff per the code's own comment, not a bug, but worth being able to explain precisely if asked.</p>
+</div>
+
+<h3 id="module-delivery">modules/delivery/delivery.service.ts</h3>
+<div class="filecard"><span class="path">delivery.service.ts</span><div class="purpose">The single writer of every delivery-state transition, and the status-aggregation algorithm.</div></div>
+
+<details><summary>LLD — <code>resolveNotificationStatus()</code></summary><div class="inner">
+<pre><code>logs = prisma.deliveryLog.findMany({ notificationId }, { orderBy: createdAt desc, distinct: ['channel'] })
+// distinct + desc order = "most recent attempt per channel" — a retried-then-succeeded channel
+// counts by its LATEST result, not its first.
+
+if (logs.length === 0) return                                    // nothing attempted (fully digest-deferred)
+allDelivered   = logs.every(l =&gt; l.status === 'DELIVERED')
+allFailed      = logs.every(l =&gt; l.status === 'FAILED')
+someDelivered  = logs.some(l =&gt; l.status === 'DELIVERED')
+
+status = allDelivered ? 'DELIVERED'
+       : allFailed    ? 'FAILED'
+       : someDelivered ? 'PARTIALLY_DELIVERED'
+       : /* stays */ 'SENDING'    // reachable only if channels exist but none are terminal yet
+</code></pre>
+</div></details>
+
+<div class="box why">
+<span class="tag">Why <code>distinct: ['channel']</code> + <code>orderBy desc</code> instead of a separate "latest attempt" table</span>
+<p>This is a neat use of Prisma/Postgres's <code>DISTINCT ON</code>-style behavior to avoid modeling "current attempt" as its own mutable concept — every attempt is an immutable, append-only <code>DeliveryLog</code> row (a full audit trail, satisfying the <code>CLAUDE.md</code> hard rule "every state transition MUST be logged"), and the "what's true right now" view is just a query over that log, not a separately-maintained field that could drift from the log.</p>
+</div>
+
+<h3 id="worker-notification">workers/notification.worker.ts</h3>
+<div class="filecard"><span class="path">notification.worker.ts</span><div class="purpose">The BullMQ processor that actually orchestrates a send — reload, route, dispatch, log, aggregate.</div></div>
+
+<details><summary>LLD — <code>process(job)</code>, exact branches</summary><div class="inner">
+<pre><code>notification = prisma.notification.findUnique({ id }, { include: { project, template } })
+if (!notification) { logger.warn(...); return }   // job "completes" successfully — no retry, no trace beyond a log line
+
+{immediate, digest} = routingService.resolve(projectId, userId, type, notification.project.defaultChannels, channelsOverride)
+
+if (immediate.length === 0 &amp;&amp; digest.length === 0) {
+  updateNotificationStatus(id, 'FAILED')          // note: not an error, but reported as FAILED
+  return
+}
+
+prisma.notification.update({ channelsResolved: [...immediate, ...digest] })   // overwrite requested list with routed list
+
+if (digest.length &gt; 0) {
+  prisma.pendingDigestItem.createMany(digest.map(channel =&gt; ({ projectId, userId, notificationType: type, channel, notificationId, data })))
+}
+
+if (immediate.length === 0) return   // fully deferred — status stays QUEUED, nothing else happens
+
+updateNotificationStatus(id, 'SENDING')
+await Promise.allSettled(immediate.map(channel =&gt; sendToChannel({channel, ...})))
+deliveryService.resolveNotificationStatus(id)
+</code></pre>
+<p><strong><code>sendToChannel</code></strong>: <code>getProvider(channel)</code> is called <em>before</em> the try/catch — if it throws (unbuilt channel), no <code>DeliveryLog</code> row is written at all for that channel. Inside the try: log <code>SENDING</code> → <code>provider.send()</code> → log <code>DELIVERED</code>/<code>FAILED</code>. Failures are caught and logged here, <strong>never rethrown</strong>.</p>
+</div></details>
+
+<div class="box gotcha">
+<span class="tag">The single most interesting behavioral surprise in the whole codebase</span>
+<p>Because every provider failure is caught and logged <em>inside</em> <code>sendToChannel</code> rather than allowed to propagate, <code>process()</code> itself essentially never throws for a "the email provider is down" kind of failure — which means <strong>BullMQ's <code>attempts: 3</code> exponential-backoff retry almost never actually engages for a provider-level failure</strong>. A failed Resend call becomes one <code>FAILED</code> delivery log on the <em>first and only</em> attempt; the job is reported "completed" to BullMQ regardless. The 3-attempt retry only guards against <em>infrastructure</em> failures — a thrown Prisma error, a Redis blip — not against the provider itself rejecting the send. Someone skimming just the job options (<code>attempts: 3</code>) would reasonably assume a failed email gets retried three times. It does not. This is exactly the kind of gap a good code review or a "walk me through what happens when Resend returns a 500" interview question would surface.</p>
+</div>
+
+<div class="box gotcha">
+<span class="tag">A notification can get permanently stuck</span>
+<p>If a project's stored <code>defaultChannels</code> ever contains <code>push</code> or <code>sms</code> (nothing at the DB layer prevents this — <code>defaultChannels: String[]</code> has no enum constraint, only <em>explicit</em> per-request <code>channels</code> overrides are validated against the <code>ChannelType</code> enum), routing happily puts it into <code>immediate[]</code>. <code>getProvider('push')</code> then throws before any log is written; <code>Promise.allSettled</code> silently swallows the rejection (the settled results array is never inspected); and if that was the <em>only</em> immediate channel, <code>resolveNotificationStatus</code> finds zero delivery logs and does nothing — leaving the notification permanently at <code>status: 'SENDING'</code>, with an empty delivery timeline, forever. No error, no alert, no retry. Good "find the bug" interview material.</p>
+</div>
+
+<h3 id="module-digest">modules/digest/ + workers/digest.worker.ts</h3>
+<div class="filecard"><span class="path">digest-scheduler.service.ts</span><div class="purpose">A periodic tick that finds unprocessed digest items and fans them into per-group jobs.</div></div>
+<div class="filecard"><span class="path">workers/digest.worker.ts</span><div class="purpose">Consumes one group, builds a generic summary, re-enters the main pipeline with a bypass flag.</div></div>
+
+<details><summary>LLD</summary><div class="inner">
+<p><strong>Scheduler</strong> (<code>@Interval(DIGEST_INTERVAL_MS)</code>, default 300s): <code>prisma.pendingDigestItem.groupBy({by: ['projectId','userId','notificationType','channel'], where: {processedAt: null}})</code> — this exact 4-tuple is the batching key: same user + same notification type + same channel = one digest, but the <em>same type across two channels</em> becomes two separate summaries (a user digesting both email and in-app for <code>order.shipped</code> gets two summary notifications, since each channel needs differently-shaped content — email needs subject/html, in-app needs title/body). For each group, enqueues one <code>PROCESS_DIGEST</code> job onto the <code>digest</code> queue.</p>
+<p><strong>Worker</strong>: re-fetches (not trusts the job payload for) the current unprocessed items in that exact group — so anything that arrived <em>after</em> the scheduler's tick but before this job ran still gets swept into the same batch. Builds a generic, template-less summary (<code>"3 new order.shipped updates"</code> + a one-line aggregate body). Creates a brand-new <code>Notification</code> row with a synthetic, always-unique <code>idempotencyKey</code> (<code>digest:{...}:{Date.now()}</code>) and enqueues it onto the <strong>main notification queue</strong> with <code>channelsOverride: [channel]</code> — then marks every batched <code>PendingDigestItem</code> row <code>processedAt: now</code>.</p>
+</div></details>
+
+<div class="box why">
+<span class="tag">Why <code>channelsOverride</code> is the anti-recursion mechanism</span>
+<p>Without it, the summary notification would go through <code>RoutingService.resolve()</code> again, see the same user's standing <code>frequency: DIGEST</code> preference, and get deferred into <em>another</em> digest batch forever. <code>channelsOverride</code> makes <code>resolve()</code>'s very first line short-circuit straight to <code>{immediate: [channel], digest: []}</code>, guaranteeing a digest summary always sends immediately regardless of the user's standing preference — the cleanest possible way to break the cycle without a special-cased "is this a digest summary" flag threaded through the whole pipeline.</p>
+</div>
+
+<div class="box gotcha">
+<span class="tag">A narrow at-least-once double-send risk</span>
+<p>The worker enqueues the new summary job <em>before</em> marking the batched items <code>processedAt</code> — not in one transaction (a BullMQ job-add can't participate in a Postgres transaction anyway; that would need a full outbox pattern). If the process crashes in that exact window, the next scheduler tick would find the same items still unprocessed and could produce a <em>second</em> summary notification for the same batch. Narrow, but a real, honest gap — good material for "how would you make this exactly-once" if asked.</p>
+</div>
+
+<h3 id="providers">providers/</h3>
+<div class="filecard"><span class="path">provider.interface.ts / provider.factory.ts</span><div class="purpose">One contract (<code>send(payload): Promise&lt;{messageId?}&gt;</code>), one lookup map by channel name.</div></div>
+<div class="filecard"><span class="path">email.provider.ts</span><div class="purpose">Resend adapter — template-or-raw content resolution, then allowlist HTML sanitization.</div></div>
+<div class="filecard"><span class="path">inapp.provider.ts</span><div class="purpose">Doesn't "send" anywhere external — publishes to Redis pub/sub for the WebSocket gateway to relay.</div></div>
+<div class="filecard"><span class="path">template.renderer.ts</span><div class="purpose">Shared <code>{{variable}}</code> substitution + per-value HTML escaping, used by both providers.</div></div>
+
+<details><summary>LLD — the two-layer XSS defense for email HTML</summary><div class="inner">
+<ol>
+<li><strong>Storage time</strong>: a template's <code>emailHtml</code> is stored verbatim, unsanitized — the template <em>author</em> (the project owner) is trusted at this point.</li>
+<li><strong>Render, layer 1 — <code>template.renderer.ts</code></strong>: regex <code>/\{\{(\w+)\}\}/g</code> substitutes each variable, and <strong>only the substituted value</strong> is HTML-escaped (<code>&amp;</code>/<code>&lt;</code>/<code>&gt;</code>/<code>"</code>/<code>'</code>) — the surrounding author-written markup is untouched. Threat model: the <em>data</em> passed into a send call is attacker-adjacent (it can come from an end-user-triggered event), the template markup itself is not.</li>
+<li><strong>Render, layer 2 — <code>email.provider.ts</code>'s <code>sanitizeEmailHtml</code></strong>: the <em>entire</em> rendered document, regardless of which path produced it, is piped through <code>sanitize-html</code> with an explicit allowlist (default tags + <code>img</code>/<code>h1</code>/<code>h2</code>; <code>href</code>/<code>src</code>/<code>style</code> attributes; <code>allowedSchemes: ['http','https','mailto']</code> — blocks <code>javascript:</code>/<code>data:</code> outright). This is the real backstop — it catches both a malicious variable value that somehow survived layer 1 <em>and</em> a template author's own careless/malicious markup.</li>
+</ol>
+<p>The in-app equivalent (<code>inapp.provider.ts</code>'s <code>isSafeUrl</code>, a plain <code>/^https?:\/\//i</code> regex) does the analogous job for <code>actionUrl</code>, and is checked <strong>again</strong>, independently, client-side in the widget's <code>panel.ts</code> — three independent layers total across the two channels, each owned by a different file, each able to catch a failure in the others.</p>
+</div></details>
+
+<div class="box interview">
+<span class="tag">Interview angle</span>
+<p>"Why not just sanitize once, at storage time?" is a great question to be ready for. Answer: sanitizing at storage time would need to know the final rendering context up front, and a template's <code>{{variable}}</code> placeholders don't have real values until send time — sanitizing the placeholder text itself would either strip the placeholders (breaking rendering) or need to special-case them (fragile). Sanitizing at render time, after substitution, is the only point where the final, real HTML actually exists to be checked.</p>
+</div>
+
+<h3 id="gateway">websocket/notifications.gateway.ts</h3>
+<div class="filecard"><span class="path">notifications.gateway.ts</span><div class="purpose">Bridges Redis pub/sub to connected Socket.io clients; also handles the widget's read-receipt and preference-center events.</div></div>
+
+<details><summary>LLD</summary><div class="inner">
+<p><strong>Startup</strong>: duplicates the injected ioredis connection (a subscribing connection can't also issue normal commands) and <code>psubscribe('notify:*')</code> — a <em>pattern</em> subscribe, matching every per-user channel <code>inapp.provider.ts</code> publishes to. On a matching message: strip the <code>notify:</code> prefix to get the <code>userId</code>, then <code>server.to(\`room:${userId}\`).emit('notification', event)</code>.</p>
+<p><strong>Connection auth</strong>: reads <code>socket.handshake.auth.token</code>, <code>jwtService.verify()</code> it — any failure (missing, tampered, expired) disconnects the socket before it ever joins a room, with the failure reason swallowed by a bare catch (a real observability gap — production widget-auth failures leave no server-side trace of <em>why</em>). On success, joins <code>room:{userId}</code> — the widget itself never joins its own room; it's entirely server-driven from a verified JWT claim.</p>
+<p><strong><code>mark_read</code></strong>: <code>prisma.notification.updateMany({ id, userId, projectId })</code> — <code>updateMany</code>, not <code>update</code>, specifically so a notification ID belonging to a different user just no-ops instead of throwing. The socket proves <em>who you are</em>, not that you own a specific notification ID you're claiming — this is the WebSocket-layer equivalent of the REST layer's project-scoped <code>findFirst</code> IDOR guard.</p>
+<p><strong><code>set_preferences</code></strong>: hand-rolled sanitization (<code>sanitizePreferenceItems</code>) since socket payloads never pass through NestJS's HTTP-only <code>ValidationPipe</code> — malformed entries are silently dropped, not rejected wholesale. Its payload type has <strong>no <code>frequency</code> field at all</strong>, meaning the widget can toggle enabled/disabled but can never set digest frequency over the socket — only the dashboard's REST path can. A real, quietly-enforced capability gap worth naming if asked "what can't the widget do."</p>
+</div></details>
+
+<hr class="sep" id="api-secondary">
+<h2>4. apps/api — Secondary Modules</h2>
+
+<h3 id="module-preferences">modules/preferences/</h3>
+<div class="filecard"><span class="path">preferences.service.ts</span><div class="purpose">The write side of the preference system — <code>routing.service.ts</code> is the read side.</div></div>
+<details><summary>LLD</summary><div class="inner">
+<pre><code>upsertMany(projectId, userId, dto) {
+  transaction( dto.preferences.map(pref =&gt;
+    prisma.userPreference.upsert({
+      where: { projectId_userId_notificationType_channel: {...} },
+      update: {...}, create: {..., frequency: pref.frequency ?? 'INSTANT'},
+    })
+  ))
+  touchedTypes = new Set(dto.preferences.map(p =&gt; p.notificationType))
+  Promise.all([...touchedTypes].map(type =&gt; cache.del(`prefs:${projectId}:${userId}:${type}`)))
+}
+</code></pre>
+<p>One transaction for the whole write batch (atomic — either every rule in the request applies or none do); invalidation is scoped to exactly the notification types present in this write, not a project-wide flush.</p>
+</div></details>
+
+<h3 id="module-templates">modules/templates/</h3>
+<details><summary>LLD — the interesting method: <code>remove()</code></summary><div class="inner">
+<pre><code>remove(projectId, templateId) {
+  await findOne(projectId, templateId)               // 404 + ownership check
+  usageCount = prisma.notification.count({ templateId })
+  if (usageCount &gt; 0) throw ConflictError('Template has been used in notifications and cannot be deleted')
+  prisma.template.delete({ id: templateId })
+}
+</code></pre>
+<p>This is an <strong>application-level</strong> referential-integrity check, not a database foreign-key constraint — any template ever referenced by even one historical notification becomes permanently undeletable, with no soft-delete/archive escape hatch. A design choice worth being able to defend: it prioritizes "never orphan a delivery-log's reference to its template" over "let people clean up old templates."</p>
+</div></details>
+<div class="box gotcha">
+<span class="tag">A deliberately fragile-looking DTO detail</span>
+<p><code>CreateTemplateDto</code>'s <code>name</code>/<code>type</code> fields have <strong>no <code>= ''</code> default initializer</strong>, unlike almost every other DTO in the codebase — and there's an inline comment explaining exactly why: <code>UpdateTemplateDto extends PartialType(CreateTemplateDto)</code>, and class-transformer runs field initializers <em>before</em> checking whether the request actually supplied a value. A default value would make every field look "provided" to <code>@IsOptional()</code>, breaking true partial-update semantics for every <code>PUT</code>. A good example of a one-line inconsistency that's actually a deliberate, documented exception, not an oversight.</p>
+</div>
+
+<h3 id="module-analytics">modules/analytics/</h3>
+<details><summary>LLD — overview (groupBy) vs timeseries (raw SQL), and why they differ</summary><div class="inner">
+<pre><code>// getOverview — Prisma's query builder is expressive enough
+prisma.deliveryLog.groupBy({
+  by: ['channel','status'],
+  where: { projectId, createdAt: {gte, lte}, status: {in: ['DELIVERED','FAILED','BOUNCED']} },
+  _count: {_all: true},
+})
+
+// getTimeseries — date_trunc bucketing ISN'T expressible via groupBy, so raw SQL:
+prisma.$queryRaw`
+  SELECT date_trunc(${granularity}, created_at) AS bucket, status, COUNT(*) AS count
+  FROM delivery_logs
+  WHERE project_id = ${projectId} AND created_at BETWEEN ${from} AND ${to}
+    AND status IN ('DELIVERED','FAILED','BOUNCED')
+  GROUP BY bucket, status ORDER BY bucket ASC
+`
+</code></pre>
+<p>Fully parameterized via Prisma's tagged-template <code>$queryRaw</code> (never string concatenation) — satisfies <code>security/guidelines.md</code>'s raw-SQL rule. <code>SENDING</code> is deliberately excluded from both queries — a transient in-flight state isn't a "sent" event yet, only a terminal status counts.</p>
+</div></details>
+
+<h3 id="module-status">modules/status/</h3>
+<div class="filecard"><span class="path">status.controller.ts / status.service.ts</span><div class="purpose">The one route with genuinely zero auth — a status page has to be readable by a visitor who will never be an authenticated developer.</div></div>
+<p><code>Promise.all([checkDatabase(), checkRedis()])</code> — <code>SELECT 1</code> and <code>redis.ping()</code>, each wrapped in a bare try/catch (the one place in the codebase a silent catch is arguably correct: a health check must never itself throw). Total latency is <code>max()</code>, not sum, since they run concurrently.</p>
+
+<h3 id="module-widget">modules/widget/ (token minting)</h3>
+<details><summary>LLD</summary><div class="inner">
+<pre><code>mintToken(project, dto) {
+  token = jwtService.sign({ userId: dto.userId, projectId: project.id })   // project from AUTH, never from the body
+  return { token, expiresAt: decode(token).exp * 1000 }
+}
+</code></pre>
+<p><code>projectId</code> in the signed payload comes exclusively from the authenticated <code>request.project</code> (API-key resolved) — the DTO has no <code>projectId</code> field at all. This closes an otherwise-obvious IDOR: nothing lets a caller mint a token scoped to a project they don't hold a key for.</p>
+</div></details>
+
+<hr class="sep" id="database">
+<h2>5. packages/database &amp; packages/types</h2>
+<details><summary>LLD — schema highlights &amp; the client singleton</summary><div class="inner">
+<p><strong>Every PK is a UUID</strong>, never a sequential integer — matches <code>security/guidelines.md</code>'s "never expose internal DB IDs" rule (a UUID leaks nothing about row count/creation order).</p>
+<p><strong>Composite uniques doing real work</strong>: <code>Notification.@@unique([projectId, idempotencyKey])</code> (the true idempotency guarantee, DB-enforced); <code>UserPreference.@@unique([projectId, userId, notificationType, channel])</code> (the exact upsert key preferences.service.ts targets); <code>Template.@@unique([projectId, name])</code> (per-project name collisions).</p>
+<p><strong><code>PendingDigestItem.@@index([projectId, userId, notificationType, channel, processedAt])</code></strong> exactly matches both the scheduler's <code>groupBy</code> filter and the worker's <code>findMany</code> filter — fully index-covered on both sides of the digest pipeline.</p>
+<p><strong><code>client.ts</code></strong>: a <code>globalThis</code>-stashed singleton, but <strong>only outside production</strong> — this specifically survives dev-server hot-reloads (which would otherwise open a fresh connection pool on every file save) without doing anything in a real deploy, where a fresh process per release makes the stash unnecessary. Query-level Prisma logging (<code>log: ['query','error','warn']</code>) is also dev-only, since query logs would otherwise leak parameter values — a direct instance of the "never log request/response bodies" security rule applied to the ORM layer itself.</p>
+<p><strong>packages/types</strong>: just enums (<code>NotificationStatus</code>, <code>ChannelType</code>, <code>DeliveryStatus</code>, <code>NotificationFrequency</code>) and BullMQ job-payload interfaces (<code>SendNotificationJobPayload</code>, <code>ProcessDigestJobPayload</code>) — deliberately <em>not</em> a home for REST request/response shapes (those live per-module in each app's own DTOs/types, a conscious "no premature shared-types abstraction" choice noted in the architecture docs).</p>
+</div></details>
+
+<hr class="sep" id="dashboard">
+<h2>6. apps/dashboard — Control Plane</h2>
+<p>Vite + React 19 SPA, TanStack Query for all data fetching, react-hook-form + zod for the one form that needs it (templates). No BFF layer — the axios client calls <code>apps/api</code> directly.</p>
+
+<h3 id="dash-auth">Auth: real login/signup replacing localStorage, plus the project switcher</h3>
+<div class="filecard"><span class="path">hooks/use-auth.tsx</span><div class="purpose">Wraps a <code>GET /v1/auth/me</code> bootstrap query in React context — no client-persisted secret anywhere.</div></div>
+<div class="filecard"><span class="path">components/protected-route.tsx / require-project.tsx</span><div class="purpose">Two independent gates: "are you logged in" then "do you have a project yet."</div></div>
+<div class="filecard"><span class="path">components/project-switcher.tsx / hooks/use-switch-project.ts</span><div class="purpose">⚠️ added 2026-08-21 — a <code>&lt;select&gt;</code> over every owned project plus an inline "+ New" create form, both driving a session-persisted switch.</div></div>
+
+<details><summary>LLD</summary><div class="inner">
+<pre><code>// use-auth.tsx
+meQuery = useMe()                                    // GET /auth/me, retry:false (a 401 just means logged out)
+login(input)  { await loginMutation.mutateAsync(input); await queryClient.invalidateQueries(['me']) }
+signup(input) { same shape }
+logout()      { await logoutMutation.mutateAsync(); queryClient.clear() }   // wipes ALL cached data, not just 'me'
+switchProject(projectId) { await switchProjectMutation.mutateAsync({ projectId }) }   // ⚠️ added 2026-08-21
+
+// protected-route.tsx
+if (isLoading) return null
+if (!user) return &lt;Navigate to="/login" /&gt;
+return &lt;Outlet /&gt;
+
+// require-project.tsx  (nested INSIDE ProtectedRoute — user already guaranteed to exist here)
+if (isLoading) return null
+if (!project) return &lt;CreateProjectPage /&gt;
+return &lt;Outlet /&gt;
+
+// use-switch-project.ts
+useMutation({
+  mutationFn: (input) =&gt; apiClient.post('/auth/switch-project', input),
+  onSuccess: (data) =&gt; queryClient.setQueryData(['me'], data),   // writes the fresh me() shape straight
+})                                                                 // into cache — no extra refetch round trip
+
+// project-switcher.tsx
+&lt;select value={project.id} onChange={e =&gt; switchProject(e.target.value)}&gt;
+  {projects.map(p =&gt; &lt;option value={p.id}&gt;{p.name}&lt;/option&gt;)}
+&lt;/select&gt;
+// "+ New" reveals a one-field form: useCreateProject().mutate({name}, { onSuccess: r =&gt; switchProject(r.project.id) })
+</code></pre>
+<p><code>api-client.ts</code> sets <code>withCredentials: true</code> and has <strong>no request interceptor at all</strong> — the session cookie rides along automatically because the browser owns it; there is no client-held secret to attach. The 401 response interceptor still redirects to <code>/login</code>, same shape as before, just a different target path.</p>
+<p>Note <code>POST /v1/projects</code> itself never auto-activates the project it creates — the client does that explicitly by calling <code>switchProject</code> right after a successful create. Keeping this two-step and entirely client-orchestrated avoided coupling <code>ProjectsModule</code> to <code>AuthService</code> for a behavior only the dashboard's "+ New" flow currently needs.</p>
+</div></details>
+
+<div class="box why">
+<span class="tag">Why two separate gates instead of one</span>
+<p>"Logged in" and "has a project" are genuinely different states with different correct UIs (redirect to login vs. show a create-project form), and nesting <code>RequireProject</code> <em>inside</em> <code>ProtectedRoute</code> means every component under it can safely assume <code>user</code> is non-null without re-checking — only <code>project</code> needs the null-check, simplifying every page that follows.</p>
+</div>
+
+<div class="box gotcha">
+<span class="tag">The real bug the switcher surfaced: unscoped query keys</span>
+<p><code>use-notifications.ts</code>, <code>use-templates.ts</code> (list query), <code>use-analytics.ts</code>, and <code>use-preferences.ts</code> had never included the project in their TanStack Query cache keys — there was only ever one project per session before this feature, so there was never a reason to. Without fixing that, switching projects would keep showing the <em>previous</em> project's cached list/preferences until an unrelated refetch happened to occur. For preferences specifically this wasn't just a staleness nuisance: end-user <code>userId</code> strings are the developer's own namespace, plausibly reused across two of their own test projects, so an unscoped cache key could show project A's preference rows mislabeled as project B's. Fixed by adding <code>project?.id</code> into each of those four query keys — the nice side effect is switching back to a previously-visited project is instant from cache, with zero flash of the wrong project's data in between. <code>use-api-keys.ts</code> needed no change at all — it was already explicitly parameterized by <code>projectId</code>, never implicit.</p>
+</div>
+
+<h3 id="dash-notifications">Notifications pages</h3>
+<p><code>notifications-page.tsx</code>'s <code>userId</code> filter fires a live network request on <strong>every keystroke</strong> — no debounce, since the filter object is part of the TanStack Query cache key. <code>notification-detail-page.tsx</code>'s per-channel breakdown comes entirely from one field, <code>deliveryTimeline: DeliveryTimelineEntry[]</code> — one row per delivery attempt per channel — with zero client-side aggregation; a "failed" callout list is just every timeline row that happens to carry a non-null <code>errorMessage</code>.</p>
+
+<h3 id="dash-analytics">Analytics page</h3>
+<div class="box gotcha">
+<span class="tag">Inconsistent loading-state coverage</span>
+<p>The overview stat cards have <strong>no <code>isLoading</code> branch</strong> at all (every other data page in the app does) — while loading, nothing renders in that slot, not even a spinner or "Loading…" text. The timeseries chart, by contrast, explicitly distinguishes "loading" from "loaded but zero rows" (shows literal text, not a flat-lined chart). A real, small, spottable inconsistency.</p>
+</div>
+<p>The chart uses Recharts' stacked <code>AreaChart</code> with two <code>Area</code>s sharing <code>stackId="1"</code> — delivered and failed visually stack rather than overlap, so the total height at any point reads as "total attempts," which is the right visual for this data.</p>
+
+<h3 id="dash-templates">Templates + live variable preview</h3>
+<p>The richest client file in the app. <code>extractVariables()</code> regex-scans all six content fields on every keystroke (via RHF's <code>watch()</code>), and the preview panel mirrors the <strong>exact same two-layer defense</strong> as the server: <code>escapeHtml()</code> on substituted values, and the whole rendered HTML dropped into <code>&lt;iframe sandbox=""&gt;</code> (the strictest sandbox setting — no scripts, no forms, opaque origin) rather than <code>dangerouslySetInnerHTML</code>. Even if a template's markup or a sample value contained a real <code>&lt;script&gt;</code> tag, it would render as inert content inside that sandboxed frame.</p>
+
+<h3 id="dash-preferences">Preferences page</h3>
+<div class="box why">
+<span class="tag">Why "load, don't live-sync"</span>
+<p>The editable table is intentionally decoupled from the server once loaded — edits are pure local state until an explicit Save, and clicking "Load" again silently discards any unsaved draft by re-running the server-sync effect. This trades away auto-save convenience for a simpler mental model: what's on screen is either "what the server has" or "what you're about to overwrite it with," never an ambiguous blend.</p>
+</div>
+<p>The Save button client-side filters out any row with a blank <code>notificationType</code> before submitting — a half-filled row you started but abandoned is silently dropped, not sent, not erroring.</p>
+
+<h3 id="dash-settings">Settings page</h3>
+<p>Rewritten as part of the auth work to pull <code>projectId</code>/<code>projectName</code> straight from <code>useAuth().project</code> — the old "resolve via a fallback API call, then self-heal local storage" dance is gone entirely, since <code>RequireProject</code> already guarantees a project exists before this page can even mount. <code>use-api-keys.ts</code> and <code>use-update-project.ts</code> needed <strong>zero URL changes</strong> through the whole auth rewrite — same routes, cookie-authenticated instead of Bearer-authenticated, transparently, because only the server-side guard moved.</p>
+
+<h3 id="dash-status">Status page</h3>
+<p>Polls every 10 seconds with a fixed <code>refetchInterval</code> — no backoff, no adaptive slowdown. Relies entirely on TanStack Query's default behavior of keeping the last successful <code>data</code> visible through a failed background refetch (rather than clearing it), which means a real backend outage produces no visible "reconnecting…" state at all — just a frozen "last checked" timestamp, until the poll eventually succeeds again. Elegant in that it needed zero custom error-UI code, but a genuine UX gap if the outage is long enough for a user to notice the timestamp isn't moving.</p>
+
+<hr class="sep" id="widget">
+<h2>7. apps/widget — Embeddable Bell</h2>
+<p>Zero dependencies (bundled with esbuild into one IIFE), &lt;16KB gzipped, no framework — pub/sub via a plain <code>Set&lt;Listener&gt;</code>.</p>
+
+<details><summary>LLD — the store's pub/sub shape</summary><div class="inner">
+<pre><code>class NotificationStore {
+  notifications = []
+  listeners = new Set()
+  subscribe(fn) { listeners.add(fn); return () =&gt; listeners.delete(fn) }   // returns its own unsubscribe closure
+  add(event)    { notifications = [{...event, read:false}, ...notifications]; emit() }   // new array each time
+  markRead(id)  { notifications = notifications.map(n =&gt; n.id===id ? {...n, read:true} : n); emit() }
+  emit()        { for (const fn of listeners) fn() }   // no payload — every listener just re-reads current state
+}
+</code></pre>
+<p>Every DOM update is a full <code>replaceChildren()</code> rebuild on notify, not a diff — deliberately simple, appropriate at the scale of "one small notification list in a floating panel," and it avoids needing any virtual-DOM machinery inside a &lt;16KB budget.</p>
+</div></details>
+
+<div class="box why">
+<span class="tag">Why every listener gets called with no arguments</span>
+<p>Passing the changed data through the callback would require every subscriber to know the event shape and how to merge it into their own view — instead, every subscriber just re-reads <code>store.getAll()</code>/<code>getUnreadCount()</code> fresh on every notify. Simpler contract, and correctness is trivial to reason about: "whenever anything changes, re-render from current truth," never "apply this delta correctly."</p>
+</div>
+
+<p><strong>DOM safety</strong>: every user-controlled string goes through <code>.textContent</code>, never <code>.innerHTML</code>; the bell icon's SVG is built via <code>document.createElementNS</code> specifically because SVG elements require namespace-aware construction to render at all when injected through plain DOM APIs. The preference toggle listens on <code>click</code>, not <code>change</code> — a browser flips a checkbox's <code>.checked</code> <em>before</em> dispatching <code>click</code>, so reading it inside a <code>click</code> handler already reflects the new value, and unlike <code>change</code>, <code>click</code> fires reliably for both real interaction and synthetic test-dispatched events.</p>
+
+<p><strong>Socket auth</strong>: the JWT travels in the Socket.io connection handshake (<code>{auth: {token}}</code>), not a header — verified once, server-side, at <code>handleConnection</code>. The widget itself has zero manual reconnect logic; it's entirely inherited from socket.io-client's own defaults.</p>
+
+<div class="box gotcha">
+<span class="tag">In-app "delivery" has no replay/persistence</span>
+<p><code>InAppProvider.send()</code> is a Redis <code>publish</code> — it succeeds (resolves) even with zero subscribers listening. There is no queue, no persistence for a push that arrives while a user's widget is offline; the DB's <code>Notification</code> row is the only durable record, and a client that reconnects later only learns about it via a separate history fetch, never a replayed real-time event. This is a reasonable, common trade-off for "real-time" features generally, but worth being able to state precisely: at-most-once delivery over the live channel, with the REST API as the reconciliation path.</p>
+</div>
+
+<hr class="sep" id="sdk">
+<h2>8. packages/sdk — Node.js Client</h2>
+<p>One shared <code>HttpClient</code>, six resource classes grouped by domain, composed into one <code>Notifyre</code> class.</p>
+
+<details><summary>LLD — the exact retry/backoff algorithm</summary><div class="inner">
+<pre><code>MAX_ATTEMPTS = 3
+RETRYABLE = {429, 500, 502, 503, 504}
+BASE_BACKOFF_MS = 300
+
+for (attempt = 1; attempt &lt;= 3; attempt++) {
+  try { response = await fetch(...) }
+  catch (networkError) {                       // DNS/connection-level failure
+    if (attempt &gt;= 3) throw networkError        // rethrown RAW, not wrapped
+    await sleep(300 * 2**(attempt-1)); continue
+  }
+  if (response.ok) return await response.json()          // (204 → undefined)
+  if (RETRYABLE.has(response.status) &amp;&amp; attempt &lt; 3) {
+    await sleep(300 * 2**(attempt-1)); continue
+  }
+  throw new NotifyreApiError(status, code, message, details)   // non-retryable OR retries exhausted
+}
+</code></pre>
+<p>Backoff is exponential with <strong>no jitter</strong>: attempt 1 fails → wait 300ms; attempt 2 fails → wait 600ms; attempt 3 is the last try. A 4xx that isn't 429 (400/401/403/404/409) throws <strong>immediately</strong>, first attempt, no retry — these are treated as caller errors a retry can't fix.</p>
+</div></details>
+
+<div class="box interview">
+<span class="tag">Interview angle</span>
+<p>"Why no jitter?" is a fair follow-up — at this SDK's likely call volume (one server integration hitting one API, not a fleet of thousands of clients retrying in lockstep), the thundering-herd problem jitter exists to solve is much less pressing than it would be for, say, a CDN client. A reasonable, defensible simplicity trade-off, not an oversight — but naming the trade-off explicitly is the strong answer, not just "it works fine."</p>
+</div>
+
+<p><code>buildUrl()</code> is a hand-rolled string concatenation, deliberately <em>not</em> <code>new URL(path, base)</code> — with a code comment explaining why: WHATWG relative-URL resolution silently drops the base path's trailing segment when the given path starts with <code>/</code> (e.g. <code>new URL('/notifications', 'https://api.x.com/v1')</code> resolves to <code>https://api.x.com/notifications</code>, silently dropping <code>/v1</code>). A subtle browser-API footgun, correctly avoided.</p>
+
+<hr class="sep" id="journeys">
+<h2>9. End-to-End User Journeys</h2>
+<p>Every arrow below is a real function call traced through the actual code, not a paraphrase.</p>
+
+<h3 id="j-onboarding">9.1 — Developer onboarding, start to first notification</h3>
+<div class="flow vertical">
+<div class="step"><span class="n">1</span> Visits dashboard, no session → redirected to <code>/login</code></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">2</span> Signs up → <code>POST /v1/auth/signup</code> (IP rate limited) → bcrypt hash, <code>User</code> created, session started, cookie set</div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">3</span> <code>GET /v1/auth/me</code> returns <code>{user, project: null}</code> → <code>RequireProject</code> renders the create-project form</div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">4</span> <code>POST /v1/projects {name}</code> (SessionGuard) → creates <code>Project</code> + a first <code>ApiKey</code> in one call → raw key shown <em>exactly once</em></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">5</span> Developer copies the key into their backend, installs the SDK, calls <code>client.notifications.send(...)</code></div>
+</div>
+
+<h3 id="j-email">9.2 — Send → delivered via email</h3>
+<div class="flow vertical">
+<div class="step"><span class="n">1</span> <code>ApiKeyOrSessionGuard</code> resolves project → <code>RateLimitGuard</code> checks 100/min → DTO validated</div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">2</span> <code>NotificationsService.send</code>: dedup cache miss → <code>Notification</code> row created (<code>QUEUED</code>) → job enqueued, <code>delay: 0</code></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">3</span> Controller returns <code>202</code> immediately — caller never blocks on delivery</div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">4</span> <code>NotificationWorker</code> picks the job up near-instantly → <code>RoutingService.resolve()</code> → <code>{immediate:['email'], digest:[]}</code></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">5</span> Status → <code>SENDING</code> → <code>sendToChannel</code> logs a <code>SENDING</code> row → <code>EmailProvider.send()</code>: resolve+escape+sanitize HTML → Resend API call</div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">6</span> Logs <code>DELIVERED</code> (or <code>FAILED</code>, uncaught, no retry) → <code>resolveNotificationStatus</code> → final status written</div>
+</div>
+
+<h3 id="j-inapp">9.3 — Send → in-app, live in a connected browser</h3>
+<div class="flow vertical">
+<div class="step"><span class="n">Pre</span> Widget already connected: <code>POST /v1/widget/token</code> minted server-side → <code>socket.io-client</code> connects <code>/widget</code> with <code>{auth:{token}}</code> → JWT verified → socket joins <code>room:{userId}</code></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">1–4</span> Same as the email flow up through routing, but <code>channel='inapp'</code></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">5</span> <code>InAppProvider.send()</code> → <code>redis.publish('notify:{userId}', event)</code> (fire-and-forget, no subscriber check)</div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">6</span> Gateway's pattern subscriber matches → <code>server.to('room:{userId}').emit('notification', event)</code></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">7</span> Widget's <code>socket.on('notification')</code> → <code>store.add(event)</code> → badge + list re-render</div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">8</span> User clicks it → optimistic local <code>markRead</code> → <code>emitMarkRead</code> → server <code>updateMany</code> (scoped, no-ops if spoofed) → ack</div>
+</div>
+
+<h3 id="j-scheduled">9.4 — Scheduled / delayed send</h3>
+<p><code>scheduledAt</code> a future ISO timestamp → <code>delayMs = Math.max(0, target - now)</code> → BullMQ holds the job in its delayed set, invisible to any worker, until the delay elapses — the job payload itself carries <em>no</em> <code>scheduledAt</code> field; only the <code>Notification</code> row does. Once the delay passes, processing is identical to the happy path, unaware it was ever delayed. A past/omitted <code>scheduledAt</code> clamps to <code>delayMs=0</code> — immediate send, per the DTO's own documented semantics.</p>
+
+<h3 id="j-digest">9.5 — Digest batching, full trace</h3>
+<div class="flow vertical">
+<div class="step"><span class="n">1</span> Preference: <code>(type='order.shipped', channel='inapp', frequency='DIGEST')</code></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">2</span> Three separate sends → each worker run: <code>resolve()</code> puts <code>inapp</code> into <code>digest[]</code>, not <code>immediate[]</code> → 3× <code>PendingDigestItem</code> rows created, each original <code>Notification</code> stays <code>QUEUED</code> forever (by design — "handled," not "delivered")</div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">3</span> Scheduler tick (every 300s default) → <code>groupBy</code> finds the group, count=3 → one <code>PROCESS_DIGEST</code> job enqueued</div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">4</span> <code>DigestWorker</code>: re-fetches current unprocessed items → builds <code>"3 new order.shipped updates"</code> → new <code>Notification</code> (synthetic idempotency key) → enqueued onto the <strong>main</strong> queue with <code>channelsOverride:['inapp']</code></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">5</span> All 3 <code>PendingDigestItem</code>s marked <code>processedAt</code></div>
+<div class="arrow">↓</div>
+<div class="step"><span class="n">6</span> Summary re-enters <code>NotificationWorker</code> → <code>channelsOverride</code> forces immediate send → same in-app flow as 9.3 → one WebSocket push, one <code>DELIVERED</code> log against the <em>new</em> notification's ID</div>
+</div>
+
+<h3 id="j-dashboarduser">9.6 — Dashboard user: template + preference management</h3>
+<p><strong>Template</strong>: types <code>{{customerName}}</code> into the subject → <code>extractVariables()</code> live-updates the preview panel → submits → zod validates <code>name</code>/<code>type</code> non-empty → <code>toPayload()</code> drops any fully-blank channel section → <code>POST/PUT /v1/templates</code> → cache invalidated → redirected to the list, which now shows the new row.</p>
+<p><strong>Preferences</strong>: enters a userId, clicks Load → <code>GET /v1/preferences/:userId</code> → empty table → adds a row, sets frequency to Digest → clicks Save → blank rows filtered client-side → <code>PUT /v1/preferences/:userId {preferences:[...]}</code> → cache invalidated → table re-syncs from the server's own persisted echo, not the optimistic local state — proving durability, not just a plausible-looking UI.</p>
+
+<h3 id="j-edges">9.7 — Edge-case catalog (all confirmed in the real code)</h3>
+<table>
+<tr><th>Trigger</th><th>Actual behavior</th></tr>
+<tr><td>Duplicate <code>idempotencyKey</code> within 24h</td><td>Cache hit → returns the existing notification with <code>duplicate:true</code>, no new row/job. Concurrent near-simultaneous duplicates can both miss the cache → second DB insert throws an uncaught unique-constraint error → <code>500</code>, not a clean duplicate response.</td></tr>
+<tr><td>Provider throws (e.g. Resend down, missing <code>data.email</code>)</td><td>Caught inside <code>sendToChannel</code>, logged as <code>FAILED</code>. <strong>No BullMQ retry</strong> — the job "completes" on the first attempt regardless.</td></tr>
+<tr><td>No preference row for a channel at all</td><td>Default-open: treated as enabled, <code>INSTANT</code>. Sends normally.</td></tr>
+<tr><td>Every resolved channel disabled</td><td><code>Notification.status = FAILED</code> with <strong>zero</strong> delivery-log rows — looks identical, from the DB alone, to an unrelated bug.</td></tr>
+<tr><td>Notification row deleted before a delayed job runs</td><td>Worker logs a warning and returns — job reported "completed," no retry, no trace beyond the log line. (Nothing in the current app actually deletes notifications, but the guard exists.)</td></tr>
+<tr><td>A project's default channels include <code>push</code>/<code>sms</code></td><td><code>getProvider()</code> throws before any log is written → silently swallowed by <code>Promise.allSettled</code> → notification <strong>permanently stuck at <code>SENDING</code></strong> if it was the only channel.</td></tr>
+<tr><td>Deleting a template still referenced by a notification</td><td><code>409 CONFLICT</code> — app-level count check, not a DB constraint. No soft-delete path.</td></tr>
+<tr><td>An API key revoked while its resolution is cache-warm</td><td>Keeps authenticating successfully for up to 5 minutes after revocation.</td></tr>
+<tr><td>Tampered/expired widget JWT</td><td><code>jwtService.verify()</code> throws on signature mismatch or expiry → socket disconnected before joining any room. No way to join another user's room without a token actually signed for that <code>userId</code>.</td></tr>
+<tr><td>Unrecognized query param on any GET route</td><td><code>forbidNonWhitelisted:true</code> turns it into a hard <code>400 VALIDATION_ERROR</code>, not a silent strip.</td></tr>
+</table>
+
+<hr class="sep" id="gotchas">
+<h2>10. Fragile Points &amp; Gotchas — Master List</h2>
+<p>Every amber/red box from above, in one place, ranked roughly by how likely each is to actually bite in production:</p>
+<ol>
+<li><strong>Provider failures don't trigger BullMQ retries.</strong> <code>attempts:3</code> only guards infrastructure failures; a Resend rejection is logged <code>FAILED</code> on the first and only attempt.</li>
+<li><strong>Push/SMS in a project's default channels → permanently stuck <code>SENDING</code>.</strong> No provider registered, throw happens before any log write, silently swallowed by <code>allSettled</code>.</li>
+<li><strong>API-key revocation has up to a 5-minute blind spot</strong> due to cache-hit paths never re-checking <code>revokedAt</code>.</li>
+<li><strong>Preference cache invalidation is cross-file coupled</strong> (key format defined in <code>routing.service.ts</code>, deleted from <code>preferences.service.ts</code>) — and wildcard writes don't cascade-invalidate already-cached specific-type keys.</li>
+<li><strong>A narrow duplicate-notification race</strong> if two identical requests miss the dedup cache simultaneously — the DB constraint catches it but surfaces as an ugly <code>500</code>, not a clean response.</li>
+<li><strong>Digest summary double-send risk</strong> if the process crashes between enqueueing the summary job and marking its source items processed.</li>
+<li><strong>Widget JWT verification failures are logged with zero detail</strong> — a bare catch swallows the actual error, making production auth failures hard to diagnose.</li>
+<li><strong>Rate limiters are fixed-window, not sliding-window</strong>, despite being named/described as sliding everywhere — allows up to 2× burst at a window boundary.</li>
+<li><strong>Analytics overview has no loading state</strong> in the dashboard (a UI polish gap, not a backend risk).</li>
+<li><strong>The widget can't set digest frequency</strong> — its socket-side preference sanitizer has no <code>frequency</code> field, only the dashboard's REST path can.</li>
+</ol>
+
+<hr class="sep" id="interview">
+<h2>11. Interview Q&amp;A Prompts</h2>
+<p>Questions this codebase is genuinely well-suited to answer well, with the honest answer already worked out above:</p>
+
+<details><summary>"Walk me through what happens when a notification send fails."</summary><div class="inner">
+<p>Distinguish two failure classes explicitly: <em>infrastructure</em> failures (a thrown Prisma error inside <code>process()</code> itself) actually trigger BullMQ's <code>attempts:3</code> exponential backoff retry (~5s/10s/20s). <em>Provider-level</em> failures (Resend rejects the send, a required field is missing) are caught inside <code>sendToChannel</code>, logged as a <code>FAILED</code> <code>DeliveryLog</code> row, and never rethrown — so from BullMQ's point of view the job succeeded, and there is no retry at all for this class. This is a real, load-bearing distinction in the design, not an accident, but it's also a legitimate thing to critique: "I'd add a bounded retry specifically for provider-level failures, distinct from the job-level retry, probably inside <code>sendToChannel</code> itself."</p>
+</div></details>
+
+<details><summary>"How does the digest/batching feature avoid infinite recursion?"</summary><div class="inner">
+<p>A digest summary is a brand-new <code>Notification</code> enqueued with <code>channelsOverride</code> set — <code>RoutingService.resolve()</code>'s very first check short-circuits straight to an immediate send whenever <code>channelsOverride</code> is present, entirely bypassing the user's standing preference lookup. No special "is this a summary" flag needed anywhere else in the pipeline.</p>
+</div></details>
+
+<details><summary>"Why two different auth mechanisms, and how do you avoid mixing them?"</summary><div class="inner">
+<p>API keys for server-to-server (the SDK, webhooks) — high-entropy secrets, fast unsalted hash, no login flow needed. Sessions for a human in a browser — bcrypt-protected passwords, revocable server-side state. The rule "never both trusted on one request" is enforced structurally: most routes pick exactly one guard; the four routes that genuinely need to serve both caller types use <code>ApiKeyOrSessionGuard</code>, which inspects the <em>presence</em> of an Authorization header to pick exactly one resolution path per request — never blends the two.</p>
+</div></details>
+
+<details><summary>"Tell me about a bug you found through testing rather than code review."</summary><div class="inner">
+<p>The exact real story here: after rewriting the dashboard to use session cookies instead of API keys in localStorage, the first live Playwright pass through signup → create-project → view notifications showed a 401 on the notifications list — because Notifications/Templates/Preferences/Analytics were still hard-guarded to API-key-only, and the dashboard no longer sent one at all. Static reasoning about the auth rewrite didn't surface this; actually driving the flow in a real browser did. Fixed with <code>ApiKeyOrSessionGuard</code>.</p>
+<p>A second instance of the same pattern, a few days later: adding the multi-project switcher meant every session-authenticated project-scoped route needed to resolve the <em>active</em> project instead of always the first one — but the dashboard's own data-fetching hooks (notifications, templates, analytics, preferences) had never needed the project in their cache keys before, since there was only ever one. Nothing in a design review would have caught this by inspection alone; it's the kind of gap that only becomes visible once you actually switch projects in a running browser and watch stale data not update. Fixed by scoping four query keys, in the same pass as the feature itself, not as an afterthought.</p>
+</div></details>
+
+<details><summary>"How would you scale the notification-sending pipeline?"</summary><div class="inner">
+<p>The per-channel parallel send (<code>Promise.allSettled</code>) already avoids one channel blocking another. Worker concurrency is currently BullMQ's default (undocumented/unconfigured, per the system-design notes) — the first real lever would be an explicit concurrency setting on the notification queue's processor. The preference-read cache (5 min TTL) already removes a DB round trip from the hot path per unique (user, type) pair. The dedup cache removes a full row-creation round trip for genuine duplicates. The next bottleneck to look at would be the digest scheduler's <code>groupBy</code> at very large <code>PendingDigestItem</code> volumes — it's fully index-covered today, but a slow tick with no overlap protection (<code>@Interval</code> doesn't guard against overlapping runs) could double-enqueue work under load.</p>
+</div></details>
+
+<details><summary>"What would you change if you were doing this again?"</summary><div class="inner">
+<p>A strong, specific answer beats a vague one: (1) make provider-level failures participate in BullMQ's retry mechanism instead of being absorbed silently; (2) validate a project's <code>defaultChannels</code> against actually-registered providers at write time, not just at send time, to eliminate the permanently-stuck-<code>SENDING</code> failure mode; (3) wrap the digest worker's job-enqueue + processed-marking in an outbox-pattern transaction to close the double-send window; (4) add structured logging on widget JWT verification failures instead of a bare swallow.</p>
+</div></details>
+
+<hr class="sep" id="glossary">
+<h2>12. Glossary &amp; Quick Reference</h2>
+
+<div class="grid2">
+<div>
+<h4>Redis key namespace</h4>
+<table>
+<tr><td><code>auth:apikey:{hash}</code></td><td>5 min</td></tr>
+<tr><td><code>session:{token}</code></td><td>7 days, sliding</td></tr>
+<tr><td><code>session:{token}:project</code></td><td>7 days, sliding — active project, added 2026-08-21</td></tr>
+<tr><td><code>authfail:{ip}</code></td><td>15 min</td></tr>
+<tr><td><code>ratelimit:global:{project}:{window}</code></td><td>1 min window</td></tr>
+<tr><td><code>ratelimit:ip:{ip}:{window}</code></td><td>15 min window</td></tr>
+<tr><td><code>prefs:{project}:{user}:{type}</code></td><td>5 min</td></tr>
+<tr><td><code>nfy:dedup:{project}:{idempotencyKey}</code></td><td>24 h</td></tr>
+<tr><td><code>notify:{userId}</code></td><td>pub/sub, no storage</td></tr>
+</table>
+</div>
+<div>
+<h4>BullMQ job defaults (both queues)</h4>
+<table>
+<tr><td>attempts</td><td>3</td></tr>
+<tr><td>backoff</td><td>exponential, 5000ms base</td></tr>
+<tr><td>removeOnComplete</td><td>keep last 1000</td></tr>
+<tr><td>removeOnFail</td><td>keep last 5000</td></tr>
+</table>
+<h4>Guard cheat-sheet</h4>
+<table>
+<tr><td><code>ApiKeyGuard</code></td><td>SDK-only routes</td></tr>
+<tr><td><code>SessionGuard</code></td><td>Auth + Projects (dashboard-only)</td></tr>
+<tr><td><code>ApiKeyOrSessionGuard</code></td><td>Notifications/Templates/Preferences/Analytics</td></tr>
+</table>
+</div>
+</div>
+
+<footer>
+Assembled from a direct reading of the Notifyre source (apps/api, apps/dashboard, apps/widget, packages/sdk, packages/database, packages/types) — every claim above traces to an actual file and function, not a paraphrase of the architecture docs. Cross-reference <code>docs/decision-log.md</code> for the chronological "why did the plan change" narrative behind several of the choices explained here.
+</footer>
+
+</div>
+</main>
+</body>
+</html>
