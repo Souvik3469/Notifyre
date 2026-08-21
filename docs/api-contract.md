@@ -74,19 +74,42 @@ End the current session. Auth: session cookie. Deletes the Redis session record 
 cookie. **Response — 204 No Content.**
 
 ### `GET /v1/auth/me`
-The dashboard's bootstrap call — resolves the logged-in user and their project in one round trip.
-Auth: session cookie.
+The dashboard's bootstrap call — resolves the logged-in user, their *active* project, and every
+project they own, in one round trip. Auth: session cookie.
 
 **Response — 200 OK:**
 ```json
 {
   "user": { "id": "user_uuid", "email": "dev@example.com", "name": "Jane Developer", "emailVerified": false },
-  "project": { "id": "proj_uuid", "name": "My First Project", "mode": "test" }
+  "project": { "id": "proj_uuid", "name": "My First Project", "mode": "test" },
+  "projects": [
+    { "id": "proj_uuid", "name": "My First Project", "mode": "test" },
+    { "id": "proj_uuid_2", "name": "Second Project", "mode": "test" }
+  ]
 }
 ```
-`project` is `null` if the user hasn't created one yet (the dashboard shows a "create your project"
-prompt in that case) — it's their first-created project; a user can own more than one, but there's
-no multi-project switcher UI yet.
+`project` is `null` only if the user hasn't created any project yet (the dashboard shows a
+"create your project" prompt in that case). Otherwise `project` is whichever one is currently
+**active** for this session — added 2026-08-21, see `POST /v1/auth/switch-project` below — defaulting
+to the first-created project (`projects[0]`) until the user explicitly switches. `projects` lists
+every project the user owns, oldest first.
+
+### `POST /v1/auth/switch-project`
+Sets which owned project is active for the current session. Auth: session cookie.
+
+**Request:**
+```json
+{ "projectId": "proj_uuid_2" }
+```
+
+**Response — 200 OK:** identical shape to `GET /v1/auth/me` (a switch behaves exactly like a fresh
+bootstrap call — `project` now reflects the new active project). `403 FORBIDDEN` if `projectId`
+doesn't exist or isn't owned by the caller — ownership is re-verified against the DB on every switch,
+never trusted from anything client-held. The active-project selection is stored server-side, in
+Redis, alongside the session token itself (`session:{token}:project`, sliding 7-day TTL matching the
+session) — not a client-supplied header or query param — so every session-authenticated
+project-scoped route (Notifications/Templates/Preferences/Analytics, via `ApiKeyOrSessionGuard`)
+picks it up automatically with no route-signature changes.
 
 ---
 

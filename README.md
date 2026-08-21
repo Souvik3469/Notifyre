@@ -61,6 +61,18 @@ self-management is dashboard-only now. `GET /v1/projects/me` stays API-key-authe
 resolve which project its key belongs to. See `docs/api-contract.md`'s Authentication and
 "Projects & API Keys" sections.
 
+**Multi-project switcher, added 2026-08-21.** A user can always create more than one project — the
+DB never blocked it — but until now the dashboard only ever showed the first one, since
+`GET /v1/auth/me` and `ApiKeyOrSessionGuard` both hard-coded "first-owned project" server-side.
+Closed with a session-scoped "active project" pointer stored in Redis alongside the session token
+itself (never a client-supplied header), switchable via a new `POST /v1/auth/switch-project` that
+re-verifies real ownership before persisting the choice. The nav header's project name became a
+`<select>` plus a "+ New" inline create form. This also surfaced a real gap in the dashboard's own
+query caching: Notifications/Templates/Analytics/Preferences had no project scoping in their
+TanStack Query keys at all (never needed one before), which would have shown a previous project's
+cached data — or, for preferences specifically, another project's data under a coincidentally-reused
+end-user ID — after a switch. Fixed alongside the switcher itself.
+
 Next: real end-user testing, then deployment targeting "demo ready" — see the roadmap notes in
 `docs/decision-log.md` for what's deliberately parked for later (push/SMS/webhooks/team roles,
 email verification, forgot-password, the dependency security audit).
@@ -245,8 +257,8 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 122 unit tests, mocked prisma
-      8. npm run test:e2e --workspace=@notifyre/api   # 11 e2e tests, REAL postgres+redis services
+      7. npm test --workspace=@notifyre/api           # 130 unit tests, mocked prisma
+      8. npm run test:e2e --workspace=@notifyre/api   # 15 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
     steps:
@@ -273,10 +285,11 @@ Phase 3, 2026-08-17).
 
 ### Automated
 From `apps/api`:
-- `npm test` — 122 unit tests (services, guards, providers, the validation-error formatter — mocked
+- `npm test` — 130 unit tests (services, guards, providers, the validation-error formatter — mocked
   DB/Redis)
-- `npm run test:e2e` — 11 e2e tests against **real** Postgres + Redis (signup → create-project →
-  send-notification flow, signup/login/session/logout, auth rejection, validation, templates)
+- `npm run test:e2e` — 15 e2e tests against **real** Postgres + Redis (signup → create-project →
+  send-notification flow, signup/login/session/logout, multi-project switching, auth rejection,
+  validation, templates)
 
 Both also run in CI on every push/PR to `main`.
 

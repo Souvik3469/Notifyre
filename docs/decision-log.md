@@ -767,3 +767,43 @@ forgot-password flow; there's no multi-project switcher UI (a user's dashboard s
 first-created project — the DB already supports one user owning several, nothing in the UI exposes
 that yet). None of these were part of what was asked for, and adding them now would have been scope
 creep against the stated goal of closing the auth gap before deployment.
+
+---
+
+## 2026-08-21 — Multi-project switcher, closing the gap logged above
+
+The one item explicitly called out above got picked back up: a user can already own more than one
+project (`POST /v1/projects` never blocked a second call), but the dashboard only ever showed the
+first-created one, and — this is the part that made it more than a dropdown — `AuthService.me()` and
+`ApiKeyOrSessionGuard` both hard-coded "first project" server-side, since Notifications/Templates/
+Preferences/Analytics resolve `@CurrentProject()` with no `projectId` anywhere in the request at all.
+
+**Design: an "active project" pointer, scoped to the session, stored in Redis right alongside the
+session token** (`session:{token}:project`, sliding TTL matching the session) — not a client-supplied
+header, not a JWT claim. `AuthService.switchProject()` re-verifies real ownership against the DB on
+every switch before writing the pointer, so a client can never point it at a project it doesn't own
+by tampering with anything it holds. This was the smallest change that made every existing
+session-authenticated route "just work" once it reads the active project instead of always the
+first — no route signatures changed, no new required params on `POST /v1/notifications` or any of
+the other three modules; only `GET /v1/auth/me` (now also returns `projects`, the full list) and a
+new `POST /v1/auth/switch-project` were added.
+
+**A real correctness bug this surfaced, not just a design nicety:** none of `use-notifications.ts`,
+`use-templates.ts`, `use-analytics.ts`, or `use-preferences.ts` had the active project in their
+TanStack Query cache keys — there was never a reason to before, since there was only ever one project
+per session. Without adding it, switching projects would keep showing the *previous* project's cached
+list/preferences until an unrelated refetch happened to occur. For `preferences` specifically this
+wasn't just staleness — it was a real data-mixing risk: end-user `userId` strings are the developer's
+own namespace, plausibly reused across two of their own test projects, so an unscoped cache key could
+show project A's preference rows mislabeled as project B's. Fixed by adding `project?.id` into each
+of those four hooks' query keys — the pleasant side effect is that switching back to a previously
+visited project is instant from cache, with zero flash of the wrong project's data in between.
+
+Verified end-to-end against the real running stack (Playwright): signed up, created a first project
+(became active by the existing default-to-first-created fallback, zero switches needed), created a
+second project via the switcher's "+ New" (became active immediately — Settings showed its real API
+key right away), switched back to the first via the `<select>`, and confirmed the selection survived
+a full page reload — proving it's genuinely server-persisted, not just React state that happened to
+look right. e2e coverage added: default-to-first + list-both, switch-and-confirm-on-next-`/me`,
+a session-authenticated notification send resolving against the newly active project (not the
+first), and rejecting a switch to a project owned by a different account (403).
