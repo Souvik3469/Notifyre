@@ -31,4 +31,8 @@ export class SessionGuard implements CanActivate {
   }
 }
 
+export function activeProjectKey(token: string): string {
+  return `session:${token}:project`;
+}
+
 export { SESSION_COOKIE_NAME, SESSION_TTL_SECONDS };

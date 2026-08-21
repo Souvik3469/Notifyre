@@ -1,8 +1,10 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { InjectRedis } from '@nestjs-modules/ioredis';
+import type Redis from 'ioredis';
 import type { Request } from 'express';
-import { prisma } from '@notifyre/database';
+import { prisma, type Project } from '@notifyre/database';
 import { ApiKeyGuard } from './api-key.guard';
-import { SessionGuard } from './session.guard';
+import { SessionGuard, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS, activeProjectKey } from './session.guard';
 import { ForbiddenError } from '../errors';
 
 /**
@@ -16,6 +18,7 @@ export class ApiKeyOrSessionGuard implements CanActivate {
   constructor(
     private readonly apiKeyGuard: ApiKeyGuard,
     private readonly sessionGuard: SessionGuard,
+    @InjectRedis() private readonly redis: Redis,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -27,10 +30,20 @@ export class ApiKeyOrSessionGuard implements CanActivate {
 
     await this.sessionGuard.canActivate(context);
     const user = (request as Request & { user: { id: string } }).user;
-    const project = await prisma.project.findFirst({
-      where: { ownerId: user.id },
-      orderBy: { createdAt: 'asc' },
-    });
+    const token = request.signedCookies?.[SESSION_COOKIE_NAME];
+
+    let project: Project | null = null;
+    const activeId = token ? await this.redis.get(activeProjectKey(token)) : null;
+    if (activeId) {
+      project = await prisma.project.findFirst({ where: { id: activeId, ownerId: user.id } });
+      if (project && token) await this.redis.expire(activeProjectKey(token), SESSION_TTL_SECONDS);
+    }
+    if (!project) {
+      project = await prisma.project.findFirst({
+        where: { ownerId: user.id },
+        orderBy: { createdAt: 'asc' },
+      });
+    }
     if (!project) throw new ForbiddenError('No project found for this account');
 
     (request as Request & { project: unknown }).project = project;
