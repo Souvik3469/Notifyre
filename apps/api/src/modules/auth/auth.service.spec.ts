@@ -1,12 +1,12 @@
 import { prisma } from '@notifyre/database';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
-import { DuplicateError, InvalidCredentialsError } from '../../common/errors';
+import { DuplicateError, ForbiddenError, InvalidCredentialsError } from '../../common/errors';
 
 jest.mock('@notifyre/database', () => ({
   prisma: {
     user: { findUnique: jest.fn(), create: jest.fn() },
-    project: { findFirst: jest.fn() },
+    project: { findFirst: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
   },
 }));
 
@@ -121,25 +121,85 @@ describe('AuthService', () => {
   });
 
   describe('logout', () => {
-    it('deletes the session key from redis', async () => {
+    it('deletes the session key and the active-project pointer from redis', async () => {
       await service.logout('sometoken');
-      expect(redis.del).toHaveBeenCalledWith('session:sometoken');
+      expect(redis.del).toHaveBeenCalledWith('session:sometoken', 'session:sometoken:project');
     });
   });
 
-  describe('me', () => {
-    it("returns the user plus their first project, or null if they have none", async () => {
-      (prisma.project.findFirst as jest.Mock).mockResolvedValue(null);
+  const user = { id: 'user_1', email: 'dev@example.com', name: 'Dev', emailVerified: false } as never;
 
-      const result = await service.me({
-        id: 'user_1',
-        email: 'dev@example.com',
-        name: 'Dev',
-        emailVerified: false,
-      } as never);
+  describe('me', () => {
+    it('returns the user with a null project when they own none', async () => {
+      (prisma.project.findMany as jest.Mock).mockResolvedValue([]);
+      redis.get.mockResolvedValue(null);
+
+      const result = await service.me(user, 'sometoken');
 
       expect(result.project).toBeNull();
+      expect(result.projects).toEqual([]);
       expect(result.user.id).toBe('user_1');
+    });
+
+    it('defaults to the first-created project when no active project is set', async () => {
+      const projects = [{ id: 'proj_1', name: 'A', mode: 'test' }, { id: 'proj_2', name: 'B', mode: 'test' }];
+      (prisma.project.findMany as jest.Mock).mockResolvedValue(projects);
+      redis.get.mockResolvedValue(null);
+
+      const result = await service.me(user, 'sometoken');
+
+      expect(result.project).toEqual(projects[0]);
+      expect(result.projects).toEqual(projects);
+    });
+
+    it('resolves the active project from the redis pointer when one is set', async () => {
+      const projects = [{ id: 'proj_1', name: 'A', mode: 'test' }, { id: 'proj_2', name: 'B', mode: 'test' }];
+      (prisma.project.findMany as jest.Mock).mockResolvedValue(projects);
+      redis.get.mockResolvedValue('proj_2');
+
+      const result = await service.me(user, 'sometoken');
+
+      expect(redis.get).toHaveBeenCalledWith('session:sometoken:project');
+      expect(result.project).toEqual(projects[1]);
+    });
+
+    it('falls back to the first project if the pointer references a project the user no longer has', async () => {
+      const projects = [{ id: 'proj_1', name: 'A', mode: 'test' }];
+      (prisma.project.findMany as jest.Mock).mockResolvedValue(projects);
+      redis.get.mockResolvedValue('proj_stale');
+
+      const result = await service.me(user, 'sometoken');
+
+      expect(result.project).toEqual(projects[0]);
+    });
+  });
+
+  describe('switchProject', () => {
+    it("rejects switching to a project the user doesn't own", async () => {
+      (prisma.project.findUnique as jest.Mock).mockResolvedValue({ id: 'proj_x', ownerId: 'someone_else' });
+
+      await expect(service.switchProject(user, 'sometoken', 'proj_x')).rejects.toThrow(ForbiddenError);
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it('rejects switching to a project that does not exist', async () => {
+      (prisma.project.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.switchProject(user, 'sometoken', 'proj_missing')).rejects.toThrow(ForbiddenError);
+    });
+
+    it('persists the active-project pointer and returns the fresh me() view on success', async () => {
+      (prisma.project.findUnique as jest.Mock).mockResolvedValue({ id: 'proj_2', ownerId: 'user_1' });
+      (prisma.project.findMany as jest.Mock).mockResolvedValue([
+        { id: 'proj_1', name: 'A', mode: 'test' },
+        { id: 'proj_2', name: 'B', mode: 'test' },
+      ]);
+      redis.get.mockResolvedValue('proj_2');
+
+      const result = await service.switchProject(user, 'sometoken', 'proj_2');
+
+      expect(redis.set).toHaveBeenCalledWith('session:sometoken:project', 'proj_2', 'EX', 7 * 24 * 60 * 60);
+      expect(result.project?.id).toBe('proj_2');
     });
   });
 });

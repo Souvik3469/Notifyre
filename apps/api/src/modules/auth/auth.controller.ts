@@ -19,6 +19,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthService } from './auth.service';
 import { SignupDto } from './dto/signup.dto';
 import { LoginDto } from './dto/login.dto';
+import { SwitchProjectDto } from './dto/switch-project.dto';
 
 @ApiTags('Auth')
 @Controller('v1/auth')
@@ -63,9 +64,24 @@ export class AuthController {
   @Get('me')
   @UseGuards(SessionGuard)
   @ApiSecurity('session')
-  @ApiOperation({ summary: 'Get the current user and their project, if any' })
-  me(@CurrentUser() user: User) {
-    return this.authService.me(user);
+  @ApiOperation({ summary: 'Get the current user, their active project, and every project they own' })
+  me(@CurrentUser() user: User, @Req() req: Request) {
+    const token = req.signedCookies?.[SESSION_COOKIE_NAME];
+    return this.authService.me(user, token);
+  }
+
+  @Post('switch-project')
+  @UseGuards(SessionGuard)
+  @ApiSecurity('session')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Switch which owned project is active for this session' })
+  switchProject(
+    @CurrentUser() user: User,
+    @Req() req: Request,
+    @Body() dto: SwitchProjectDto,
+  ) {
+    const token = req.signedCookies?.[SESSION_COOKIE_NAME];
+    return this.authService.switchProject(user, token, dto.projectId);
   }
 
   private setSessionCookie(res: Response, token: string): void {

@@ -6,9 +6,9 @@ import type Redis from 'ioredis';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { prisma, type User } from '@notifyre/database';
-import { DuplicateError, InvalidCredentialsError } from '../../common/errors';
+import { DuplicateError, ForbiddenError, InvalidCredentialsError } from '../../common/errors';
 import { authFailureCacheKey, AUTH_RATE_LIMIT_WINDOW_MS } from '../../common/guards/auth-rate-limit.guard';
-import { SESSION_TTL_SECONDS } from '../../common/guards/session.guard';
+import { SESSION_TTL_SECONDS, activeProjectKey } from '../../common/guards/session.guard';
 import type { SignupDto } from './dto/signup.dto';
 import type { LoginDto } from './dto/login.dto';
 
@@ -60,16 +60,31 @@ export class AuthService {
   }
 
   async logout(token: string): Promise<void> {
-    await this.redis.del(`session:${token}`);
+    await this.redis.del(`session:${token}`, activeProjectKey(token));
   }
 
-  async me(user: User) {
-    const project = await prisma.project.findFirst({
+  async listProjects(user: User) {
+    return prisma.project.findMany({
       where: { ownerId: user.id },
       orderBy: { createdAt: 'asc' },
       select: { id: true, name: true, mode: true },
     });
-    return { user: toPublicUser(user), project };
+  }
+
+  async me(user: User, token: string) {
+    const projects = await this.listProjects(user);
+    const activeId = await this.redis.get(activeProjectKey(token));
+    const project = (activeId && projects.find((p) => p.id === activeId)) || projects[0] || null;
+    return { user: toPublicUser(user), project, projects };
+  }
+
+  async switchProject(user: User, token: string, projectId: string) {
+    const project = await prisma.project.findUnique({ where: { id: projectId } });
+    if (!project || project.ownerId !== user.id) {
+      throw new ForbiddenError("You don't have access to that project");
+    }
+    await this.redis.set(activeProjectKey(token), projectId, 'EX', SESSION_TTL_SECONDS);
+    return this.me(user, token);
   }
 
   private async recordFailedAttempt(ip: string): Promise<void> {
