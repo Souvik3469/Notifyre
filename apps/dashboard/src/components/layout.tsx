@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
+import { ProjectSwitcher } from '@/components/project-switcher'
 
 function navLinkClass({ isActive }: { isActive: boolean }): string {
   return isActive
@@ -8,7 +9,7 @@ function navLinkClass({ isActive }: { isActive: boolean }): string {
 }
 
 export function Layout() {
-  const { project, logout } = useAuth()
+  const { logout } = useAuth()
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -38,7 +39,7 @@ export function Layout() {
             <Link to="/status" className="text-sm text-gray-500 hover:text-gray-900">
               Status
             </Link>
-            {project?.name && <span className="text-sm text-gray-500">{project.name}</span>}
+            <ProjectSwitcher />
             <button
               type="button"
               onClick={() => void logout()}

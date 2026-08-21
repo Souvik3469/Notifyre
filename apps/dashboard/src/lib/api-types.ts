@@ -88,6 +88,11 @@ export interface CurrentProjectResult {
 export interface MeResult {
   user: AuthUser
   project: CurrentProjectResult | null
+  projects: CurrentProjectResult[]
+}
+
+export interface SwitchProjectInput {
+  projectId: string
 }
 
 export interface ApiKeySummary {
