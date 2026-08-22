@@ -339,7 +339,7 @@ request.project = record.project
 <h3 id="guard-session">SessionGuard</h3>
 <div class="filecard"><span class="path">common/guards/session.guard.ts</span><div class="purpose">Authenticates the dashboard — resolves a signed cookie to a logged-in <code>User</code>.</div></div>
 <details><summary>LLD</summary><div class="inner">
-<pre><code>token = request.signedCookies['notifyre_session']
+<pre><code>token = extractSessionToken(request)   // request.signedCookies['notifyre_session'], narrowed from `any`
 if (!token) throw UnauthorizedError('Not logged in')
 userId = await redis.get(`session:${token}`)
 if (!userId) throw UnauthorizedError('Session expired or invalid')
@@ -349,6 +349,7 @@ await redis.expire(`session:${token}`, SESSION_TTL_SECONDS)   // <-- sliding TTL
 request.user = user
 </code></pre>
 <p><code>SESSION_TTL_SECONDS = 7 * 24 * 60 * 60</code> (7 days). Because it's an <code>EXPIRE</code> call on every validated request, an actively-used session effectively never expires; a genuinely abandoned browser tab's session dies exactly 7 days after the last request.</p>
+<p><code>extractSessionToken()</code> exists as its own exported function, not inlined at each call site, for a type-safety reason: <code>@types/cookie-parser</code> declares <code>signedCookies: Record&lt;string, any&gt;</code> — it genuinely can't know the shape of whatever was signed, so every raw read is an <code>any</code>. Narrowing it once, in one place (<code>unknown</code> → <code>typeof value === 'string'</code>), and importing that everywhere else (this guard, <code>ApiKeyOrSessionGuard</code>, three spots in <code>auth.controller.ts</code>) means the unsafe boundary exists exactly once in the codebase instead of being silently re-introduced at every cookie read.</p>
 </div></details>
 
 <div class="box why">
@@ -363,7 +364,7 @@ request.user = user
 
 await sessionGuard.canActivate(context)          // throws if not logged in
 user = request.user                              // set by sessionGuard above
-token = request.signedCookies['notifyre_session']
+token = extractSessionToken(request)             // shared helper, see SessionGuard above
 
 // ⚠️ 2026-08-21: resolves the ACTIVE project, not always the first — see the multi-project
 // switcher below. Falls back to first-owned if the pointer is unset or stale.
