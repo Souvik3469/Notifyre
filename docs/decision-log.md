@@ -846,3 +846,38 @@ not as an afterthought — `.env.example` alone isn't enough to catch this, sinc
 with zero `.env` file to fall back on. Diffing `.env.example`'s declared vars against `ci.yml`'s `env:`
 block is the fast manual check (`DIGEST_INTERVAL_SECONDS` is the one intentional exception — it has a
 code-level default and was never meant to be required).
+
+**Correction to the above, same day:** the "verified... lint... all green" claim in this entry's Fix
+paragraph didn't hold up — pushing the `SESSION_SECRET` fix, CI still failed, this time on real
+`@typescript-eslint` errors in the lint step, unrelated to the env-var gap. Recorded here rather than
+silently edited above, per this log's own rule.
+
+Root cause for most of them: `@types/cookie-parser` types every `signedCookies` value as `any` (it
+can't know the shape at the type level), so every `request.signedCookies?.[SESSION_COOKIE_NAME]` read
+introduced by the auth/switcher work — three call sites in `auth.controller.ts`, one each in
+`session.guard.ts` and `api-key-or-session.guard.ts` — was an `unsafe-assignment` violation. Fixed
+with one typed helper, `extractSessionToken(request)` in `session.guard.ts`, that narrows the `any`
+via `unknown` + `typeof` rather than casting, used at every call site instead of the raw access.
+Alongside it: a `no-unsafe-enum-comparison` in `routing.service.ts` (a preference row's `frequency`
+column is a plain DB string, compared against the `NotificationFrequency` enum with no cast — fixed
+with an explicit cast at the one place the raw string needs to become the enum, not a blanket
+suppression); a no-op `async` test mock with no `await`; and two `no-unsafe-call` sites in the new
+e2e tests from calling `.map()`/`.find()` directly on supertest's `any`-typed response body (fixed by
+casting `res.body.X` to a concrete array type once, before the array methods run).
+
+**The formatting reversal, worth being honest about:** earlier the same day, verifying the
+`SESSION_SECRET` fix locally, `npm run lint` (this repo's script runs `eslint --fix`) had reformatted
+~25 files with pure Prettier line-wrapping. That reformatting was reverted before committing, reasoned
+as "unrelated cosmetic noise the user didn't ask for." That reasoning was wrong: this repo wires
+Prettier in as an ESLint rule with **error** severity (`prettier/prettier`), not a separate style
+suggestion — reverting those fixes reintroduced real lint errors across the same files, which is
+exactly what the pasted CI log then showed. Once the actual type-safety fixes above were in place,
+`eslint --fix` was run again and **kept** this time, confirmed cosmetic-only (no logic changed, full
+unit + e2e suite re-run green throughout) via `git diff` inspection before committing. The distinction
+that mattered: "did I request this reformatting" is the wrong question for a rule configured as an
+error — "does the project's own lint config require it" is the right one, and in this repo those are
+sometimes the same thing.
+
+Verified this time by reproducing the exact CI environment locally end to end — `.env` moved aside,
+only the workflow's declared vars set — for lint, unit tests, and e2e, in that order, matching the
+`api` job exactly.
