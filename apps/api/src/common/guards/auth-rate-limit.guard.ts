@@ -23,10 +23,13 @@ export class AuthRateLimitGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
     const failures =
-      (await this.cache.get<number>(authFailureCacheKey(request.ip ?? ''))) ?? 0;
+      (await this.cache.get<number>(authFailureCacheKey(request.ip ?? ''))) ??
+      0;
 
     if (failures >= MAX_FAILED_ATTEMPTS) {
-      throw new RateLimitError('Too many failed login attempts — try again later');
+      throw new RateLimitError(
+        'Too many failed login attempts — try again later',
+      );
     }
 
     return true;

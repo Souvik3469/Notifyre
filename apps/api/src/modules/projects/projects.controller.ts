@@ -31,7 +31,8 @@ export class ProjectsController {
   @ApiSecurity('session')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Create a project for the logged-in user — returns the first API key (shown once)',
+    summary:
+      'Create a project for the logged-in user — returns the first API key (shown once)',
   })
   create(@CurrentUser() user: User, @Body() dto: CreateProjectDto) {
     return this.projectsService.createProject(user, dto);
@@ -63,7 +64,10 @@ export class ProjectsController {
   @UseGuards(SessionGuard)
   @ApiSecurity('session')
   @ApiOperation({ summary: "List a project's API keys (requires ownership)" })
-  listApiKeys(@CurrentUser() user: User, @Param('projectId') projectId: string) {
+  listApiKeys(
+    @CurrentUser() user: User,
+    @Param('projectId') projectId: string,
+  ) {
     return this.projectsService.listApiKeys(user, projectId);
   }
 

@@ -25,7 +25,9 @@ describe('SessionGuard', () => {
   });
 
   it('rejects a request with no session cookie', async () => {
-    await expect(guard.canActivate(makeContext({}))).rejects.toThrow(UnauthorizedError);
+    await expect(guard.canActivate(makeContext({}))).rejects.toThrow(
+      UnauthorizedError,
+    );
   });
 
   it('rejects a token not found in redis', async () => {
@@ -51,8 +53,11 @@ describe('SessionGuard', () => {
     const context = makeContext({ notifyre_session: 'sometoken' });
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(redis.expire).toHaveBeenCalledWith('session:sometoken', 7 * 24 * 60 * 60);
-    expect((context.switchToHttp().getRequest() as { user: unknown }).user).toEqual({
+    expect(redis.expire).toHaveBeenCalledWith(
+      'session:sometoken',
+      7 * 24 * 60 * 60,
+    );
+    expect(context.switchToHttp().getRequest().user).toEqual({
       id: 'user_1',
     });
   });

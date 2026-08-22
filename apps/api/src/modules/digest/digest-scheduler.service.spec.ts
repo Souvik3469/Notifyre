@@ -26,9 +26,24 @@ describe('DigestSchedulerService', () => {
 
   it('enqueues one PROCESS_DIGEST job per distinct (project, user, type, channel) group', async () => {
     (prisma.pendingDigestItem.groupBy as jest.Mock).mockResolvedValue([
-      { projectId: 'proj_1', userId: 'usr_1', notificationType: 'order.shipped', channel: 'email' },
-      { projectId: 'proj_1', userId: 'usr_1', notificationType: 'order.shipped', channel: 'inapp' },
-      { projectId: 'proj_1', userId: 'usr_2', notificationType: 'comment.reply', channel: 'email' },
+      {
+        projectId: 'proj_1',
+        userId: 'usr_1',
+        notificationType: 'order.shipped',
+        channel: 'email',
+      },
+      {
+        projectId: 'proj_1',
+        userId: 'usr_1',
+        notificationType: 'order.shipped',
+        channel: 'inapp',
+      },
+      {
+        projectId: 'proj_1',
+        userId: 'usr_2',
+        notificationType: 'comment.reply',
+        channel: 'email',
+      },
     ]);
 
     await service.handleTick();

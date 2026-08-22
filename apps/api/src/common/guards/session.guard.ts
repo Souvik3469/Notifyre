@@ -14,7 +14,7 @@ export class SessionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
-    const token = request.signedCookies?.[SESSION_COOKIE_NAME];
+    const token = extractSessionToken(request);
 
     if (!token) throw new UnauthorizedError('Not logged in');
 
@@ -33,6 +33,13 @@ export class SessionGuard implements CanActivate {
 
 export function activeProjectKey(token: string): string {
   return `session:${token}:project`;
+}
+
+// @types/cookie-parser types every signedCookies value as `any` (it can't know the shape at the
+// type level) — this is the one place that `any` gets cast away, so no call site has to.
+export function extractSessionToken(request: Request): string | undefined {
+  const value: unknown = request.signedCookies?.[SESSION_COOKIE_NAME];
+  return typeof value === 'string' ? value : undefined;
 }
 
 export { SESSION_COOKIE_NAME, SESSION_TTL_SECONDS };

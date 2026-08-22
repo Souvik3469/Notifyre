@@ -31,7 +31,11 @@ describe('Notifyre API (e2e)', () => {
         { type: 'apiKey', in: 'header', name: 'Authorization' },
         'api-key',
       )
-      .addCookieAuth('notifyre_session', { type: 'apiKey', in: 'cookie' }, 'session')
+      .addCookieAuth(
+        'notifyre_session',
+        { type: 'apiKey', in: 'cookie' },
+        'session',
+      )
       .build();
     SwaggerModule.setup(
       'docs',
@@ -124,17 +128,24 @@ describe('Notifyre API (e2e)', () => {
         })
         .expect(201);
 
-      const projectA = await agent.post('/v1/projects').send({ name: 'Project A' }).expect(201);
+      const projectA = await agent
+        .post('/v1/projects')
+        .send({ name: 'Project A' })
+        .expect(201);
       projectAId = projectA.body.project.id;
 
-      const projectB = await agent.post('/v1/projects').send({ name: 'Project B' }).expect(201);
+      const projectB = await agent
+        .post('/v1/projects')
+        .send({ name: 'Project B' })
+        .expect(201);
       projectBId = projectB.body.project.id;
     });
 
     it('defaults the active project to the first-created one and lists both', async () => {
       const res = await agent.get('/v1/auth/me').expect(200);
       expect(res.body.project.id).toBe(projectAId);
-      expect(res.body.projects.map((p: { id: string }) => p.id)).toEqual([projectAId, projectBId]);
+      const projects = res.body.projects as { id: string }[];
+      expect(projects.map((p) => p.id)).toEqual([projectAId, projectBId]);
     });
 
     it('switches the active project and reflects it on the next /auth/me', async () => {
@@ -151,11 +162,17 @@ describe('Notifyre API (e2e)', () => {
     it('resolves session-authenticated project-scoped routes against the newly active project', async () => {
       await agent
         .post('/v1/notifications')
-        .send({ userId: 'usr_switch', type: 'e2e.switch', idempotencyKey: `switch-${Date.now()}`, data: {} })
+        .send({
+          userId: 'usr_switch',
+          type: 'e2e.switch',
+          idempotencyKey: `switch-${Date.now()}`,
+          data: {},
+        })
         .expect(202);
 
       const listRes = await agent.get('/v1/notifications').expect(200);
-      const created = listRes.body.data.find((n: { userId: string }) => n.userId === 'usr_switch');
+      const notifications = listRes.body.data as { userId: string }[];
+      const created = notifications.find((n) => n.userId === 'usr_switch');
       expect(created).toBeDefined();
     });
 

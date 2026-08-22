@@ -4,7 +4,12 @@ import type Redis from 'ioredis';
 import type { Request } from 'express';
 import { prisma, type Project } from '@notifyre/database';
 import { ApiKeyGuard } from './api-key.guard';
-import { SessionGuard, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS, activeProjectKey } from './session.guard';
+import {
+  SessionGuard,
+  SESSION_TTL_SECONDS,
+  activeProjectKey,
+  extractSessionToken,
+} from './session.guard';
 import { ForbiddenError } from '../errors';
 
 /**
@@ -30,13 +35,18 @@ export class ApiKeyOrSessionGuard implements CanActivate {
 
     await this.sessionGuard.canActivate(context);
     const user = (request as Request & { user: { id: string } }).user;
-    const token = request.signedCookies?.[SESSION_COOKIE_NAME];
+    const token = extractSessionToken(request);
 
     let project: Project | null = null;
-    const activeId = token ? await this.redis.get(activeProjectKey(token)) : null;
+    const activeId = token
+      ? await this.redis.get(activeProjectKey(token))
+      : null;
     if (activeId) {
-      project = await prisma.project.findFirst({ where: { id: activeId, ownerId: user.id } });
-      if (project && token) await this.redis.expire(activeProjectKey(token), SESSION_TTL_SECONDS);
+      project = await prisma.project.findFirst({
+        where: { id: activeId, ownerId: user.id },
+      });
+      if (project && token)
+        await this.redis.expire(activeProjectKey(token), SESSION_TTL_SECONDS);
     }
     if (!project) {
       project = await prisma.project.findFirst({

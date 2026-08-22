@@ -39,7 +39,9 @@ describe('ProjectsService', () => {
       const result = await service.createProject(user, { name: 'My Project' });
 
       expect(prisma.project.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ ownerId: 'user_1' }) }),
+        expect.objectContaining({
+          data: expect.objectContaining({ ownerId: 'user_1' }),
+        }),
       );
       expect(result.project).toEqual({
         id: 'proj_1',
@@ -58,7 +60,11 @@ describe('ProjectsService', () => {
 
   describe('getCurrentProject', () => {
     it('returns id/name/mode from the caller project attached by ApiKeyGuard', () => {
-      const callerProject = { id: 'proj_1', name: 'My Project', mode: 'test' } as Project;
+      const callerProject = {
+        id: 'proj_1',
+        name: 'My Project',
+        mode: 'test',
+      } as Project;
 
       expect(service.getCurrentProject(callerProject)).toEqual({
         id: 'proj_1',
@@ -69,7 +75,7 @@ describe('ProjectsService', () => {
   });
 
   describe('updateProject', () => {
-    it("renames a project the user owns", async () => {
+    it('renames a project the user owns', async () => {
       (prisma.project.findUnique as jest.Mock).mockResolvedValue({
         id: 'proj_1',
         ownerId: 'user_1',
@@ -80,7 +86,9 @@ describe('ProjectsService', () => {
         mode: 'test',
       });
 
-      const result = await service.updateProject(user, 'proj_1', { name: 'New Name' });
+      const result = await service.updateProject(user, 'proj_1', {
+        name: 'New Name',
+      });
 
       expect(prisma.project.update).toHaveBeenCalledWith({
         where: { id: 'proj_1' },
@@ -117,7 +125,9 @@ describe('ProjectsService', () => {
         ownerId: 'someone_else',
       });
 
-      await expect(service.listApiKeys(user, 'proj_other')).rejects.toThrow(ForbiddenError);
+      await expect(service.listApiKeys(user, 'proj_other')).rejects.toThrow(
+        ForbiddenError,
+      );
       expect(prisma.apiKey.findMany).not.toHaveBeenCalled();
     });
 

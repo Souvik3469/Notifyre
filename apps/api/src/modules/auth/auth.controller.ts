@@ -14,7 +14,12 @@ import type { Request, Response } from 'express';
 import type { User } from '@notifyre/database';
 import { AuthRateLimitGuard } from '../../common/guards/auth-rate-limit.guard';
 import { IpRateLimitGuard } from '../../common/guards/ip-rate-limit.guard';
-import { SessionGuard, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from '../../common/guards/session.guard';
+import {
+  SessionGuard,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_SECONDS,
+  extractSessionToken,
+} from '../../common/guards/session.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthService } from './auth.service';
 import { SignupDto } from './dto/signup.dto';
@@ -30,7 +35,10 @@ export class AuthController {
   @UseGuards(IpRateLimitGuard)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a dashboard account and start a session' })
-  async signup(@Body() dto: SignupDto, @Res({ passthrough: true }) res: Response) {
+  async signup(
+    @Body() dto: SignupDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const { token, user } = await this.authService.signup(dto);
     this.setSessionCookie(res, token);
     return user;
@@ -56,7 +64,7 @@ export class AuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'End the current session' })
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const token = req.signedCookies?.[SESSION_COOKIE_NAME];
+    const token = extractSessionToken(req);
     if (token) await this.authService.logout(token);
     res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
   }
@@ -64,9 +72,12 @@ export class AuthController {
   @Get('me')
   @UseGuards(SessionGuard)
   @ApiSecurity('session')
-  @ApiOperation({ summary: 'Get the current user, their active project, and every project they own' })
+  @ApiOperation({
+    summary:
+      'Get the current user, their active project, and every project they own',
+  })
   me(@CurrentUser() user: User, @Req() req: Request) {
-    const token = req.signedCookies?.[SESSION_COOKIE_NAME];
+    const token = extractSessionToken(req);
     return this.authService.me(user, token);
   }
 
@@ -74,13 +85,15 @@ export class AuthController {
   @UseGuards(SessionGuard)
   @ApiSecurity('session')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Switch which owned project is active for this session' })
+  @ApiOperation({
+    summary: 'Switch which owned project is active for this session',
+  })
   switchProject(
     @CurrentUser() user: User,
     @Req() req: Request,
     @Body() dto: SwitchProjectDto,
   ) {
-    const token = req.signedCookies?.[SESSION_COOKIE_NAME];
+    const token = extractSessionToken(req);
     return this.authService.switchProject(user, token, dto.projectId);
   }
 

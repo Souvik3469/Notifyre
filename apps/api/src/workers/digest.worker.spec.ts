@@ -45,7 +45,9 @@ describe('DigestWorker', () => {
       { id: 'item_1', data: {} },
       { id: 'item_2', data: {} },
     ]);
-    (prisma.notification.create as jest.Mock).mockResolvedValue({ id: 'notif_digest_1' });
+    (prisma.notification.create as jest.Mock).mockResolvedValue({
+      id: 'notif_digest_1',
+    });
 
     await worker.process(
       makeJob({
@@ -89,7 +91,9 @@ describe('DigestWorker', () => {
     (prisma.pendingDigestItem.findMany as jest.Mock).mockResolvedValue([
       { id: 'item_1', data: { email: 'ada@example.com' } },
     ]);
-    (prisma.notification.create as jest.Mock).mockResolvedValue({ id: 'notif_digest_2' });
+    (prisma.notification.create as jest.Mock).mockResolvedValue({
+      id: 'notif_digest_2',
+    });
 
     await worker.process(
       makeJob({
@@ -118,7 +122,9 @@ describe('DigestWorker', () => {
     (prisma.pendingDigestItem.findMany as jest.Mock).mockResolvedValue([
       { id: 'item_1', data: {} },
     ]);
-    (prisma.notification.create as jest.Mock).mockResolvedValue({ id: 'notif_digest_3' });
+    (prisma.notification.create as jest.Mock).mockResolvedValue({
+      id: 'notif_digest_3',
+    });
 
     await worker.process(
       makeJob({
@@ -129,7 +135,8 @@ describe('DigestWorker', () => {
       }),
     );
 
-    const createCall = (prisma.notification.create as jest.Mock).mock.calls[0][0];
+    const createCall = (prisma.notification.create as jest.Mock).mock
+      .calls[0][0];
     expect(createCall.data.idempotencyKey).toMatch(
       /^digest:proj_1:usr_1:order\.shipped:inapp:\d+$/,
     );

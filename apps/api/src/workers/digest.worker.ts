@@ -25,7 +25,13 @@ export class DigestWorker extends WorkerHost {
     const { projectId, userId, notificationType, channel } = job.data;
 
     const items = await prisma.pendingDigestItem.findMany({
-      where: { projectId, userId, notificationType, channel, processedAt: null },
+      where: {
+        projectId,
+        userId,
+        notificationType,
+        channel,
+        processedAt: null,
+      },
       orderBy: { createdAt: 'asc' },
     });
 
