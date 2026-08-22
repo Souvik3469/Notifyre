@@ -35,7 +35,7 @@ describe('ApiKeyOrSessionGuard', () => {
       sessionGuard as unknown as SessionGuard,
       redis as never,
     );
-    sessionGuard.canActivate.mockImplementation(async (ctx: ExecutionContext) => {
+    sessionGuard.canActivate.mockImplementation((ctx: ExecutionContext) => {
       const req = ctx.switchToHttp().getRequest<Record<string, unknown>>();
       req.user = { id: 'user_1' };
       return true;
@@ -53,7 +53,10 @@ describe('ApiKeyOrSessionGuard', () => {
 
   it('falls back to the first-owned project when no active-project pointer is set', async () => {
     redis.get.mockResolvedValue(null);
-    (prisma.project.findFirst as jest.Mock).mockResolvedValue({ id: 'proj_1', ownerId: 'user_1' });
+    (prisma.project.findFirst as jest.Mock).mockResolvedValue({
+      id: 'proj_1',
+      ownerId: 'user_1',
+    });
     const request = makeSessionRequest();
 
     await expect(guard.canActivate(makeContext(request))).resolves.toBe(true);
@@ -62,14 +65,20 @@ describe('ApiKeyOrSessionGuard', () => {
 
   it('resolves the active project from redis and slides its TTL, instead of always the first', async () => {
     redis.get.mockResolvedValue('proj_2');
-    (prisma.project.findFirst as jest.Mock).mockResolvedValue({ id: 'proj_2', ownerId: 'user_1' });
+    (prisma.project.findFirst as jest.Mock).mockResolvedValue({
+      id: 'proj_2',
+      ownerId: 'user_1',
+    });
     const request = makeSessionRequest();
 
     await expect(guard.canActivate(makeContext(request))).resolves.toBe(true);
     expect(prisma.project.findFirst).toHaveBeenCalledWith({
       where: { id: 'proj_2', ownerId: 'user_1' },
     });
-    expect(redis.expire).toHaveBeenCalledWith('session:sometoken:project', 7 * 24 * 60 * 60);
+    expect(redis.expire).toHaveBeenCalledWith(
+      'session:sometoken:project',
+      7 * 24 * 60 * 60,
+    );
     expect(request.project).toEqual({ id: 'proj_2', ownerId: 'user_1' });
   });
 
@@ -90,6 +99,8 @@ describe('ApiKeyOrSessionGuard', () => {
     (prisma.project.findFirst as jest.Mock).mockResolvedValue(null);
     const request = makeSessionRequest();
 
-    await expect(guard.canActivate(makeContext(request))).rejects.toThrow(ForbiddenError);
+    await expect(guard.canActivate(makeContext(request))).rejects.toThrow(
+      ForbiddenError,
+    );
   });
 });

@@ -62,7 +62,12 @@ export class RoutingService {
       const enabled = activePref ? activePref.enabled : true;
       if (!enabled) continue;
 
-      const frequency = activePref?.frequency ?? NotificationFrequency.INSTANT;
+      // frequency is a plain `String` column in the DB (Prisma has no enum type for it) — it only
+      // ever holds one of NotificationFrequency's values, enforced by preferences.service.ts's
+      // writes, so it's safe to treat it as the enum here rather than a bare string.
+      const frequency =
+        (activePref?.frequency as NotificationFrequency | undefined) ??
+        NotificationFrequency.INSTANT;
       if (frequency === NotificationFrequency.DIGEST) {
         digest.push(channel as ChannelType);
       } else {

@@ -31,7 +31,11 @@ export class ForbiddenError extends AppException {
 export class InvalidCredentialsError extends AppException {
   constructor() {
     // Deliberately generic — never reveal whether the email or the password was wrong.
-    super('INVALID_CREDENTIALS', 'Invalid email or password', HttpStatus.UNAUTHORIZED);
+    super(
+      'INVALID_CREDENTIALS',
+      'Invalid email or password',
+      HttpStatus.UNAUTHORIZED,
+    );
   }
 }
 

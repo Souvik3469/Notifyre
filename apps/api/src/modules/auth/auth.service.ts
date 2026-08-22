@@ -6,9 +6,20 @@ import type Redis from 'ioredis';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { prisma, type User } from '@notifyre/database';
-import { DuplicateError, ForbiddenError, InvalidCredentialsError } from '../../common/errors';
-import { authFailureCacheKey, AUTH_RATE_LIMIT_WINDOW_MS } from '../../common/guards/auth-rate-limit.guard';
-import { SESSION_TTL_SECONDS, activeProjectKey } from '../../common/guards/session.guard';
+import {
+  DuplicateError,
+  ForbiddenError,
+  InvalidCredentialsError,
+  UnauthorizedError,
+} from '../../common/errors';
+import {
+  authFailureCacheKey,
+  AUTH_RATE_LIMIT_WINDOW_MS,
+} from '../../common/guards/auth-rate-limit.guard';
+import {
+  SESSION_TTL_SECONDS,
+  activeProjectKey,
+} from '../../common/guards/session.guard';
 import type { SignupDto } from './dto/signup.dto';
 import type { LoginDto } from './dto/login.dto';
 
@@ -31,8 +42,11 @@ export class AuthService {
   ) {}
 
   async signup(dto: SignupDto) {
-    const existing = await prisma.user.findUnique({ where: { email: dto.email } });
-    if (existing) throw new DuplicateError('An account with this email already exists');
+    const existing = await prisma.user.findUnique({
+      where: { email: dto.email },
+    });
+    if (existing)
+      throw new DuplicateError('An account with this email already exists');
 
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
     const user = await prisma.user.create({
@@ -71,19 +85,39 @@ export class AuthService {
     });
   }
 
-  async me(user: User, token: string) {
+  async me(user: User, token: string | undefined) {
+    // SessionGuard already rejects a request with no valid cookie before this ever runs — this
+    // check only exists so TypeScript can see the case is handled, not because it's reachable.
+    if (!token) throw new UnauthorizedError('Not logged in');
+
     const projects = await this.listProjects(user);
     const activeId = await this.redis.get(activeProjectKey(token));
-    const project = (activeId && projects.find((p) => p.id === activeId)) || projects[0] || null;
+    const project =
+      (activeId && projects.find((p) => p.id === activeId)) ||
+      projects[0] ||
+      null;
     return { user: toPublicUser(user), project, projects };
   }
 
-  async switchProject(user: User, token: string, projectId: string) {
-    const project = await prisma.project.findUnique({ where: { id: projectId } });
+  async switchProject(
+    user: User,
+    token: string | undefined,
+    projectId: string,
+  ) {
+    if (!token) throw new UnauthorizedError('Not logged in');
+
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+    });
     if (!project || project.ownerId !== user.id) {
       throw new ForbiddenError("You don't have access to that project");
     }
-    await this.redis.set(activeProjectKey(token), projectId, 'EX', SESSION_TTL_SECONDS);
+    await this.redis.set(
+      activeProjectKey(token),
+      projectId,
+      'EX',
+      SESSION_TTL_SECONDS,
+    );
     return this.me(user, token);
   }
 

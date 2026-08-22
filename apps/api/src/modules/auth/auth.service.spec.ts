@@ -1,12 +1,20 @@
 import { prisma } from '@notifyre/database';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
-import { DuplicateError, ForbiddenError, InvalidCredentialsError } from '../../common/errors';
+import {
+  DuplicateError,
+  ForbiddenError,
+  InvalidCredentialsError,
+} from '../../common/errors';
 
 jest.mock('@notifyre/database', () => ({
   prisma: {
     user: { findUnique: jest.fn(), create: jest.fn() },
-    project: { findFirst: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
+    project: {
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      findUnique: jest.fn(),
+    },
   },
 }));
 
@@ -29,10 +37,16 @@ describe('AuthService', () => {
 
   describe('signup', () => {
     it('rejects an email already in use', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'existing' });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'existing',
+      });
 
       await expect(
-        service.signup({ email: 'dev@example.com', password: 'password123', name: 'Dev' }),
+        service.signup({
+          email: 'dev@example.com',
+          password: 'password123',
+          name: 'Dev',
+        }),
       ).rejects.toThrow(DuplicateError);
       expect(prisma.user.create).not.toHaveBeenCalled();
     });
@@ -79,9 +93,16 @@ describe('AuthService', () => {
       cache.get.mockResolvedValue(0);
 
       await expect(
-        service.login({ email: 'nobody@example.com', password: 'x' }, '1.2.3.4'),
+        service.login(
+          { email: 'nobody@example.com', password: 'x' },
+          '1.2.3.4',
+        ),
       ).rejects.toThrow(InvalidCredentialsError);
-      expect(cache.set).toHaveBeenCalledWith('authfail:1.2.3.4', 1, 15 * 60 * 1000);
+      expect(cache.set).toHaveBeenCalledWith(
+        'authfail:1.2.3.4',
+        1,
+        15 * 60 * 1000,
+      );
     });
 
     it('rejects a wrong password and records the failed attempt', async () => {
@@ -93,9 +114,16 @@ describe('AuthService', () => {
       cache.get.mockResolvedValue(2);
 
       await expect(
-        service.login({ email: 'dev@example.com', password: 'wrong' }, '1.2.3.4'),
+        service.login(
+          { email: 'dev@example.com', password: 'wrong' },
+          '1.2.3.4',
+        ),
       ).rejects.toThrow(InvalidCredentialsError);
-      expect(cache.set).toHaveBeenCalledWith('authfail:1.2.3.4', 3, 15 * 60 * 1000);
+      expect(cache.set).toHaveBeenCalledWith(
+        'authfail:1.2.3.4',
+        3,
+        15 * 60 * 1000,
+      );
       expect(redis.set).not.toHaveBeenCalled();
     });
 
@@ -123,11 +151,19 @@ describe('AuthService', () => {
   describe('logout', () => {
     it('deletes the session key and the active-project pointer from redis', async () => {
       await service.logout('sometoken');
-      expect(redis.del).toHaveBeenCalledWith('session:sometoken', 'session:sometoken:project');
+      expect(redis.del).toHaveBeenCalledWith(
+        'session:sometoken',
+        'session:sometoken:project',
+      );
     });
   });
 
-  const user = { id: 'user_1', email: 'dev@example.com', name: 'Dev', emailVerified: false } as never;
+  const user = {
+    id: 'user_1',
+    email: 'dev@example.com',
+    name: 'Dev',
+    emailVerified: false,
+  } as never;
 
   describe('me', () => {
     it('returns the user with a null project when they own none', async () => {
@@ -142,7 +178,10 @@ describe('AuthService', () => {
     });
 
     it('defaults to the first-created project when no active project is set', async () => {
-      const projects = [{ id: 'proj_1', name: 'A', mode: 'test' }, { id: 'proj_2', name: 'B', mode: 'test' }];
+      const projects = [
+        { id: 'proj_1', name: 'A', mode: 'test' },
+        { id: 'proj_2', name: 'B', mode: 'test' },
+      ];
       (prisma.project.findMany as jest.Mock).mockResolvedValue(projects);
       redis.get.mockResolvedValue(null);
 
@@ -153,7 +192,10 @@ describe('AuthService', () => {
     });
 
     it('resolves the active project from the redis pointer when one is set', async () => {
-      const projects = [{ id: 'proj_1', name: 'A', mode: 'test' }, { id: 'proj_2', name: 'B', mode: 'test' }];
+      const projects = [
+        { id: 'proj_1', name: 'A', mode: 'test' },
+        { id: 'proj_2', name: 'B', mode: 'test' },
+      ];
       (prisma.project.findMany as jest.Mock).mockResolvedValue(projects);
       redis.get.mockResolvedValue('proj_2');
 
@@ -176,20 +218,30 @@ describe('AuthService', () => {
 
   describe('switchProject', () => {
     it("rejects switching to a project the user doesn't own", async () => {
-      (prisma.project.findUnique as jest.Mock).mockResolvedValue({ id: 'proj_x', ownerId: 'someone_else' });
+      (prisma.project.findUnique as jest.Mock).mockResolvedValue({
+        id: 'proj_x',
+        ownerId: 'someone_else',
+      });
 
-      await expect(service.switchProject(user, 'sometoken', 'proj_x')).rejects.toThrow(ForbiddenError);
+      await expect(
+        service.switchProject(user, 'sometoken', 'proj_x'),
+      ).rejects.toThrow(ForbiddenError);
       expect(redis.set).not.toHaveBeenCalled();
     });
 
     it('rejects switching to a project that does not exist', async () => {
       (prisma.project.findUnique as jest.Mock).mockResolvedValue(null);
 
-      await expect(service.switchProject(user, 'sometoken', 'proj_missing')).rejects.toThrow(ForbiddenError);
+      await expect(
+        service.switchProject(user, 'sometoken', 'proj_missing'),
+      ).rejects.toThrow(ForbiddenError);
     });
 
     it('persists the active-project pointer and returns the fresh me() view on success', async () => {
-      (prisma.project.findUnique as jest.Mock).mockResolvedValue({ id: 'proj_2', ownerId: 'user_1' });
+      (prisma.project.findUnique as jest.Mock).mockResolvedValue({
+        id: 'proj_2',
+        ownerId: 'user_1',
+      });
       (prisma.project.findMany as jest.Mock).mockResolvedValue([
         { id: 'proj_1', name: 'A', mode: 'test' },
         { id: 'proj_2', name: 'B', mode: 'test' },
@@ -198,7 +250,12 @@ describe('AuthService', () => {
 
       const result = await service.switchProject(user, 'sometoken', 'proj_2');
 
-      expect(redis.set).toHaveBeenCalledWith('session:sometoken:project', 'proj_2', 'EX', 7 * 24 * 60 * 60);
+      expect(redis.set).toHaveBeenCalledWith(
+        'session:sometoken:project',
+        'proj_2',
+        'EX',
+        7 * 24 * 60 * 60,
+      );
       expect(result.project?.id).toBe('proj_2');
     });
   });

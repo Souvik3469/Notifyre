@@ -30,6 +30,8 @@ describe('AuthRateLimitGuard', () => {
 
   it('blocks once the failure threshold is reached', async () => {
     mockCache.get.mockResolvedValue(10);
-    await expect(guard.canActivate(makeContext('1.2.3.4'))).rejects.toThrow(RateLimitError);
+    await expect(guard.canActivate(makeContext('1.2.3.4'))).rejects.toThrow(
+      RateLimitError,
+    );
   });
 });
