@@ -81,8 +81,13 @@ export class ProjectsService {
     if (result.count === 0) throw new NotFoundError('API key');
   }
 
-  private async assertOwnership(user: User, projectId: string): Promise<Project> {
-    const project = await prisma.project.findUnique({ where: { id: projectId } });
+  private async assertOwnership(
+    user: User,
+    projectId: string,
+  ): Promise<Project> {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+    });
     if (!project || project.ownerId !== user.id) {
       throw new ForbiddenError("You don't have access to that project");
     }

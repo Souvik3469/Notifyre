@@ -28,7 +28,11 @@ async function bootstrap() {
       { type: 'apiKey', in: 'header', name: 'Authorization' },
       'api-key',
     )
-    .addCookieAuth('notifyre_session', { type: 'apiKey', in: 'cookie' }, 'session')
+    .addCookieAuth(
+      'notifyre_session',
+      { type: 'apiKey', in: 'cookie' },
+      'session',
+    )
     .build();
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('docs', app, document);
@@ -38,4 +42,4 @@ async function bootstrap() {
   console.log(`Notifyre API running on http://localhost:${port}`);
   console.log(`API docs available at http://localhost:${port}/docs`);
 }
-bootstrap();
+void bootstrap();
