@@ -807,3 +807,42 @@ a full page reload — proving it's genuinely server-persisted, not just React s
 look right. e2e coverage added: default-to-first + list-both, switch-and-confirm-on-next-`/me`,
 a session-authenticated notification send resolving against the newly active project (not the
 first), and rejecting a switch to a project owned by a different account (403).
+
+---
+
+## 2026-08-22 — CI broke on push, found the day the auth-secret requirement outran the workflow
+
+Pushing the auth/switcher branch broke the `api` job in `.github/workflows/ci.yml` — a real gap, not
+a flaky test: `SESSION_SECRET` became a required, boot-time-validated env var back on 2026-08-18
+(`config.validation.ts`'s `EnvironmentVariables.SESSION_SECRET` has `@IsNotEmpty()`, no default), but
+the CI workflow's `env:` block for the `api` job was never updated to set it. `.env.example` had it
+documented correctly the whole time — the workflow YAML was the one place that silently fell out of
+sync.
+
+**Why this passed locally for days first:** `@nestjs/config`'s `ConfigModule.forRoot()` calls
+`dotenv` internally, and `dotenv` finds the repo-root `.env` file regardless of which package's
+directory a command is actually run from — so every local run (`npm test`, `npm run test:e2e`, even
+manually cd'd into `apps/api`) silently picked up the real `.env`'s `SESSION_SECRET`, masking the gap
+completely. CI has no `.env` file at all (it's gitignored, never checked in) — every var comes
+exclusively from the workflow's own `env:` block, so this is the one environment where a missing
+required var can never be accidentally papered over. Confirmed the exact mechanism by temporarily
+moving the local `.env` aside and re-running the e2e suite with only the CI-declared vars: same
+failure, verbatim — `EnvironmentVariables has failed the validation: property SESSION_SECRET has
+failed the following constraints: isNotEmpty`, thrown inside `ConfigModule.forRoot()` at
+`AppModule` construction. Unit tests were unaffected (they construct services directly, e.g. `new
+AuthService(redis, cache)`, never booting the real `AppModule`/`ConfigModule`) — only the e2e suite,
+which does `Test.createTestingModule({imports:[AppModule]}).compile()`, actually exercises boot
+validation.
+
+**Fix:** added `SESSION_SECRET: ci_test_session_secret_32_chars_minimum` to the `api` job's `env:`
+block, matching the existing pattern for `JWT_SECRET`/`API_KEY_SECRET`. Verified by reproducing the
+exact CI environment locally (`.env` moved aside, only the workflow's declared vars set) and
+re-running every step of both jobs in the same order the workflow does — lint, unit tests, e2e for
+`api`; SDK/widget/dashboard tests, typecheck, and both builds for the other job — all green.
+
+**Standing takeaway, not just a one-off fix:** any future required env var (a new `@IsNotEmpty()`
+field in `config.validation.ts`) needs the same var added to `ci.yml`'s `api` job in the same change,
+not as an afterthought — `.env.example` alone isn't enough to catch this, since only CI actually runs
+with zero `.env` file to fall back on. Diffing `.env.example`'s declared vars against `ci.yml`'s `env:`
+block is the fast manual check (`DIGEST_INTERVAL_SECONDS` is the one intentional exception — it has a
+code-level default and was never meant to be required).
