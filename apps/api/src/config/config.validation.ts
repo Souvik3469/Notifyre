@@ -44,6 +44,10 @@ class EnvironmentVariables {
   @IsString()
   @IsNotEmpty()
   API_KEY_SECRET: string = '';
+
+  @IsString()
+  @IsNotEmpty()
+  SESSION_SECRET: string = '';
 }
 
 export function validate(config: Record<string, unknown>) {

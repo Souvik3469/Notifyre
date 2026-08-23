@@ -30,16 +30,29 @@ describe('NotificationsGateway', () => {
       preferencesService.findAll.mockResolvedValue({
         userId: 'usr_1',
         preferences: [
-          { notificationType: '*', channel: 'email', enabled: false, frequency: 'INSTANT' },
+          {
+            notificationType: '*',
+            channel: 'email',
+            enabled: false,
+            frequency: 'INSTANT',
+          },
         ],
       });
 
       await gateway.handleGetPreferences(socket);
 
-      expect(preferencesService.findAll).toHaveBeenCalledWith('proj_1', 'usr_1');
+      expect(preferencesService.findAll).toHaveBeenCalledWith(
+        'proj_1',
+        'usr_1',
+      );
       expect(socket.emit).toHaveBeenCalledWith('preferences', {
         preferences: [
-          { notificationType: '*', channel: 'email', enabled: false, frequency: 'INSTANT' },
+          {
+            notificationType: '*',
+            channel: 'email',
+            enabled: false,
+            frequency: 'INSTANT',
+          },
         ],
       });
     });
@@ -48,37 +61,68 @@ describe('NotificationsGateway', () => {
   describe('handleSetPreferences', () => {
     it("upserts scoped to the socket's own userId/projectId, then echoes the fresh list", async () => {
       const socket = makeSocket({ userId: 'usr_1', projectId: 'proj_1' });
-      preferencesService.upsertMany.mockResolvedValue({ userId: 'usr_1', updated: 1 });
+      preferencesService.upsertMany.mockResolvedValue({
+        userId: 'usr_1',
+        updated: 1,
+      });
       preferencesService.findAll.mockResolvedValue({
         userId: 'usr_1',
         preferences: [
-          { notificationType: '*', channel: 'email', enabled: false, frequency: 'INSTANT' },
+          {
+            notificationType: '*',
+            channel: 'email',
+            enabled: false,
+            frequency: 'INSTANT',
+          },
         ],
       });
 
       await gateway.handleSetPreferences(socket, {
-        preferences: [{ notificationType: '*', channel: 'email', enabled: false }],
+        preferences: [
+          { notificationType: '*', channel: 'email', enabled: false },
+        ],
       });
 
-      expect(preferencesService.upsertMany).toHaveBeenCalledWith('proj_1', 'usr_1', {
-        preferences: [{ notificationType: '*', channel: 'email', enabled: false }],
-      });
+      expect(preferencesService.upsertMany).toHaveBeenCalledWith(
+        'proj_1',
+        'usr_1',
+        {
+          preferences: [
+            { notificationType: '*', channel: 'email', enabled: false },
+          ],
+        },
+      );
       expect(socket.emit).toHaveBeenCalledWith('preferences', {
         preferences: [
-          { notificationType: '*', channel: 'email', enabled: false, frequency: 'INSTANT' },
+          {
+            notificationType: '*',
+            channel: 'email',
+            enabled: false,
+            frequency: 'INSTANT',
+          },
         ],
       });
     });
 
     it('drops malformed entries instead of passing them through to the service', async () => {
       const socket = makeSocket({ userId: 'usr_1', projectId: 'proj_1' });
-      preferencesService.upsertMany.mockResolvedValue({ userId: 'usr_1', updated: 1 });
-      preferencesService.findAll.mockResolvedValue({ userId: 'usr_1', preferences: [] });
+      preferencesService.upsertMany.mockResolvedValue({
+        userId: 'usr_1',
+        updated: 1,
+      });
+      preferencesService.findAll.mockResolvedValue({
+        userId: 'usr_1',
+        preferences: [],
+      });
 
       await gateway.handleSetPreferences(socket, {
         preferences: [
           { notificationType: '*', channel: 'email', enabled: false }, // valid
-          { notificationType: '*', channel: 'not-a-real-channel', enabled: false }, // bad channel
+          {
+            notificationType: '*',
+            channel: 'not-a-real-channel',
+            enabled: false,
+          }, // bad channel
           { notificationType: '', channel: 'email', enabled: true }, // empty type
           { channel: 'email', enabled: true }, // missing notificationType
           null,
@@ -86,21 +130,39 @@ describe('NotificationsGateway', () => {
         ],
       });
 
-      expect(preferencesService.upsertMany).toHaveBeenCalledWith('proj_1', 'usr_1', {
-        preferences: [{ notificationType: '*', channel: 'email', enabled: false }],
-      });
+      expect(preferencesService.upsertMany).toHaveBeenCalledWith(
+        'proj_1',
+        'usr_1',
+        {
+          preferences: [
+            { notificationType: '*', channel: 'email', enabled: false },
+          ],
+        },
+      );
     });
 
     it('treats a non-array payload as an empty list rather than throwing', async () => {
       const socket = makeSocket({ userId: 'usr_1', projectId: 'proj_1' });
-      preferencesService.upsertMany.mockResolvedValue({ userId: 'usr_1', updated: 0 });
-      preferencesService.findAll.mockResolvedValue({ userId: 'usr_1', preferences: [] });
-
-      await gateway.handleSetPreferences(socket, { preferences: 'garbage' as never });
-
-      expect(preferencesService.upsertMany).toHaveBeenCalledWith('proj_1', 'usr_1', {
+      preferencesService.upsertMany.mockResolvedValue({
+        userId: 'usr_1',
+        updated: 0,
+      });
+      preferencesService.findAll.mockResolvedValue({
+        userId: 'usr_1',
         preferences: [],
       });
+
+      await gateway.handleSetPreferences(socket, {
+        preferences: 'garbage' as never,
+      });
+
+      expect(preferencesService.upsertMany).toHaveBeenCalledWith(
+        'proj_1',
+        'usr_1',
+        {
+          preferences: [],
+        },
+      );
     });
   });
 });

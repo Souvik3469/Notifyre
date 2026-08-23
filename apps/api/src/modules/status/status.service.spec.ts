@@ -29,7 +29,9 @@ describe('StatusService', () => {
   });
 
   it('reports degraded when the database check throws', async () => {
-    (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error('connection refused'));
+    (prisma.$queryRaw as jest.Mock).mockRejectedValue(
+      new Error('connection refused'),
+    );
     redis.ping.mockResolvedValue('PONG');
 
     const result = await service.check();
