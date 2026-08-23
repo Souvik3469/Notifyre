@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react'
+import { Plus } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { useCreateProject } from '@/hooks/use-create-project'
 import { getErrorMessage } from '@/lib/error-message'
-
-const inputClass =
-  'rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500'
+import { Button, Input, Select } from '@/components/ui'
 
 export function ProjectSwitcher() {
   const { project, projects, switchProject } = useAuth()
@@ -37,55 +36,44 @@ export function ProjectSwitcher() {
 
   return (
     <div className="flex items-center gap-2">
-      <select
-        value={project.id}
-        onChange={handleSelect}
-        className={inputClass}
-        aria-label="Active project"
-      >
+      <Select value={project.id} onChange={handleSelect} className="w-40" aria-label="Active project">
         {projects.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}
           </option>
         ))}
-      </select>
+      </Select>
 
       {creating ? (
         <form onSubmit={handleCreate} className="flex items-center gap-1">
-          <input
+          <Input
             autoFocus
             required
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="New project name"
-            className={`${inputClass} w-40`}
+            className="w-40"
           />
-          <button
-            type="submit"
-            disabled={createProject.isPending}
-            className="text-sm text-indigo-600 hover:underline disabled:opacity-50"
-          >
+          <Button type="submit" variant="ghost" size="sm" disabled={createProject.isPending}>
             {createProject.isPending ? 'Creating…' : 'Create'}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => {
               setCreating(false)
               setNewName('')
             }}
-            className="text-sm text-gray-500 hover:text-gray-700"
           >
             Cancel
-          </button>
+          </Button>
         </form>
       ) : (
-        <button
-          type="button"
-          onClick={() => setCreating(true)}
-          className="text-sm text-gray-500 hover:text-gray-900"
-        >
-          + New
-        </button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setCreating(true)}>
+          <Plus className="h-4 w-4" />
+          New
+        </Button>
       )}
 
       {createProject.isError && (

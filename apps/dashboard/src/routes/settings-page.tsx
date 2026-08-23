@@ -5,12 +5,7 @@ import { ME_QUERY_KEY } from '@/hooks/use-me'
 import { useUpdateProject } from '@/hooks/use-update-project'
 import { useApiKeys, useCreateApiKey, useRevokeApiKey } from '@/hooks/use-api-keys'
 import { getErrorMessage } from '@/lib/error-message'
-
-const inputClass =
-  'rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500'
-
-const buttonClass =
-  'rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50'
+import { Badge, Button, Input, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 export function SettingsPage() {
   const { project } = useAuth()
@@ -61,126 +56,106 @@ export function SettingsPage() {
 
   return (
     <div>
-      <h1 className="mb-6 text-lg font-semibold text-gray-900">Settings</h1>
+      <h1 className="mb-6 text-lg font-semibold text-foreground">Settings</h1>
 
-      <h2 className="mb-2 text-sm font-semibold text-gray-700">Project name</h2>
+      <h2 className="mb-2 text-sm font-semibold text-foreground">Project name</h2>
       <form onSubmit={handleRename} className="mb-2 flex gap-2">
-        <input
+        <Input
           required
           value={projectNameInput}
           onChange={(e) => setProjectNameInput(e.target.value)}
-          className={`${inputClass} w-64`}
+          className="w-64"
         />
-        <button
-          type="submit"
-          disabled={updateProject.isPending || projectNameInput.trim() === projectName}
-          className={buttonClass}
-        >
+        <Button type="submit" disabled={updateProject.isPending || projectNameInput.trim() === projectName}>
           {updateProject.isPending ? 'Saving…' : 'Save'}
-        </button>
-        {updateProject.isSuccess && <span className="self-center text-sm text-green-600">Saved.</span>}
+        </Button>
+        {updateProject.isSuccess && <span className="self-center text-sm text-green-600 dark:text-green-400">Saved.</span>}
       </form>
       {updateProject.isError && (
         <p className="mb-4 text-sm text-red-600">{getErrorMessage(updateProject.error)}</p>
       )}
 
-      <h2 className="mb-2 mt-8 text-sm font-semibold text-gray-700">API keys</h2>
-      <p className="mb-6 text-sm text-gray-500">
+      <h2 className="mb-2 mt-8 text-sm font-semibold text-foreground">API keys</h2>
+      <p className="mb-6 text-sm text-muted-foreground">
         A new key is shown in full exactly once, at creation — it can't be retrieved again.
       </p>
 
       {issuedKey && (
-        <div className="mb-6 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
-          <p className="mb-2 text-sm font-medium text-indigo-900">
+        <div className="mb-6 rounded-lg border border-accent/30 bg-accent/10 p-4">
+          <p className="mb-2 text-sm font-medium text-foreground">
             Copy this key now — it won't be shown again.
           </p>
-          <code className="block break-all rounded-md bg-white px-3 py-2 text-sm text-gray-900">
+          <code className="block break-all rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground">
             {issuedKey}
           </code>
-          <button
-            type="button"
-            onClick={() => setIssuedKey(null)}
-            className="mt-2 text-sm text-indigo-600 hover:underline"
-          >
+          <Button type="button" variant="ghost" size="sm" className="mt-2 px-0" onClick={() => setIssuedKey(null)}>
             Done
-          </button>
+          </Button>
         </div>
       )}
 
       <form onSubmit={handleCreate} className="mb-2 flex gap-2">
-        <input
+        <Input
           required
           value={newKeyName}
           onChange={(e) => setNewKeyName(e.target.value)}
           placeholder="Key name, e.g. Production Server"
-          className={`${inputClass} w-64`}
+          className="w-64"
         />
-        <button type="submit" disabled={createApiKey.isPending} className={buttonClass}>
+        <Button type="submit" disabled={createApiKey.isPending}>
           {createApiKey.isPending ? 'Creating…' : 'Create key'}
-        </button>
+        </Button>
       </form>
       {createApiKey.isError && (
         <p className="mb-4 text-sm text-red-600">{getErrorMessage(createApiKey.error)}</p>
       )}
 
       <div className="mt-4">
-        {apiKeysQuery.isLoading && <p className="text-sm text-gray-500">Loading…</p>}
+        {apiKeysQuery.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
         {apiKeysQuery.isError && (
           <p className="text-sm text-red-600">{getErrorMessage(apiKeysQuery.error)}</p>
         )}
 
         {apiKeysQuery.data && (
-          <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-            <table className="w-full text-sm">
-              <thead className="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-                <tr>
-                  <th className="px-4 py-2 font-medium">Name</th>
-                  <th className="px-4 py-2 font-medium">Prefix</th>
-                  <th className="px-4 py-2 font-medium">Last used</th>
-                  <th className="px-4 py-2 font-medium">Created</th>
-                  <th className="px-4 py-2 font-medium">Status</th>
-                  <th className="px-4 py-2" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {apiKeysQuery.data.map((key) => (
-                  <tr key={key.id} className={key.revokedAt ? 'opacity-50' : ''}>
-                    <td className="px-4 py-2 text-gray-900">{key.name}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-gray-500">{key.keyPrefix}…</td>
-                    <td className="px-4 py-2 text-gray-500">
-                      {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : 'Never'}
-                    </td>
-                    <td className="px-4 py-2 text-gray-500">
-                      {new Date(key.createdAt).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-2">
-                      {key.revokedAt ? (
-                        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
-                          Revoked
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">
-                          Active
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      {!key.revokedAt && (
-                        <button
-                          type="button"
-                          onClick={() => handleRevoke(key.id)}
-                          disabled={revokeApiKey.isPending}
-                          className="text-sm text-red-600 hover:underline disabled:opacity-50"
-                        >
-                          Revoke
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHead>
+              <tr>
+                <Th>Name</Th>
+                <Th>Prefix</Th>
+                <Th>Last used</Th>
+                <Th>Created</Th>
+                <Th>Status</Th>
+                <Th />
+              </tr>
+            </TableHead>
+            <TableBody>
+              {apiKeysQuery.data.map((key) => (
+                <TableRow key={key.id} className={key.revokedAt ? 'opacity-50' : ''}>
+                  <Td>{key.name}</Td>
+                  <Td className="font-mono text-xs text-muted-foreground">{key.keyPrefix}…</Td>
+                  <Td className="text-muted-foreground">
+                    {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : 'Never'}
+                  </Td>
+                  <Td className="text-muted-foreground">{new Date(key.createdAt).toLocaleString()}</Td>
+                  <Td>
+                    {key.revokedAt ? <Badge variant="neutral">Revoked</Badge> : <Badge variant="success">Active</Badge>}
+                  </Td>
+                  <Td className="text-right">
+                    {!key.revokedAt && (
+                      <button
+                        type="button"
+                        onClick={() => handleRevoke(key.id)}
+                        disabled={revokeApiKey.isPending}
+                        className="text-sm text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </Td>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </div>
     </div>
