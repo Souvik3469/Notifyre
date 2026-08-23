@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { prisma } from '@notifyre/database';
@@ -19,6 +20,7 @@ describe('Notifyre API (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    app.use(cookieParser(process.env.SESSION_SECRET));
     app.useGlobalPipes(createGlobalValidationPipe());
 
     // Swagger is wired imperatively in main.ts, not via AppModule — replicate it here
@@ -28,6 +30,11 @@ describe('Notifyre API (e2e)', () => {
       .addBearerAuth(
         { type: 'apiKey', in: 'header', name: 'Authorization' },
         'api-key',
+      )
+      .addCookieAuth(
+        'notifyre_session',
+        { type: 'apiKey', in: 'cookie' },
+        'session',
       )
       .build();
     SwaggerModule.setup(
@@ -62,16 +69,156 @@ describe('Notifyre API (e2e)', () => {
       .expect(401);
   });
 
-  describe('the create-project → send-notification flow', () => {
-    let apiKey: string;
+  describe('auth: signup, login, session, logout', () => {
+    const email = `e2e-auth-${Date.now()}@example.com`;
+    const password = 'password123';
 
-    it('creates a project and returns a usable API key', async () => {
-      const res = await request(app.getHttpServer())
+    it('rejects creating a project with no session at all', async () => {
+      await request(app.getHttpServer())
         .post('/v1/projects')
+        .send({ name: 'Should Not Be Created' })
+        .expect(401);
+    });
+
+    it('signs up, starts a session, and resolves via /v1/auth/me', async () => {
+      const agent = request.agent(app.getHttpServer());
+
+      const signupRes = await agent
+        .post('/v1/auth/signup')
+        .send({ email, password, name: 'E2E Auth Tester' })
+        .expect(201);
+      expect(signupRes.body).toMatchObject({ email, name: 'E2E Auth Tester' });
+
+      const meRes = await agent.get('/v1/auth/me').expect(200);
+      expect(meRes.body.user).toMatchObject({ email });
+      expect(meRes.body.project).toBeNull();
+    });
+
+    it('rejects login with a wrong password', async () => {
+      await request(app.getHttpServer())
+        .post('/v1/auth/login')
+        .send({ email, password: 'wrong-password' })
+        .expect(401);
+    });
+
+    it('logs in with the right password and can log out, invalidating the session', async () => {
+      const agent = request.agent(app.getHttpServer());
+
+      await agent.post('/v1/auth/login').send({ email, password }).expect(200);
+      await agent.get('/v1/auth/me').expect(200);
+
+      await agent.post('/v1/auth/logout').expect(204);
+      await agent.get('/v1/auth/me').expect(401);
+    });
+  });
+
+  describe('multi-project switching', () => {
+    let agent: ReturnType<typeof request.agent>;
+    let projectAId: string;
+    let projectBId: string;
+
+    beforeAll(async () => {
+      agent = request.agent(app.getHttpServer());
+      await agent
+        .post('/v1/auth/signup')
         .send({
-          name: 'E2E Test Project',
-          ownerEmail: `e2e-${Date.now()}@example.com`,
+          email: `e2e-switch-${Date.now()}@example.com`,
+          password: 'password123',
+          name: 'E2E Switch Tester',
         })
+        .expect(201);
+
+      const projectA = await agent
+        .post('/v1/projects')
+        .send({ name: 'Project A' })
+        .expect(201);
+      projectAId = projectA.body.project.id;
+
+      const projectB = await agent
+        .post('/v1/projects')
+        .send({ name: 'Project B' })
+        .expect(201);
+      projectBId = projectB.body.project.id;
+    });
+
+    it('defaults the active project to the first-created one and lists both', async () => {
+      const res = await agent.get('/v1/auth/me').expect(200);
+      expect(res.body.project.id).toBe(projectAId);
+      const projects = res.body.projects as { id: string }[];
+      expect(projects.map((p) => p.id)).toEqual([projectAId, projectBId]);
+    });
+
+    it('switches the active project and reflects it on the next /auth/me', async () => {
+      const switchRes = await agent
+        .post('/v1/auth/switch-project')
+        .send({ projectId: projectBId })
+        .expect(200);
+      expect(switchRes.body.project.id).toBe(projectBId);
+
+      const meRes = await agent.get('/v1/auth/me').expect(200);
+      expect(meRes.body.project.id).toBe(projectBId);
+    });
+
+    it('resolves session-authenticated project-scoped routes against the newly active project', async () => {
+      await agent
+        .post('/v1/notifications')
+        .send({
+          userId: 'usr_switch',
+          type: 'e2e.switch',
+          idempotencyKey: `switch-${Date.now()}`,
+          data: {},
+        })
+        .expect(202);
+
+      const listRes = await agent.get('/v1/notifications').expect(200);
+      const notifications = listRes.body.data as { userId: string }[];
+      const created = notifications.find((n) => n.userId === 'usr_switch');
+      expect(created).toBeDefined();
+    });
+
+    it('rejects switching to a project owned by a different account', async () => {
+      const otherAgent = request.agent(app.getHttpServer());
+      await otherAgent
+        .post('/v1/auth/signup')
+        .send({
+          email: `e2e-switch-other-${Date.now()}@example.com`,
+          password: 'password123',
+          name: 'E2E Other',
+        })
+        .expect(201);
+      const otherProject = await otherAgent
+        .post('/v1/projects')
+        .send({ name: 'Other Account Project' })
+        .expect(201);
+
+      await agent
+        .post('/v1/auth/switch-project')
+        .send({ projectId: otherProject.body.project.id })
+        .expect(403);
+    });
+  });
+
+  describe('the signup → create-project → send-notification flow', () => {
+    let apiKey: string;
+    let agent: ReturnType<typeof request.agent>;
+
+    beforeAll(() => {
+      agent = request.agent(app.getHttpServer());
+    });
+
+    it('signs up, creates a project, and returns a usable API key', async () => {
+      await agent
+        .post('/v1/auth/signup')
+        .send({
+          email: `e2e-${Date.now()}@example.com`,
+          password: 'password123',
+          name: 'E2E Tester',
+        })
+        .expect(201);
+
+      const res = await agent
+        .post('/v1/projects')
+        .send({ name: 'E2E Test Project' })
         .expect(201);
 
       expect(res.body.apiKey.key).toMatch(/^nfy_test_/);
@@ -111,14 +258,22 @@ describe('Notifyre API (e2e)', () => {
   describe('templates', () => {
     let apiKey: string;
     let templateId: string;
+    let agent: ReturnType<typeof request.agent>;
 
     beforeAll(async () => {
-      const res = await request(app.getHttpServer())
-        .post('/v1/projects')
+      agent = request.agent(app.getHttpServer());
+      await agent
+        .post('/v1/auth/signup')
         .send({
-          name: 'E2E Templates Project',
-          ownerEmail: `e2e-templates-${Date.now()}@example.com`,
+          email: `e2e-templates-${Date.now()}@example.com`,
+          password: 'password123',
+          name: 'E2E Templates Tester',
         })
+        .expect(201);
+
+      const res = await agent
+        .post('/v1/projects')
+        .send({ name: 'E2E Templates Project' })
         .expect(201);
       apiKey = res.body.apiKey.key;
     });

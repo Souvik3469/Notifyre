@@ -33,7 +33,9 @@ export class DigestSchedulerService {
 
     if (groups.length === 0) return;
 
-    this.logger.log(`Digest tick: ${groups.length} group(s) with pending items`);
+    this.logger.log(
+      `Digest tick: ${groups.length} group(s) with pending items`,
+    );
 
     for (const group of groups) {
       const payload: ProcessDigestJobPayload = {

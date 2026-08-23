@@ -1,7 +1,7 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiSecurity, ApiOperation } from '@nestjs/swagger';
 import type { Project } from '@notifyre/database';
-import { ApiKeyGuard } from '../../common/guards/api-key.guard';
+import { ApiKeyOrSessionGuard } from '../../common/guards/api-key-or-session.guard';
 import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 import { CurrentProject } from '../../common/decorators/project.decorator';
 import { AnalyticsService } from './analytics.service';
@@ -10,7 +10,8 @@ import { TimeseriesQueryDto } from './dto/timeseries-query.dto';
 
 @ApiTags('Analytics')
 @ApiSecurity('api-key')
-@UseGuards(ApiKeyGuard, RateLimitGuard)
+@ApiSecurity('session')
+@UseGuards(ApiKeyOrSessionGuard, RateLimitGuard)
 @Controller('v1/analytics')
 export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
