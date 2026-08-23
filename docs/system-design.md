@@ -19,9 +19,10 @@
 ┌──────────────────────────────┐   ┌──────────────────────────────────┐
 │        apps/api              │   │       WebSocket Server           │
 │  NestJS HTTP Server          │   │  (Socket.io, part of apps/api)   │
-│  - Auth plugin               │   │  - Authenticates widget token    │
-│  - Rate limit plugin         │   │  - Rooms per userId              │
-│  - Route handlers            │   │  - Pushes notification events    │
+│  - ApiKeyGuard / SessionGuard │   │  - Authenticates widget token    │
+│    / ApiKeyOrSessionGuard     │   │  - Rooms per userId              │
+│  - Rate limit plugin         │   │  - Pushes notification events    │
+│  - Route handlers            │   │                                  │
 └──────────────┬───────────────┘   └──────────────────────────────────┘
                │                                  ▲
                │ enqueue job                      │ Redis Pub/Sub
@@ -59,6 +60,16 @@ Supporting Infrastructure:
 │               │  │  - Pub/Sub         │  │  - Notification log│
 └───────────────┘  └────────────────────┘  └────────────────────┘
 ```
+
+⚠️ **Not shown in the diagram above, added 2026-08-18/2026-08-21 (not in the original Phase 0
+design):** a real dashboard-auth subsystem sits inside `apps/api` alongside the route handlers —
+`AuthModule` (`POST /v1/auth/{signup,login,logout}`, `GET /v1/auth/me`, `POST
+/v1/auth/switch-project`), `SessionGuard` (opaque Redis-backed token in a signed httpOnly cookie),
+and `ApiKeyOrSessionGuard` (Notifications/Templates/Preferences/Analytics accept either an API key
+or a session, never both on one route). `GuardsModule` (`@Global()`) exists purely so these guards
+can be real DI providers, since a guard injecting another guard needs standard Nest DI. Also not
+shown: `StatusModule` (`GET /v1/status`, Phase 3 2026-08-17) — a public, unauthenticated route
+checking Postgres + Redis in parallel, in the same "no project scope" category as `/health`.
 
 ---
 
@@ -210,8 +221,10 @@ nfy:dedup:{projectId}:{idempotencyKey}      → notificationId           TTL: 24
 # Rate limiting (sliding window)
 ratelimit:global:{projectId}:{windowTs}     → count                    TTL: 1 min window
 ratelimit:ip:{ip}:{windowTs}                → count                    TTL: 15 min window
-                                             (POST /v1/projects only — no project exists yet
-                                              at request time; not in the original design)
+                                             (POST /v1/auth/signup only — ⚠️ moved here 2026-08-18
+                                              from the old public POST /v1/projects, which it no
+                                              longer guards since project creation now requires a
+                                              logged-in session; not in the original design)
 ratelimit:user:{projectId}:{userId}:{channel}:{windowTs} → count       TTL: 1h window
                                              ⚠️ not implemented — design intent only
 
@@ -220,6 +233,11 @@ prefs:{projectId}:{userId}:{type}           → JSON(UserPreference[])   TTL: 5 
 
 # Dashboard sessions (⚠️ added 2026-08-18, not in the original design)
 session:{token}                             → userId                   TTL: 7 days, sliding
+session:{token}:project                     → projectId                TTL: 7 days, sliding
+                                             (⚠️ added 2026-08-21 for the multi-project switcher —
+                                              the session's currently *active* project; falls back
+                                              to the account's first-owned project if unset/stale;
+                                              deleted alongside session:{token} on logout)
 authfail:{ip}                               → count                    TTL: 15 min window
                                              (failed /v1/auth/login attempts only, not all requests)
 
