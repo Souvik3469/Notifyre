@@ -135,19 +135,30 @@ npm run db:seed
 cd apps/api && npm run dev
 # → Notifyre API running on http://localhost:3001
 # → API docs (Swagger) at http://localhost:3001/docs
+
+# 7. Start the dashboard (in a separate terminal, API from step 6 still running)
+cd apps/dashboard && npm run dev
+# → Vite dev server on http://localhost:3000
+# Its dev server proxies /api/* to http://localhost:3001 (see vite.config.ts), so the browser only
+# ever talks to one origin — no CORS_ORIGINS config needed for local dev, and the session cookie
+# just works. Open http://localhost:3000/login — sign up fresh, or log in with the account step 5's
+# curl example created.
 ```
 
-Day to day, only steps 0, 2, and 6 are needed — 3–5 are one-time, or repeat step 3 whenever
+Day to day, only steps 0, 2, 6, and 7 are needed — 3–5 are one-time, or repeat step 3 whenever
 `packages/database`'s schema changes.
 
-To stop: `Ctrl+C` the API, then `docker compose down` (add `-v` only if you want to wipe the DB/Redis
-volumes — you'll need to redo steps 4–5 afterward if you do).
+To stop: `Ctrl+C` both the API and the dashboard, then `docker compose down` (add `-v` only if you
+want to wipe the DB/Redis volumes — you'll need to redo steps 4–5 afterward if you do).
 
-**Port already in use?** If `npm run dev` fails with `EADDRINUSE` on 3001, something else (often a
-leftover `nest start --watch` from a previous session) is still bound to it:
+**Port already in use?** If `npm run dev` fails with `EADDRINUSE` on 3001 (api) or 3000 (dashboard),
+something else (often a leftover `nest start --watch` or `vite` from a previous session) is still
+bound to it — Vite itself won't error, it silently picks the next free port instead, which still
+works fine (the proxy config is same regardless of what port Vite itself lands on), but isn't what
+you asked for:
 ```bash
-lsof -i :3001            # find the PID
-kill -9 <PID>             # or: lsof -ti :3001 | xargs kill -9
+lsof -i :3001             # or :3000 — find the PID
+kill -9 <PID>              # or: lsof -ti :3001 | xargs kill -9
 ```
 
 ---
