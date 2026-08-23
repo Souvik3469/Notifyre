@@ -1,13 +1,14 @@
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { useAnalyticsOverview, useAnalyticsTimeseries } from '@/hooks/use-analytics'
 import { getErrorMessage } from '@/lib/error-message'
+import { Card } from '@/components/ui'
 
 function StatCard({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-4">
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-gray-900">{value}</p>
-    </div>
+    <Card className="p-4">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-semibold text-foreground">{value}</p>
+    </Card>
   )
 }
 
@@ -17,7 +18,7 @@ export function AnalyticsPage() {
 
   return (
     <div>
-      <h1 className="mb-6 text-lg font-semibold text-gray-900">Analytics</h1>
+      <h1 className="mb-6 text-lg font-semibold text-foreground">Analytics</h1>
 
       {overview.isError && <p className="text-sm text-red-600">{getErrorMessage(overview.error)}</p>}
 
@@ -33,28 +34,44 @@ export function AnalyticsPage() {
         </div>
       )}
 
-      <h2 className="mb-2 text-sm font-semibold text-gray-700">Delivery over time</h2>
-      {timeseries.isLoading && <p className="text-sm text-gray-500">Loading…</p>}
+      <h2 className="mb-2 text-sm font-semibold text-foreground">Delivery over time</h2>
+      {timeseries.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {timeseries.data && timeseries.data.series.length === 0 && (
-        <p className="text-sm text-gray-500">No data in this period yet.</p>
+        <p className="text-sm text-muted-foreground">No data in this period yet.</p>
       )}
       {timeseries.data && timeseries.data.series.length > 0 && (
-        <div className="h-64 rounded-lg border border-gray-200 bg-white p-4">
+        <Card className="h-64 p-4">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={timeseries.data.series}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
               <XAxis
                 dataKey="timestamp"
                 tickFormatter={(value: string) => new Date(value).toLocaleDateString()}
-                tick={{ fontSize: 12 }}
+                tick={{ fontSize: 12, fill: 'var(--color-muted-foreground)' }}
               />
-              <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
-              <Tooltip labelFormatter={(value: string) => new Date(value).toLocaleString()} />
-              <Area type="monotone" dataKey="delivered" stackId="1" stroke="#4f46e5" fill="#c7d2fe" />
-              <Area type="monotone" dataKey="failed" stackId="1" stroke="#dc2626" fill="#fecaca" />
+              <YAxis tick={{ fontSize: 12, fill: 'var(--color-muted-foreground)' }} allowDecimals={false} />
+              <Tooltip
+                labelFormatter={(value: string) => new Date(value).toLocaleString()}
+                contentStyle={{
+                  backgroundColor: 'var(--color-surface)',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  color: 'var(--color-foreground)',
+                }}
+              />
+              <Area
+                type="monotone"
+                dataKey="delivered"
+                stackId="1"
+                stroke="var(--color-accent)"
+                fill="var(--color-accent)"
+                fillOpacity={0.15}
+              />
+              <Area type="monotone" dataKey="failed" stackId="1" stroke="#ef4444" fill="#ef4444" fillOpacity={0.15} />
             </AreaChart>
           </ResponsiveContainer>
-        </div>
+        </Card>
       )}
     </div>
   )

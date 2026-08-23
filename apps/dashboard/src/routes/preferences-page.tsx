@@ -2,15 +2,10 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { usePreferences, useSetPreferences } from '@/hooks/use-preferences'
 import { getErrorMessage } from '@/lib/error-message'
 import type { ChannelType, NotificationFrequency, PreferenceEntry } from '@/lib/api-types'
+import { Button, Input, Select, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 const CHANNELS: ChannelType[] = ['email', 'inapp', 'push', 'sms']
 const FREQUENCIES: NotificationFrequency[] = ['INSTANT', 'DIGEST']
-
-const inputClass =
-  'rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500'
-
-const buttonClass =
-  'rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50'
 
 export function PreferencesPage() {
   const [userIdInput, setUserIdInput] = useState('')
@@ -51,34 +46,34 @@ export function PreferencesPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-lg font-semibold text-gray-900">Preferences</h1>
-      <p className="mb-6 text-sm text-gray-500">
+      <h1 className="mb-1 text-lg font-semibold text-foreground">Preferences</h1>
+      <p className="mb-6 text-sm text-muted-foreground">
         Look up a user's channel opt-outs by their <code>userId</code>.
       </p>
 
       <form onSubmit={handleLoad} className="mb-6 flex gap-2">
-        <input
+        <Input
           value={userIdInput}
           onChange={(e) => setUserIdInput(e.target.value)}
           placeholder="userId, e.g. usr_123abc"
-          className={`${inputClass} w-64`}
+          className="w-64"
         />
-        <button type="submit" disabled={!userIdInput.trim()} className={buttonClass}>
+        <Button type="submit" disabled={!userIdInput.trim()}>
           Load
-        </button>
+        </Button>
       </form>
 
       {activeUserId && (
         <>
-          {preferencesQuery.isLoading && <p className="text-sm text-gray-500">Loading…</p>}
+          {preferencesQuery.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
           {preferencesQuery.isError && (
             <p className="text-sm text-red-600">{getErrorMessage(preferencesQuery.error)}</p>
           )}
 
           {preferencesQuery.isSuccess && (
             <div>
-              <p className="mb-4 text-sm text-gray-500">
-                Rules for <strong className="text-gray-700">{activeUserId}</strong>. A{' '}
+              <p className="mb-4 text-sm text-muted-foreground">
+                Rules for <strong className="text-foreground">{activeUserId}</strong>. A{' '}
                 <code>notificationType</code> of <code>*</code> applies to every type unless a more
                 specific rule exists. Anything not listed here defaults to enabled and instant.
                 Setting a rule's frequency to <strong>Digest</strong> batches that channel's
@@ -86,105 +81,91 @@ export function PreferencesPage() {
               </p>
 
               {rows.length === 0 && (
-                <p className="mb-4 text-sm text-gray-500">No rules yet — add one below.</p>
+                <p className="mb-4 text-sm text-muted-foreground">No rules yet — add one below.</p>
               )}
 
               {rows.length > 0 && (
-                <div className="mb-4 overflow-hidden rounded-lg border border-gray-200 bg-white">
-                  <table className="w-full text-sm">
-                    <thead className="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                <div className="mb-4">
+                  <Table>
+                    <TableHead>
                       <tr>
-                        <th className="px-4 py-2 font-medium">Notification type</th>
-                        <th className="px-4 py-2 font-medium">Channel</th>
-                        <th className="px-4 py-2 font-medium">Enabled</th>
-                        <th className="px-4 py-2 font-medium">Frequency</th>
-                        <th className="px-4 py-2" />
+                        <Th>Notification type</Th>
+                        <Th>Channel</Th>
+                        <Th>Enabled</Th>
+                        <Th>Frequency</Th>
+                        <Th />
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
+                    </TableHead>
+                    <TableBody>
                       {rows.map((row, index) => (
-                        <tr key={index}>
-                          <td className="px-4 py-2">
-                            <input
+                        <TableRow key={index}>
+                          <Td>
+                            <Input
                               value={row.notificationType}
                               onChange={(e) => updateRow(index, { notificationType: e.target.value })}
                               placeholder="* or order.shipped"
-                              className={`${inputClass} w-full`}
                             />
-                          </td>
-                          <td className="px-4 py-2">
-                            <select
+                          </Td>
+                          <Td>
+                            <Select
                               value={row.channel}
-                              onChange={(e) =>
-                                updateRow(index, { channel: e.target.value as ChannelType })
-                              }
-                              className={inputClass}
+                              onChange={(e) => updateRow(index, { channel: e.target.value as ChannelType })}
                             >
                               {CHANNELS.map((channel) => (
                                 <option key={channel} value={channel}>
                                   {channel}
                                 </option>
                               ))}
-                            </select>
-                          </td>
-                          <td className="px-4 py-2">
+                            </Select>
+                          </Td>
+                          <Td>
                             <input
                               type="checkbox"
                               checked={row.enabled}
                               onChange={(e) => updateRow(index, { enabled: e.target.checked })}
-                              className="h-4 w-4 accent-indigo-600"
+                              className="h-4 w-4 accent-accent"
                             />
-                          </td>
-                          <td className="px-4 py-2">
-                            <select
+                          </Td>
+                          <Td>
+                            <Select
                               value={row.frequency ?? 'INSTANT'}
                               onChange={(e) =>
-                                updateRow(index, {
-                                  frequency: e.target.value as NotificationFrequency,
-                                })
+                                updateRow(index, { frequency: e.target.value as NotificationFrequency })
                               }
-                              className={inputClass}
                             >
                               {FREQUENCIES.map((frequency) => (
                                 <option key={frequency} value={frequency}>
                                   {frequency === 'INSTANT' ? 'Instant' : 'Digest'}
                                 </option>
                               ))}
-                            </select>
-                          </td>
-                          <td className="px-4 py-2 text-right">
+                            </Select>
+                          </Td>
+                          <Td className="text-right">
                             <button
                               type="button"
                               onClick={() => removeRow(index)}
-                              className="text-sm text-red-600 hover:underline"
+                              className="text-sm text-red-600 hover:underline dark:text-red-400"
                             >
                               Remove
                             </button>
-                          </td>
-                        </tr>
+                          </Td>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               )}
 
               <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={addRow}
-                  className="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                >
+                <Button type="button" variant="secondary" onClick={addRow}>
                   Add rule
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  disabled={setPreferences.isPending}
-                  className={buttonClass}
-                >
+                </Button>
+                <Button type="button" onClick={handleSave} disabled={setPreferences.isPending}>
                   {setPreferences.isPending ? 'Saving…' : 'Save changes'}
-                </button>
-                {setPreferences.isSuccess && <span className="text-sm text-green-600">Saved.</span>}
+                </Button>
+                {setPreferences.isSuccess && (
+                  <span className="text-sm text-green-600 dark:text-green-400">Saved.</span>
+                )}
               </div>
               {setPreferences.isError && (
                 <p className="mt-2 text-sm text-red-600">{getErrorMessage(setPreferences.error)}</p>
