@@ -669,3 +669,215 @@ suite, scheduled/delayed sends, digest/batching, project rename, and the public 
 built, tested, and verified against the real running system. Per the standing roadmap plan, next is
 real end-user testing, then deployment targeting "demo ready" — no new features are in scope until
 those are done, per the user's own stated ordering.
+
+---
+
+## 2026-08-18 — Real dashboard auth, pre-deployment
+
+The user asked directly: *"this app as a SaaS product doesn't have auth, shouldn't we do that?"*
+They were right, and it was a known, tracked gap, not an oversight — `projects.service.ts` had
+carried a comment since Phase 1 saying a project's owner `User` row was *"reachable via its
+project's API keys until real session auth is built."* The dashboard's only "login" was pasting a
+raw API key into `localStorage`, or minting one via a fully public, anonymous `POST /v1/projects`
+— the same secret used for the programmatic notification API doubled as the only way into the
+control plane. `security/guidelines.md` had said all along that "Dashboard routes use session-based
+auth (httpOnly cookies, Secure flag, SameSite=Lax)" — that line was just never implemented.
+
+**Scope, confirmed with the user before writing any code:** full email+password signup/login with
+server-side sessions (not a lighter magic-link, not just hardening the existing key-in-localStorage
+model), and — the harder call — **project creation now requires being logged in first**, retiring
+the anonymous `POST /v1/projects` bootstrap entirely rather than keeping it as a parallel path. The
+user picked this explicitly over "keep it open, add login separately" specifically because keeping
+an anonymous bypass around would defeat the point of adding real auth.
+
+**Hand-rolled Redis sessions, not Better Auth** (the library `system-design.md`'s original Phase 0
+tech-stack table named for this). Every other auth mechanism in this codebase — `ApiKeyGuard`,
+`RateLimitGuard` — is a small hand-rolled guard backed by the same Redis already in the stack;
+adopting a new, unfamiliar auth framework this late, with its own adapter/session-table conventions,
+was judged more risk than value. `AuthService` bcrypt-hashes passwords (cost 12 — separate from the
+SHA-256 API-key pattern, which has no salt/work-factor and was never appropriate for passwords),
+`SessionGuard` reads a signed httpOnly `notifyre_session` cookie and looks up an opaque
+`session:{token}` → `userId` key in Redis via `@InjectRedis()` (same pattern as
+`inapp.provider.ts`), sliding the TTL (7 days) on every validated request. `AuthRateLimitGuard`
+implements the guideline's already-documented "10 failed attempts per IP per 15 min" rule — a
+`authfail:{ip}` counter the guard checks and `AuthService` increments only on a wrong password,
+clearing it on success.
+
+**A real gap this surfaced, found only by actually running the flow in a browser, not by reasoning
+about it up front:** Notifications/Templates/Preferences/Analytics are still, correctly,
+`ApiKeyGuard`-protected for the SDK — but the dashboard's `api-client.ts` no longer attaches *any*
+Authorization header once the Bearer-token-from-localStorage interceptor was removed. The first
+Playwright pass through the new flow showed exactly this: signup and project creation both
+succeeded, then `GET /v1/notifications` came back `401` and bounced the whole session back to
+`/login`. Re-introducing a client-held API key (even in memory, never persisted) doesn't actually
+work given the existing "the full key is shown exactly once" security rule — there'd be no way to
+re-obtain it after a reload or a fresh login. The fix: a new `ApiKeyOrSessionGuard`
+(`common/guards/api-key-or-session.guard.ts`) that resolves `request.project` from *either* an
+`Authorization` header (delegating to the existing `ApiKeyGuard`) *or*, if none is present, the
+session cookie plus the caller's first owned project — never both on one request, so
+`security/guidelines.md`'s "never mix" rule holds in spirit (no request is ever authenticated by
+two credentials at once; the route just supports two caller types). Swapped into the Notifications,
+Templates, Preferences, and Analytics controllers with no other changes needed, since they all
+already depend on `@CurrentProject()`, not on how it got resolved. This needed `ApiKeyGuard` and
+`SessionGuard` to become real DI providers for the first time (a new `@Global()`
+`common/guards/guards.module.ts`) — using a guard class as another guard's constructor dependency
+doesn't work through the same lazy-resolution path that `@UseGuards(SomeGuard)` alone gets away
+with.
+
+**Projects module, split cleanly by caller:** `POST /v1/projects` (now `{name}` only, owner is
+`request.user`), `PATCH /v1/projects/:projectId`, and the API-key CRUD trio all moved from
+`ApiKeyGuard` to `SessionGuard`, with ownership now `project.ownerId === user.id` instead of
+comparing the API-key-resolved project's own id. `GET /v1/projects/me` deliberately did **not**
+move — it stays API-key-authed, kept for the SDK to resolve which project its own key belongs to.
+
+**SDK surface reduced, not left silently broken:** `Notifyre.createProject()`,
+`ProjectsResource.rename()`, and the whole `ApiKeysResource` called routes that no longer accept an
+API key at all — a server-to-server SDK has no browser to hold a session cookie in, so these
+couldn't be ported, only removed. `ProjectsResource.getCurrent()` stays. SDK test count: 28 → 24.
+
+**Dashboard rewrite:** `lib/auth-storage.ts` deleted outright — the browser's own cookie jar holds
+the session now, there's nothing left to persist client-side. `hooks/use-auth.tsx` rebuilt around a
+`GET /v1/auth/me` bootstrap query (`use-me.ts`) instead of reading `localStorage` synchronously;
+`/connect` became `/login` (same two-tab UX shape, real email+password fields); a new
+`RequireProject` wrapper shows a name-only `create-project-page.tsx` for a freshly signed-up user
+with no project yet. `use-api-keys.ts` and `use-update-project.ts` needed no URL changes at all —
+same routes, cookie-authenticated instead of Bearer-authenticated, transparently. Dashboard test
+count: 29 → 24 (`auth-storage.spec.ts` deleted with the file it tested; `protected-route.spec.tsx`
+rewritten to mock `GET /v1/auth/me` instead of `localStorage`).
+
+**Verified end-to-end against the real running stack** (Postgres + Redis via `docker compose`, a
+real `apps/api` dev server, a real `apps/dashboard` dev server), via a fresh Playwright driver, not
+just the test suites: an unauthenticated visit to `/notifications` redirected to `/login`; signup
+landed on a "create your project" prompt (no project yet); creating a project revealed the normal
+dashboard nav *and* a real live notification list (the bug above, caught and fixed in this same
+pass); Settings showed the real `nfy_test_` key; the session survived a full page reload; logging
+out redirected to `/login`; logging back in with the same credentials restored the *same* project
+(no re-prompt to create one); and a second, independent signup in a fresh browser context correctly
+saw its own empty "create your project" state, not the first account's project — confirming
+per-user isolation, not just that the happy path renders. Zero unexpected console errors (the four
+logged were all expected `401`s from the auth-state checks themselves — the initial unauthenticated
+probe and the post-logout probe). Separately, via `curl`: the old anonymous `POST /v1/projects`
+now returns `401` with no session; 11 rapid wrong-password attempts against `/v1/auth/login`
+returned `401` ten times and `429` on the eleventh, confirming the rate limit fires exactly at the
+documented threshold.
+
+**Deliberately out of scope for this pass, left as known gaps:** email verification isn't enforced
+anywhere (`User.emailVerified` exists, always starts `false`, nothing reads it yet); there's no
+forgot-password flow; there's no multi-project switcher UI (a user's dashboard shows their
+first-created project — the DB already supports one user owning several, nothing in the UI exposes
+that yet). None of these were part of what was asked for, and adding them now would have been scope
+creep against the stated goal of closing the auth gap before deployment.
+
+---
+
+## 2026-08-21 — Multi-project switcher, closing the gap logged above
+
+The one item explicitly called out above got picked back up: a user can already own more than one
+project (`POST /v1/projects` never blocked a second call), but the dashboard only ever showed the
+first-created one, and — this is the part that made it more than a dropdown — `AuthService.me()` and
+`ApiKeyOrSessionGuard` both hard-coded "first project" server-side, since Notifications/Templates/
+Preferences/Analytics resolve `@CurrentProject()` with no `projectId` anywhere in the request at all.
+
+**Design: an "active project" pointer, scoped to the session, stored in Redis right alongside the
+session token** (`session:{token}:project`, sliding TTL matching the session) — not a client-supplied
+header, not a JWT claim. `AuthService.switchProject()` re-verifies real ownership against the DB on
+every switch before writing the pointer, so a client can never point it at a project it doesn't own
+by tampering with anything it holds. This was the smallest change that made every existing
+session-authenticated route "just work" once it reads the active project instead of always the
+first — no route signatures changed, no new required params on `POST /v1/notifications` or any of
+the other three modules; only `GET /v1/auth/me` (now also returns `projects`, the full list) and a
+new `POST /v1/auth/switch-project` were added.
+
+**A real correctness bug this surfaced, not just a design nicety:** none of `use-notifications.ts`,
+`use-templates.ts`, `use-analytics.ts`, or `use-preferences.ts` had the active project in their
+TanStack Query cache keys — there was never a reason to before, since there was only ever one project
+per session. Without adding it, switching projects would keep showing the *previous* project's cached
+list/preferences until an unrelated refetch happened to occur. For `preferences` specifically this
+wasn't just staleness — it was a real data-mixing risk: end-user `userId` strings are the developer's
+own namespace, plausibly reused across two of their own test projects, so an unscoped cache key could
+show project A's preference rows mislabeled as project B's. Fixed by adding `project?.id` into each
+of those four hooks' query keys — the pleasant side effect is that switching back to a previously
+visited project is instant from cache, with zero flash of the wrong project's data in between.
+
+Verified end-to-end against the real running stack (Playwright): signed up, created a first project
+(became active by the existing default-to-first-created fallback, zero switches needed), created a
+second project via the switcher's "+ New" (became active immediately — Settings showed its real API
+key right away), switched back to the first via the `<select>`, and confirmed the selection survived
+a full page reload — proving it's genuinely server-persisted, not just React state that happened to
+look right. e2e coverage added: default-to-first + list-both, switch-and-confirm-on-next-`/me`,
+a session-authenticated notification send resolving against the newly active project (not the
+first), and rejecting a switch to a project owned by a different account (403).
+
+---
+
+## 2026-08-22 — CI broke on push, found the day the auth-secret requirement outran the workflow
+
+Pushing the auth/switcher branch broke the `api` job in `.github/workflows/ci.yml` — a real gap, not
+a flaky test: `SESSION_SECRET` became a required, boot-time-validated env var back on 2026-08-18
+(`config.validation.ts`'s `EnvironmentVariables.SESSION_SECRET` has `@IsNotEmpty()`, no default), but
+the CI workflow's `env:` block for the `api` job was never updated to set it. `.env.example` had it
+documented correctly the whole time — the workflow YAML was the one place that silently fell out of
+sync.
+
+**Why this passed locally for days first:** `@nestjs/config`'s `ConfigModule.forRoot()` calls
+`dotenv` internally, and `dotenv` finds the repo-root `.env` file regardless of which package's
+directory a command is actually run from — so every local run (`npm test`, `npm run test:e2e`, even
+manually cd'd into `apps/api`) silently picked up the real `.env`'s `SESSION_SECRET`, masking the gap
+completely. CI has no `.env` file at all (it's gitignored, never checked in) — every var comes
+exclusively from the workflow's own `env:` block, so this is the one environment where a missing
+required var can never be accidentally papered over. Confirmed the exact mechanism by temporarily
+moving the local `.env` aside and re-running the e2e suite with only the CI-declared vars: same
+failure, verbatim — `EnvironmentVariables has failed the validation: property SESSION_SECRET has
+failed the following constraints: isNotEmpty`, thrown inside `ConfigModule.forRoot()` at
+`AppModule` construction. Unit tests were unaffected (they construct services directly, e.g. `new
+AuthService(redis, cache)`, never booting the real `AppModule`/`ConfigModule`) — only the e2e suite,
+which does `Test.createTestingModule({imports:[AppModule]}).compile()`, actually exercises boot
+validation.
+
+**Fix:** added `SESSION_SECRET: ci_test_session_secret_32_chars_minimum` to the `api` job's `env:`
+block, matching the existing pattern for `JWT_SECRET`/`API_KEY_SECRET`. Verified by reproducing the
+exact CI environment locally (`.env` moved aside, only the workflow's declared vars set) and
+re-running every step of both jobs in the same order the workflow does — lint, unit tests, e2e for
+`api`; SDK/widget/dashboard tests, typecheck, and both builds for the other job — all green.
+
+**Standing takeaway, not just a one-off fix:** any future required env var (a new `@IsNotEmpty()`
+field in `config.validation.ts`) needs the same var added to `ci.yml`'s `api` job in the same change,
+not as an afterthought — `.env.example` alone isn't enough to catch this, since only CI actually runs
+with zero `.env` file to fall back on. Diffing `.env.example`'s declared vars against `ci.yml`'s `env:`
+block is the fast manual check (`DIGEST_INTERVAL_SECONDS` is the one intentional exception — it has a
+code-level default and was never meant to be required).
+
+**Correction to the above, same day:** the "verified... lint... all green" claim in this entry's Fix
+paragraph didn't hold up — pushing the `SESSION_SECRET` fix, CI still failed, this time on real
+`@typescript-eslint` errors in the lint step, unrelated to the env-var gap. Recorded here rather than
+silently edited above, per this log's own rule.
+
+Root cause for most of them: `@types/cookie-parser` types every `signedCookies` value as `any` (it
+can't know the shape at the type level), so every `request.signedCookies?.[SESSION_COOKIE_NAME]` read
+introduced by the auth/switcher work — three call sites in `auth.controller.ts`, one each in
+`session.guard.ts` and `api-key-or-session.guard.ts` — was an `unsafe-assignment` violation. Fixed
+with one typed helper, `extractSessionToken(request)` in `session.guard.ts`, that narrows the `any`
+via `unknown` + `typeof` rather than casting, used at every call site instead of the raw access.
+Alongside it: a `no-unsafe-enum-comparison` in `routing.service.ts` (a preference row's `frequency`
+column is a plain DB string, compared against the `NotificationFrequency` enum with no cast — fixed
+with an explicit cast at the one place the raw string needs to become the enum, not a blanket
+suppression); a no-op `async` test mock with no `await`; and two `no-unsafe-call` sites in the new
+e2e tests from calling `.map()`/`.find()` directly on supertest's `any`-typed response body (fixed by
+casting `res.body.X` to a concrete array type once, before the array methods run).
+
+**The formatting reversal, worth being honest about:** earlier the same day, verifying the
+`SESSION_SECRET` fix locally, `npm run lint` (this repo's script runs `eslint --fix`) had reformatted
+~25 files with pure Prettier line-wrapping. That reformatting was reverted before committing, reasoned
+as "unrelated cosmetic noise the user didn't ask for." That reasoning was wrong: this repo wires
+Prettier in as an ESLint rule with **error** severity (`prettier/prettier`), not a separate style
+suggestion — reverting those fixes reintroduced real lint errors across the same files, which is
+exactly what the pasted CI log then showed. Once the actual type-safety fixes above were in place,
+`eslint --fix` was run again and **kept** this time, confirmed cosmetic-only (no logic changed, full
+unit + e2e suite re-run green throughout) via `git diff` inspection before committing. The distinction
+that mattered: "did I request this reformatting" is the wrong question for a rule configured as an
+error — "does the project's own lint config require it" is the right one, and in this repo those are
+sometimes the same thing.
+
+Verified this time by reproducing the exact CI environment locally end to end — `.env` moved aside,
+only the workflow's declared vars set — for lint, unit tests, and e2e, in that order, matching the
+`api` job exactly.

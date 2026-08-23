@@ -91,28 +91,6 @@ describe('Notifyre', () => {
     expect(requestMock).toHaveBeenCalledWith('GET', 'projects/me')
   })
 
-  it('projects.rename PATCHes the project name', async () => {
-    const client = new Notifyre('k')
-    await client.projects.rename('proj_1', 'New Name')
-    expect(requestMock).toHaveBeenCalledWith('PATCH', 'projects/proj_1', {
-      body: { name: 'New Name' },
-    })
-  })
-
-  it('apiKeys.create scopes to the given projectId', async () => {
-    const client = new Notifyre('k')
-    await client.apiKeys.create('proj_1', 'CI Key')
-    expect(requestMock).toHaveBeenCalledWith('POST', 'projects/proj_1/api-keys', {
-      body: { name: 'CI Key' },
-    })
-  })
-
-  it('apiKeys.revoke DELETEs the specific key under the project', async () => {
-    const client = new Notifyre('k')
-    await client.apiKeys.revoke('proj_1', 'key_1')
-    expect(requestMock).toHaveBeenCalledWith('DELETE', 'projects/proj_1/api-keys/key_1')
-  })
-
   it('widget.mintToken POSTs the userId', async () => {
     const client = new Notifyre('k')
     await client.widget.mintToken('usr_1')
@@ -133,11 +111,4 @@ describe('Notifyre', () => {
     })
   })
 
-  it('createProject is a static call requiring no apiKey', async () => {
-    await Notifyre.createProject({ name: 'P', ownerEmail: 'a@b.com' })
-    expect(HttpClient).toHaveBeenCalledWith({ baseUrl: 'https://api.notifyre.dev/v1', apiKey: undefined })
-    expect(requestMock).toHaveBeenCalledWith('POST', 'projects', {
-      body: { name: 'P', ownerEmail: 'a@b.com' },
-    })
-  })
 })

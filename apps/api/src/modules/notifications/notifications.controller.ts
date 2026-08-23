@@ -10,7 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiSecurity, ApiOperation } from '@nestjs/swagger';
-import { ApiKeyGuard } from '../../common/guards/api-key.guard';
+import { ApiKeyOrSessionGuard } from '../../common/guards/api-key-or-session.guard';
 import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 import { CurrentProject } from '../../common/decorators/project.decorator';
 import type { Project } from '@notifyre/database';
@@ -19,7 +19,8 @@ import { SendNotificationDto } from './dto/send-notification.dto';
 
 @ApiTags('Notifications')
 @ApiSecurity('api-key')
-@UseGuards(ApiKeyGuard, RateLimitGuard)
+@ApiSecurity('session')
+@UseGuards(ApiKeyOrSessionGuard, RateLimitGuard)
 @Controller('v1/notifications')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
