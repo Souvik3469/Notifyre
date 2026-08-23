@@ -171,6 +171,7 @@ Full variable list and who actually reads each one:
 | `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | `EmailProvider` | placeholder → email sends fail on purpose (see the Advanced test case below) | same placeholder |
 | `CORS_ORIGINS` | `main.ts` | dashboard origin | unused in CI |
 | `NODE_ROLE`, `API_KEY_SECRET` | read into config, **used nowhere else** | required to boot, but dead config — don't spend test time on them | same |
+| `SESSION_SECRET` | `cookie-parser` (signs the `notifyre_session` cookie), `AuthService`/`SessionGuard` (session lookups depend on the signature verifying) | placeholder, ≥32 chars | CI placeholder — added 2026-08-22 when a missing value here first broke CI (see `docs/decision-log.md`) |
 | `DIGEST_INTERVAL_SECONDS` | `digest-scheduler.service.ts` (direct `process.env`, not `ConfigService`) | unset → defaults to 300 (5 min); lower it (e.g. 15) to actually see a digest fire during a demo | unused — no test waits on the scheduler's own tick |
 
 ---
@@ -198,8 +199,12 @@ it's outside Nest's lifecycle, which is exactly why `NotificationsGateway` needs
 
 **A request's real path**, using `POST /v1/notifications` as the concrete example:
 ```
-1. ApiKeyGuard: SHA-256 hash the bearer token → check Redis (auth:apikey:{hash}, 5min TTL)
-   → cache miss → prisma.apiKey.findUnique → attach req.project → cache it
+1. ApiKeyOrSessionGuard: an Authorization header → delegates to ApiKeyGuard (SHA-256 hash the
+   bearer token → check Redis auth:apikey:{hash}, 5min TTL → cache miss → prisma.apiKey.findUnique
+   → attach req.project → cache it); no header → delegates to SessionGuard instead, then resolves
+   req.project from the session's active-project pointer (falls back to the account's first
+   project) — the SDK/curl path and the dashboard's session-cookie path both end up at the same
+   req.project, never both checked on one request
 2. RateLimitGuard: Redis INCR on ratelimit:global:{projectId}:{windowStart}, 100/min cap
 3. Controller: ValidationPipe validates SendNotificationDto (whitelist, forbid unknown fields)
 4. NotificationsService.send():
@@ -309,8 +314,9 @@ below); `npm run typecheck` runs `tsc --noEmit`.
 toggle in the bell panel switches to a small view with an on/off toggle per channel that actually
 has a provider built (email, in-app — not push/sms, which don't exist yet). It talks to two new
 WebSocket events, `get_preferences`/`set_preferences`, rather than the REST preferences endpoints —
-the widget only ever holds a short-lived per-user JWT, never a project API key, so it can't call
-`GET/PUT /v1/preferences/:userId` (those require `ApiKeyGuard`). Verified live: the actual built
+the widget only ever holds a short-lived per-user JWT, never a project API key or a session cookie,
+so it can't call `GET/PUT /v1/preferences/:userId` (those require `ApiKeyOrSessionGuard` — an API
+key or a session, neither of which the widget has). Verified live: the actual built
 bundle, loaded via a real `<script>` tag in jsdom, connects a real `socket.io-client` to the real
 gateway, opens the preferences view (a real `get_preferences` round trip, defaulting every channel
 to enabled), toggles a channel off (a real `set_preferences`), and confirms the change persisted by
@@ -328,23 +334,33 @@ for local dev. Added Phase 3 (2026-08-17) — before this, `apps/dashboard` had 
 all. ⚠️ Down from 29 (2026-08-18) — `auth-storage.spec.ts` was deleted along with `auth-storage.ts`
 itself when the dashboard moved to real session-cookie auth.
 
-It was also verified with a real browser: `npm run dev` (port 3000) alongside a running `apps/api`,
-driven with Playwright through the full connect → create-project → notifications-list (real seeded
-data) → notification-detail → analytics flow, separately through the full templates flow (create
-with live variable-preview substitution → list → edit, confirmed prefilled from a real `GET` →
-update → delete → list empty again), separately through the preferences flow (load a fresh userId
-→ add a rule → save → full page reload → reload the same userId and confirm the rule round-tripped
-through the real API), and separately through the settings flow across two browser contexts
-(create/reveal/revoke a key in one; connect via "paste an existing key" in the other and confirm
-Settings self-heals its `projectId` via `GET /v1/projects/me`, showing the same two keys),
-screenshotted at each step and checked for console errors (none found on any run).
+It was also verified with a real browser (Phase 2, pre-auth-rewrite — see the note above for what
+"connect" and "paste an existing key" became on 2026-08-18): `npm run dev` (port 3000) alongside a
+running `apps/api`, driven with Playwright through the full connect → create-project →
+notifications-list (real seeded data) → notification-detail → analytics flow, separately through
+the full templates flow (create with live variable-preview substitution → list → edit, confirmed
+prefilled from a real `GET` → update → delete → list empty again), separately through the
+preferences flow (load a fresh userId → add a rule → save → full page reload → reload the same
+userId and confirm the rule round-tripped through the real API), and separately through the
+settings flow across two browser contexts (create/reveal/revoke a key in one; connect via "paste an
+existing key" in the other and confirm Settings self-heals its `projectId` via
+`GET /v1/projects/me`, showing the same two keys), screenshotted at each step and checked for
+console errors (none found on any run). The 2026-08-18 auth rewrite and 2026-08-21 multi-project
+switcher were each verified the same way, against the current login/session/switcher flow — see
+`.claude/architecture/hld.md`'s `apps/dashboard/` section for those passes' exact steps.
 
 ### Manually via Postman
 A ready-to-import collection lives at
-[`docs/notifyre.postman_collection.json`](docs/notifyre.postman_collection.json) — 29 requests
+[`docs/notifyre.postman_collection.json`](docs/notifyre.postman_collection.json) — 30 requests
 across 9 folders (Setup, Happy Path, Edge Cases, Projects & API Keys, Templates, Preferences,
 Widget, Advanced, Analytics), fully self-bootstrapping (no manual key-pasting — run **`0. Setup`**
-first and every other request uses the key/project it captures).
+first and every other request uses the key/project it captures). ⚠️ Updated 2026-08-22 for the
+2026-08-18 auth rewrite: `POST /v1/projects` stopped being an anonymous bootstrap endpoint, so
+Setup is now two requests — `0a. Sign up` (establishes a real session cookie via Postman's own
+cookie jar) then `0b. Create project` (session-authed, `{name}`-only body). Every request after
+that still authenticates the same way as before (`Authorization: Bearer {{apiKey}}`, the Default
+Key `0b` captures) — except the Projects & API Keys folder's own-project-management routes, which
+moved to session auth in the same rewrite and ride on the leftover cookie instead.
 
 To run the *entire* collection non-interactively and get a pass/fail summary (useful after any
 change, to confirm nothing regressed):
@@ -357,10 +373,11 @@ npx --yes newman run docs/notifyre.postman_collection.json
 Open three things at once: **Postman**, a browser tab on `npm run db:studio`, and the terminal
 where `npm run dev` is printing logs. Then work through the collection folder by folder:
 
-**Setup** — run `0. Create project` once. Check **`users`**: a new row with a random
-`password_hash` (unusable placeholder — no real login exists yet). Check **`projects`**:
-`mode = 'test'`. Check **`api_keys`**: `key_hash` is a SHA-256 hex string, never the raw key Postman
-captured — that's `ApiKeyGuard`'s whole point.
+**Setup** — run `0a. Sign up` then `0b. Create project` once. Check **`users`**: a new row with a
+real bcrypt `password_hash` (cost 12 — this is a real account now, not a placeholder). Check
+**`projects`**: `mode = 'test'`, `owner_id` pointing at that user. Check **`api_keys`**: `key_hash`
+is a SHA-256 hex string, never the raw key Postman captured — that's `ApiKeyGuard`'s (and, for the
+session-authed routes, `SessionGuard`'s) whole point.
 
 **Happy Path** —
 1. `1. Send notification` → `202`. Check `notifications` immediately: already a row, `status =
@@ -417,7 +434,8 @@ socket.emit('set_preferences', { preferences: [{ notificationType: '*', channel:
 Unlike `mark_read`, this *does* touch Postgres — check `user_preferences` in Studio and you'll see
 the same row `21. Set preferences` (Preferences folder) would have created via the REST endpoint.
 That's deliberate: the widget can't call `GET/PUT /v1/preferences/:userId` directly (those require
-a project API key via `ApiKeyGuard`, and the widget only ever holds this per-user JWT), so
+a project API key or a session, via `ApiKeyOrSessionGuard`, and the widget only ever holds this
+per-user JWT), so
 `get_preferences`/`set_preferences` exist specifically to give it the same capability scoped to
 its own connection.
 

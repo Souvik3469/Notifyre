@@ -881,3 +881,37 @@ sometimes the same thing.
 Verified this time by reproducing the exact CI environment locally end to end — `.env` moved aside,
 only the workflow's declared vars set — for lint, unit tests, and e2e, in that order, matching the
 `api` job exactly.
+
+---
+
+## 2026-08-23 — README audit found stale prose and one genuinely broken artifact
+
+Asked to check whether `README.md` was still accurate. Two small prose gaps: the "Architecture" section's
+request-path walkthrough still described `POST /v1/notifications` as going through `ApiKeyGuard` alone
+(it's been `ApiKeyOrSessionGuard` since the 2026-08-18 rewrite), and the "Environment variables" table —
+which explicitly bills itself as the *full* list — was missing `SESSION_SECRET` entirely despite it being
+a required, boot-blocking var. Both fixed, plus the same stale-`ApiKeyGuard` pattern in two more spots
+(the widget preference-center explanation, the guided-walkthrough section) and a caveat added to the old
+Phase 2 Playwright paragraph, which was still describing the anonymous "connect"/"paste an existing key"
+flow as if it were current.
+
+The bigger find: `docs/notifyre.postman_collection.json`'s own bootstrap step, `0. Create project`, was
+never updated for the 2026-08-18 auth rewrite — it still POSTed to `/v1/projects` unauthenticated with an
+`ownerEmail` field, a contract that route stopped accepting the day project creation became session-only.
+Running the exact `npx newman run docs/notifyre.postman_collection.json` command the README documents
+would have failed on request 1, taking all 30 requests down with it (every later request depends on the
+`apiKey`/`projectId` that bootstrap step captures) — this wasn't a doc-only problem, the collection itself
+was broken. Fixed by splitting Setup into `0a. Sign up` (establishes a real session cookie, no API key
+involved) and `0b. Create project` (session-authed, `{name}`-only body, matching the real DTO). Verifying
+the fix surfaced a second, more interesting issue: with a real session cookie now alive for the whole
+Newman run, `Edge Cases / 10. No auth header` — which asserts a bare request gets 401 — started getting
+200, because `ApiKeyOrSessionGuard`'s session fallback happily authenticated it off the leftover cookie.
+Not a security bug (the app's behavior was correct — a live session *should* authenticate a cookie-bearing
+request), but a test-design gap once dual-auth exists in the same run. Fixed by moving that one request to
+run first in the whole collection, before Setup ever establishes a session, rather than trying to
+selectively suppress/restore a cookie mid-run. Re-ran the full collection after each change — 30/30
+requests, 51/51 assertions passing before committing anything.
+
+Also: the e2e suite briefly showed 14 failed / 1 passed mid-audit, on a run that started right as Docker's
+containers had just come back up. Re-ran once containers reported healthy — 15/15 clean. Treated as a
+one-off race against Postgres/Redis not being fully ready yet, not a regression; no code changed for it.
