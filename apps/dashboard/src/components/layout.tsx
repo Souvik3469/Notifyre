@@ -1,22 +1,26 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Moon, Sun } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
+import { useTheme } from '@/hooks/use-theme'
 import { ProjectSwitcher } from '@/components/project-switcher'
+import { Button } from '@/components/ui'
 
 function navLinkClass({ isActive }: { isActive: boolean }): string {
   return isActive
-    ? 'text-sm font-medium text-indigo-600'
-    : 'text-sm font-medium text-gray-500 hover:text-gray-900'
+    ? 'text-sm font-medium text-accent'
+    : 'text-sm font-medium text-muted-foreground hover:text-foreground'
 }
 
 export function Layout() {
   const { logout } = useAuth()
+  const { resolvedTheme, setTheme } = useTheme()
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="border-b border-gray-200 bg-white">
+    <div className="min-h-screen bg-background">
+      <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-8">
-            <span className="text-lg font-semibold text-gray-900">Notifyre</span>
+            <span className="text-lg font-semibold text-foreground">Notifyre</span>
             <nav className="flex gap-6">
               <NavLink to="/notifications" className={navLinkClass}>
                 Notifications
@@ -36,14 +40,23 @@ export function Layout() {
             </nav>
           </div>
           <div className="flex items-center gap-4">
-            <Link to="/status" className="text-sm text-gray-500 hover:text-gray-900">
+            <Link to="/status" className="text-sm text-muted-foreground hover:text-foreground">
               Status
             </Link>
             <ProjectSwitcher />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            >
+              {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
             <button
               type="button"
               onClick={() => void logout()}
-              className="text-sm text-gray-500 hover:text-gray-900"
+              className="text-sm text-muted-foreground hover:text-foreground"
             >
               Log out
             </button>
