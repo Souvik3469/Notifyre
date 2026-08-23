@@ -146,7 +146,10 @@ picks it up automatically with no route-signature changes.
 Auth: `Authorization: Bearer <api_key>` **or** a dashboard session cookie — whichever the caller
 presents (never both on one request). The SDK/webhooks use the former; the dashboard's own
 Notifications/Templates/Preferences/Analytics screens use the latter, added 2026-08-18 alongside
-real dashboard login (`ApiKeyOrSessionGuard`) — see `decision-log.md`'s 2026-08-18 entry.
+real dashboard login (`ApiKeyOrSessionGuard`) — see `decision-log.md`'s 2026-08-18 entry. Also
+`RateLimitGuard` on every route in this section (100/min per project — see `security/guidelines.md`),
+same as before the auth rewrite; it stacks with whichever of the two guards above authenticated the
+request.
 
 ### `POST /v1/notifications`
 Send a notification. Returns immediately (202) — delivery is async.
@@ -192,7 +195,10 @@ Send a notification. Returns immediately (202) — delivery is async.
 cleared just because a past timestamp resolved to immediate delivery.
 
 **Response — 202 Accepted (duplicate `idempotencyKey`):** intentional final contract — replaying the
-same request isn't an error, the client gets back exactly what it already has:
+same request isn't an error, the client gets back exactly what it already has. `status` is the
+*original* notification's current status, whatever that is right now — `"delivered"` below is just
+an example; a replay sent moments after the original could just as easily see `"queued"` or
+`"failed"`:
 ```json
 {
   "notificationId": "notif_uuid_original",
@@ -252,7 +258,9 @@ List notifications for the project.
 ---
 
 ### `GET /v1/notifications/:notificationId`
-Get a single notification with full delivery timeline.
+Get a single notification with full delivery timeline. `404 NOT_FOUND` if it doesn't exist or
+belongs to another project — ⚠️ was a `422 UNPROCESSABLE` until 2026-08-23, inconsistent with every
+other by-id lookup in this API (e.g. `GET /v1/templates/:templateId`); fixed to match.
 
 **Response — 200 OK:**
 ```json
