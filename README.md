@@ -5,7 +5,9 @@ channel (email, in-app, push, SMS), with queuing, retries, dedup, preference-awa
 delivery tracking. See `.claude/CLAUDE.md` for the full product context, and `docs/` for the Phase 0
 design artifacts (PRD, system design, DB schema, API contract). For *why* the implementation
 diverged from those original designs — and when — see
-[`docs/decision-log.md`](docs/decision-log.md).
+[`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
+`apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
+**v1.1.0**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
@@ -73,6 +75,14 @@ query caching: Notifications/Templates/Analytics/Preferences had no project scop
 TanStack Query keys at all (never needed one before), which would have shown a previous project's
 cached data — or, for preferences specifically, another project's data under a coincidentally-reused
 end-user ID — after a switch. Fixed alongside the switcher itself.
+
+**v1.0.0 tagged 2026-08-24** — first tagged release, covering everything through Phase 3. **v1.1.0
+the same day** added dashboard dark mode (toggle in the nav header, `localStorage`-persisted, no
+flash of the wrong theme on load) plus a shared `components/ui/` kit (Button, Input, Select, Table,
+Card, Badge) that every route now builds on instead of duplicating inline Tailwind classes —
+presentation-only, no API changes. See [`CHANGELOG.md`](CHANGELOG.md) for the full entries and
+`docs/decision-log.md`'s 2026-08-24 entry for why `apps/api`/`apps/dashboard` version together while
+`packages/sdk` doesn't.
 
 Next: real end-user testing, then deployment targeting "demo ready" — see the roadmap notes in
 `docs/decision-log.md` for what's deliberately parked for later (push/SMS/webhooks/team roles,
