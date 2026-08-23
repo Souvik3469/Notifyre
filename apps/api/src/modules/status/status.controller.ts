@@ -11,7 +11,9 @@ export class StatusController {
   constructor(private readonly statusService: StatusService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Public system status — no authentication required' })
+  @ApiOperation({
+    summary: 'Public system status — no authentication required',
+  })
   check() {
     return this.statusService.check();
   }

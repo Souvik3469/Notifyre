@@ -45,7 +45,10 @@ describe('NotificationWorker', () => {
       template: null,
     });
 
-    provider = { name: 'stub', send: jest.fn().mockResolvedValue({ messageId: 'msg_1' }) };
+    provider = {
+      name: 'stub',
+      send: jest.fn().mockResolvedValue({ messageId: 'msg_1' }),
+    };
     providerFactory = { getProvider: jest.fn().mockReturnValue(provider) };
     routingService = { resolve: jest.fn() };
     deliveryService = {
@@ -75,7 +78,10 @@ describe('NotificationWorker', () => {
   });
 
   it('sends immediate channels and resolves the final status when nothing is deferred', async () => {
-    routingService.resolve.mockResolvedValue({ immediate: ['email', 'inapp'], digest: [] });
+    routingService.resolve.mockResolvedValue({
+      immediate: ['email', 'inapp'],
+      digest: [],
+    });
 
     await worker.process(makeJob());
 
@@ -88,12 +94,17 @@ describe('NotificationWorker', () => {
       NotificationStatus.SENDING,
     );
     expect(provider.send).toHaveBeenCalledTimes(2);
-    expect(deliveryService.resolveNotificationStatus).toHaveBeenCalledWith('notif_1');
+    expect(deliveryService.resolveNotificationStatus).toHaveBeenCalledWith(
+      'notif_1',
+    );
     expect(prisma.pendingDigestItem.createMany).not.toHaveBeenCalled();
   });
 
   it('writes a PendingDigestItem per digest channel and never sends or transitions to SENDING when fully deferred', async () => {
-    routingService.resolve.mockResolvedValue({ immediate: [], digest: ['email'] });
+    routingService.resolve.mockResolvedValue({
+      immediate: [],
+      digest: ['email'],
+    });
 
     await worker.process(makeJob());
 
@@ -119,7 +130,10 @@ describe('NotificationWorker', () => {
   });
 
   it('handles a mix of immediate and digest channels: sends one, defers the other', async () => {
-    routingService.resolve.mockResolvedValue({ immediate: ['inapp'], digest: ['email'] });
+    routingService.resolve.mockResolvedValue({
+      immediate: ['inapp'],
+      digest: ['email'],
+    });
 
     await worker.process(makeJob());
 
@@ -135,7 +149,9 @@ describe('NotificationWorker', () => {
       NotificationStatus.SENDING,
     );
     expect(provider.send).toHaveBeenCalledTimes(1);
-    expect(deliveryService.resolveNotificationStatus).toHaveBeenCalledWith('notif_1');
+    expect(deliveryService.resolveNotificationStatus).toHaveBeenCalledWith(
+      'notif_1',
+    );
   });
 
   it('skips processing entirely when the notification row is missing', async () => {

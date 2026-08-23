@@ -14,15 +14,14 @@ Postman/Newman run, CI on every push). See `docs/api-contract.md` for the full p
 
 **Phase 2 — Product Surfaces, complete.** The Node.js SDK (`packages/sdk`) is built and tested —
 a full typed client (`Notifyre` class, one resource per module: `notifications`, `templates`,
-`preferences`, `projects`, `apiKeys`, `widget`, `analytics`), retry-with-backoff on network
-errors/5xx/429, and `Notifyre.createProject()` as the static unauthenticated entry point. The
-embeddable widget (`apps/widget`) is built and tested — a single `<script>`-tag bundle
+`preferences`, `projects`, `widget`, `analytics`), retry-with-backoff on network errors/5xx/429.
+The embeddable widget (`apps/widget`) is built and tested — a single `<script>`-tag bundle
 (15.5KB gzipped — ⚠️ a touch over `coding.md`'s 15KB target since the preference center was added,
 see `docs/decision-log.md`'s 2026-08-15 entry) exposing
 `window.NotifyreWidget.initNotifyre({ userId, token })`: a real-time notification bell plus an
 embedded preference center (email/in-app channel toggles) over the same WebSocket connection. The
 dashboard (`apps/dashboard`) has all four planned screens built and verified against the real API
-in a real browser: connect/create-project, notifications (list + detail), analytics (stat cards +
+in a real browser: login/create-project, notifications (list + detail), analytics (stat cards +
 a delivery-over-time chart), templates (list + create/edit/delete, with a live `{{variable}}`
 substitution preview), preferences (look up a userId, edit/add/remove per-type-per-channel rules),
 and settings (list/create/revoke API keys).
@@ -31,7 +30,8 @@ and settings (list/create/revoke API keys).
 serves a deployable demo, not full feature completeness — see `docs/decision-log.md`'s 2026-08-17
 entries for the reasoning and the full list of what got cut (push, SMS, webhooks, team roles)
 versus what got built:
-- `apps/dashboard` has a real Vitest test suite (29 tests) — before this it had none.
+- `apps/dashboard` has a real Vitest test suite (29 tests at the time — now 24, see the auth note
+  above) — before this it had none.
 - **Scheduled/delayed sends**: `POST /v1/notifications` takes an optional `scheduledAt` (ISO 8601);
   `Notification.scheduledAt` had existed in the schema since Phase 0 but was never wired up until
   now. Delivery is delayed via BullMQ's own `delay` job option — no separate scheduler needed.
@@ -48,19 +48,34 @@ versus what got built:
   and Redis in parallel and reports `operational`/`degraded`; `/status` in the dashboard polls it
   every 10s and is reachable without connecting a project at all.
 
-Next: real end-user testing, then deployment targeting "demo ready" — see the roadmap notes in
-`docs/decision-log.md` for what's deliberately parked for later (push/SMS/webhooks/team roles, the
-dependency security audit, a few smaller gaps).
+**Real dashboard auth, added pre-deployment (2026-08-18).** The dashboard used to "authenticate" by
+having someone paste a project's raw API key into `localStorage` — the same secret used for the
+programmatic notification API also doubled as the only way into the control plane, and
+`POST /v1/projects` was fully public/anonymous. Both are gone: `/login` is a real email+password
+signup/login page, sessions are opaque Redis-backed tokens in a signed httpOnly cookie (not a
+library like Better Auth — see `docs/decision-log.md`'s 2026-08-18 entry for why hand-rolled), and
+creating a project now requires being logged in. This is a deliberate breaking change to the SDK's
+public surface: `Notifyre.createProject()`, `ProjectsResource.rename()`, and `ApiKeysResource` are
+removed, since a server-to-server SDK can't hold a browser session cookie — project/key
+self-management is dashboard-only now. `GET /v1/projects/me` stays API-key-authed for the SDK to
+resolve which project its key belongs to. See `docs/api-contract.md`'s Authentication and
+"Projects & API Keys" sections.
 
-One thing worth knowing up front: **creating a project requires no authentication** — `POST
-/v1/projects` works like signing up for Resend or Postmark, returning a working API key
-immediately. Managing that project's keys afterward requires a valid key for that same project, not
-a session login. This was a deliberate call, not an oversight — real session auth is an open item,
-not a scheduled one — and the dashboard's `/connect` screen uses this exact same public endpoint,
-storing the returned key in `localStorage` rather than a session cookie. A small addition during the
-Settings screen build, `GET /v1/projects/me`, lets the dashboard resolve which project an API key
-belongs to when it wasn't captured up front (the "paste an existing key" connect path). See the
-"Projects & API Keys" section of `docs/api-contract.md` for the reasoning.
+**Multi-project switcher, added 2026-08-21.** A user can always create more than one project — the
+DB never blocked it — but until now the dashboard only ever showed the first one, since
+`GET /v1/auth/me` and `ApiKeyOrSessionGuard` both hard-coded "first-owned project" server-side.
+Closed with a session-scoped "active project" pointer stored in Redis alongside the session token
+itself (never a client-supplied header), switchable via a new `POST /v1/auth/switch-project` that
+re-verifies real ownership before persisting the choice. The nav header's project name became a
+`<select>` plus a "+ New" inline create form. This also surfaced a real gap in the dashboard's own
+query caching: Notifications/Templates/Analytics/Preferences had no project scoping in their
+TanStack Query keys at all (never needed one before), which would have shown a previous project's
+cached data — or, for preferences specifically, another project's data under a coincidentally-reused
+end-user ID — after a switch. Fixed alongside the switcher itself.
+
+Next: real end-user testing, then deployment targeting "demo ready" — see the roadmap notes in
+`docs/decision-log.md` for what's deliberately parked for later (push/SMS/webhooks/team roles,
+email verification, forgot-password, the dependency security audit).
 
 ---
 
@@ -104,11 +119,16 @@ npm run db:migrate
 # 5. Get an API key — either works:
 npm run db:seed
 # → prints: API Key (copy this, it will not be shown again): nfy_test_...
+# (writes straight to the DB via Prisma, so this bypasses login entirely — good for a quick key
+# without going through the dashboard)
 #
-# ...or the real self-service endpoint, once the API is running (step 6):
-#   curl -X POST http://localhost:3001/v1/projects \
+# ...or sign up for real once the API is running (step 6), then create a project as that user:
+#   curl -c cookies.txt -X POST http://localhost:3001/v1/auth/signup \
 #     -H "Content-Type: application/json" \
-#     -d '{"name":"My Project","ownerEmail":"you@example.com"}'
+#     -d '{"email":"you@example.com","password":"a-strong-password","name":"You"}'
+#   curl -b cookies.txt -X POST http://localhost:3001/v1/projects \
+#     -H "Content-Type: application/json" \
+#     -d '{"name":"My Project"}'
 
 # 6. Start the API
 cd apps/api && npm run dev
@@ -237,18 +257,18 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 105 unit tests, mocked prisma
-      8. npm run test:e2e --workspace=@notifyre/api   # 7 e2e tests, REAL postgres+redis services
+      7. npm test --workspace=@notifyre/api           # 130 unit tests, mocked prisma
+      8. npm run test:e2e --workspace=@notifyre/api   # 15 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
     steps:
       1-3. checkout / setup-node / npm ci (same as above)
-      4. npm test --workspace=@notifyre/sdk           # 28 tests, mocked fetch
+      4. npm test --workspace=@notifyre/sdk           # 24 tests, mocked fetch
       5. npm run build --workspace=@notifyre/sdk
       6. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
       7. npm run typecheck --workspace=@notifyre/widget
       8. npm run build --workspace=@notifyre/widget
-      9. npm test --workspace=@notifyre/dashboard      # 29 tests, Vitest + jsdom
+      9. npm test --workspace=@notifyre/dashboard      # 24 tests, Vitest + jsdom
       10. npm run build --workspace=@notifyre/dashboard
 ```
 `api`'s step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw
@@ -265,15 +285,18 @@ Phase 3, 2026-08-17).
 
 ### Automated
 From `apps/api`:
-- `npm test` — 105 unit tests (services, guards, providers, the validation-error formatter — mocked
+- `npm test` — 130 unit tests (services, guards, providers, the validation-error formatter — mocked
   DB/Redis)
-- `npm run test:e2e` — 7 e2e tests against **real** Postgres + Redis (create-project →
-  send-notification flow, auth rejection, validation, templates)
+- `npm run test:e2e` — 15 e2e tests against **real** Postgres + Redis (signup → create-project →
+  send-notification flow, signup/login/session/logout, multi-project switching, auth rejection,
+  validation, templates)
 
 Both also run in CI on every push/PR to `main`.
 
-From `packages/sdk`: `npm test` — 28 unit tests (mocked `fetch`/`HttpClient`) covering every
-resource method, URL building, retry/backoff, and error normalization.
+From `packages/sdk`: `npm test` — 24 unit tests (mocked `fetch`/`HttpClient`) covering every
+resource method, URL building, retry/backoff, and error normalization. ⚠️ Down from 28 (2026-08-18)
+— `createProject()`, `apiKeys.*`, and `projects.rename()` were removed along with the auth rewrite,
+see the note near the top of this file.
 
 From `apps/widget`: `npm test` — 48 unit tests (jsdom) covering the store, the preferences store,
 the socket wrapper (mocked `socket.io-client`), DOM construction (bell/panel/preferences-view,
@@ -297,12 +320,13 @@ the socket's own echo. Pushed the gzipped bundle from 14.8KB to 15.5KB, a touch 
 glyphs instead of SVG icons for the in-panel toggle, no push/sms rows) and why the remaining
 overage was accepted rather than chased further.
 
-From `apps/dashboard`: `npm test` — 29 Vitest tests (jsdom) covering the pure logic
-(`template-variables`, `error-message`, `auth-storage`) and one component test
-(`protected-route.spec.tsx`, via a `render-with-providers` helper wrapping
-`QueryClientProvider`/`MemoryRouter`/`AuthProvider`) proving the redirect-when-unauthenticated
-behavior end-to-end. `npm run test:watch` for local dev. Added Phase 3 (2026-08-17) — before this,
-`apps/dashboard` had no automated tests at all.
+From `apps/dashboard`: `npm test` — 24 Vitest tests (jsdom) covering the pure logic
+(`template-variables`, `error-message`) and one component test (`protected-route.spec.tsx`, via a
+`render-with-providers` helper wrapping `QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mocking
+`GET /v1/auth/me`) proving the redirect-when-logged-out behavior end-to-end. `npm run test:watch`
+for local dev. Added Phase 3 (2026-08-17) — before this, `apps/dashboard` had no automated tests at
+all. ⚠️ Down from 29 (2026-08-18) — `auth-storage.spec.ts` was deleted along with `auth-storage.ts`
+itself when the dashboard moved to real session-cookie auth.
 
 It was also verified with a real browser: `npm run dev` (port 3000) alongside a running `apps/api`,
 driven with Playwright through the full connect → create-project → notifications-list (real seeded
