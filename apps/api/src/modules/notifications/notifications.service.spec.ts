@@ -1,7 +1,7 @@
 import type { Project } from '@notifyre/database';
 import { prisma } from '@notifyre/database';
 import { NotificationsService } from './notifications.service';
-import { UnprocessableError } from '../../common/errors';
+import { NotFoundError, UnprocessableError } from '../../common/errors';
 import type { SendNotificationDto } from './dto/send-notification.dto';
 
 jest.mock('@notifyre/database', () => ({
@@ -261,7 +261,7 @@ describe('NotificationsService', () => {
       (prisma.notification.findFirst as jest.Mock).mockResolvedValue(null);
 
       await expect(service.findOne('proj_1', 'missing')).rejects.toThrow(
-        UnprocessableError,
+        NotFoundError,
       );
     });
 
