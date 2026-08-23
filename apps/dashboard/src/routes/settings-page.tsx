@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/use-auth'
-import { useCurrentProject } from '@/hooks/use-current-project'
+import { ME_QUERY_KEY } from '@/hooks/use-me'
 import { useUpdateProject } from '@/hooks/use-update-project'
 import { useApiKeys, useCreateApiKey, useRevokeApiKey } from '@/hooks/use-api-keys'
 import { getErrorMessage } from '@/lib/error-message'
@@ -12,22 +13,10 @@ const buttonClass =
   'rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50'
 
 export function SettingsPage() {
-  const { auth, connect } = useAuth()
-  const needsProjectId = !auth?.projectId
-  const currentProjectQuery = useCurrentProject(needsProjectId)
-
-  useEffect(() => {
-    if (needsProjectId && currentProjectQuery.data && auth) {
-      connect({
-        ...auth,
-        projectId: currentProjectQuery.data.id,
-        projectName: currentProjectQuery.data.name,
-      })
-    }
-  }, [needsProjectId, currentProjectQuery.data, auth, connect])
-
-  const projectId = auth?.projectId ?? currentProjectQuery.data?.id
-  const projectName = auth?.projectName ?? currentProjectQuery.data?.name
+  const { project } = useAuth()
+  const queryClient = useQueryClient()
+  const projectId = project?.id
+  const projectName = project?.name
 
   const apiKeysQuery = useApiKeys(projectId)
   const createApiKey = useCreateApiKey(projectId)
@@ -55,10 +44,10 @@ export function SettingsPage() {
   function handleRename(event: FormEvent): void {
     event.preventDefault()
     const trimmed = projectNameInput.trim()
-    if (!trimmed || !auth) return
+    if (!trimmed) return
     updateProject.mutate(trimmed, {
-      onSuccess: (result) => {
-        connect({ ...auth, projectId: result.id, projectName: result.name })
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY })
       },
     })
   }
@@ -68,13 +57,6 @@ export function SettingsPage() {
       return
     }
     revokeApiKey.mutate(keyId)
-  }
-
-  if (needsProjectId && currentProjectQuery.isLoading) {
-    return <p className="text-sm text-gray-500">Loading…</p>
-  }
-  if (needsProjectId && currentProjectQuery.isError) {
-    return <p className="text-sm text-red-600">{getErrorMessage(currentProjectQuery.error)}</p>
   }
 
   return (

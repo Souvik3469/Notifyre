@@ -11,10 +11,11 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiSecurity, ApiOperation } from '@nestjs/swagger';
-import type { Project } from '@notifyre/database';
+import type { Project, User } from '@notifyre/database';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
-import { IpRateLimitGuard } from '../../common/guards/ip-rate-limit.guard';
+import { SessionGuard } from '../../common/guards/session.guard';
 import { CurrentProject } from '../../common/decorators/project.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ProjectsService } from './projects.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
@@ -26,13 +27,15 @@ export class ProjectsController {
   constructor(private readonly projectsService: ProjectsService) {}
 
   @Post()
-  @UseGuards(IpRateLimitGuard)
+  @UseGuards(SessionGuard)
+  @ApiSecurity('session')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Create a project — returns the first API key (shown once)',
+    summary:
+      'Create a project for the logged-in user — returns the first API key (shown once)',
   })
-  create(@Body() dto: CreateProjectDto) {
-    return this.projectsService.createProject(dto);
+  create(@CurrentUser() user: User, @Body() dto: CreateProjectDto) {
+    return this.projectsService.createProject(user, dto);
   }
 
   @Get('me')
@@ -46,54 +49,51 @@ export class ProjectsController {
   }
 
   @Patch(':projectId')
-  @UseGuards(ApiKeyGuard)
-  @ApiSecurity('api-key')
-  @ApiOperation({ summary: 'Rename a project (requires a valid key for it)' })
+  @UseGuards(SessionGuard)
+  @ApiSecurity('session')
+  @ApiOperation({ summary: 'Rename a project you own' })
   updateProject(
-    @CurrentProject() project: Project,
+    @CurrentUser() user: User,
     @Param('projectId') projectId: string,
     @Body() dto: UpdateProjectDto,
   ) {
-    return this.projectsService.updateProject(project, projectId, dto);
+    return this.projectsService.updateProject(user, projectId, dto);
   }
 
   @Get(':projectId/api-keys')
-  @UseGuards(ApiKeyGuard)
-  @ApiSecurity('api-key')
-  @ApiOperation({
-    summary:
-      "List a project's API keys (requires a valid key for that project)",
-  })
+  @UseGuards(SessionGuard)
+  @ApiSecurity('session')
+  @ApiOperation({ summary: "List a project's API keys (requires ownership)" })
   listApiKeys(
-    @CurrentProject() project: Project,
+    @CurrentUser() user: User,
     @Param('projectId') projectId: string,
   ) {
-    return this.projectsService.listApiKeys(project, projectId);
+    return this.projectsService.listApiKeys(user, projectId);
   }
 
   @Post(':projectId/api-keys')
-  @UseGuards(ApiKeyGuard)
-  @ApiSecurity('api-key')
+  @UseGuards(SessionGuard)
+  @ApiSecurity('session')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Generate a new API key for a project' })
+  @ApiOperation({ summary: 'Generate a new API key for a project you own' })
   createApiKey(
-    @CurrentProject() project: Project,
+    @CurrentUser() user: User,
     @Param('projectId') projectId: string,
     @Body() dto: CreateApiKeyDto,
   ) {
-    return this.projectsService.createApiKey(project, projectId, dto);
+    return this.projectsService.createApiKey(user, projectId, dto);
   }
 
   @Delete(':projectId/api-keys/:keyId')
-  @UseGuards(ApiKeyGuard)
-  @ApiSecurity('api-key')
+  @UseGuards(SessionGuard)
+  @ApiSecurity('session')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Revoke an API key immediately' })
   async revokeApiKey(
-    @CurrentProject() project: Project,
+    @CurrentUser() user: User,
     @Param('projectId') projectId: string,
     @Param('keyId') keyId: string,
   ) {
-    await this.projectsService.revokeApiKey(project, projectId, keyId);
+    await this.projectsService.revokeApiKey(user, projectId, keyId);
   }
 }

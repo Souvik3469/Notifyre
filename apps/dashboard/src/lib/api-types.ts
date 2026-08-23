@@ -1,11 +1,28 @@
 export interface CreateProjectInput {
   name: string
-  ownerEmail: string
 }
 
 export interface CreateProjectResult {
   project: { id: string; name: string; mode: string }
   apiKey: { id: string; name: string; key: string; prefix: string; createdAt: string }
+}
+
+export interface SignupInput {
+  email: string
+  password: string
+  name: string
+}
+
+export interface LoginInput {
+  email: string
+  password: string
+}
+
+export interface AuthUser {
+  id: string
+  email: string
+  name: string
+  emailVerified: boolean
 }
 
 export interface NotificationSummary {
@@ -66,6 +83,16 @@ export interface CurrentProjectResult {
   id: string
   name: string
   mode: string
+}
+
+export interface MeResult {
+  user: AuthUser
+  project: CurrentProjectResult | null
+  projects: CurrentProjectResult[]
+}
+
+export interface SwitchProjectInput {
+  projectId: string
 }
 
 export interface ApiKeySummary {

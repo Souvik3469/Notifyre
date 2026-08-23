@@ -2,12 +2,16 @@
 
 **Version:** v1
 **Base URL:** `https://api.notifyre.dev/v1` (locally: `http://localhost:3001/v1`)
-**Auth:** `Authorization: Bearer <api_key>` on all endpoints unless marked public
+**Auth:** two mechanisms — `Authorization: Bearer <api_key>` and an httpOnly session cookie (see
+Authentication below) — never both trusted on a single request. Projects/API-key management
+(dashboard-only) accepts session auth exclusively; Notifications/Templates/Preferences/Analytics
+accept *either* (API key for the SDK/webhooks, session for the dashboard's own screens), resolved by
+`ApiKeyOrSessionGuard` to the same `project` either way — see `security/guidelines.md`.
 
-> **Implementation status (Phase 1, complete):** every endpoint documented below — Notifications,
-> Projects/API-keys, Templates, User Preferences, Widget Auth, and Analytics — is built and tested.
-> One deliberate deviation from the original plan: **Projects/API-key management uses regular
-> API-key auth (self-service), not dashboard session auth** — see the Projects section below for why.
+> **Implementation status:** every endpoint documented below is built and tested. Real dashboard
+> session auth (added pre-deployment, 2026-08-18 — see `decision-log.md`) closed the one gap that
+> used to be documented here: Projects/API-key management now requires a logged-in session, not a
+> self-service API key — see the Projects section below.
 
 ---
 
@@ -21,6 +25,91 @@
 - All list endpoints support `limit` (default: 50, max: 100) and `cursor` for pagination
 - `status` values are lowercase (`"queued"`, `"delivered"`, `"failed"`, `"partially_delivered"`)
   consistently across every endpoint that returns one (send, duplicate-send, list, get-by-id).
+
+---
+
+## Authentication
+
+Added pre-deployment (2026-08-18) — real email+password accounts with server-side sessions for the
+dashboard. Hand-rolled (opaque Redis-backed session tokens in a signed httpOnly cookie), not a
+library like Better Auth — see `decision-log.md`'s 2026-08-18 entry for why. Session cookie:
+`notifyre_session`, httpOnly, `Secure` in production, `SameSite=Lax`, signed, 7-day sliding
+expiration (refreshed on every authenticated request).
+
+### `POST /v1/auth/signup`
+Create an account and start a session. **No authentication required**, rate limited by IP (10
+requests / 15 min, `IpRateLimitGuard` — same guard the old public project-bootstrap used).
+
+**Request:**
+```json
+{ "email": "dev@example.com", "password": "a-strong-password", "name": "Jane Developer" }
+```
+
+**Response — 201 Created**, and sets the session cookie:
+```json
+{ "id": "user_uuid", "email": "dev@example.com", "name": "Jane Developer", "emailVerified": false }
+```
+`409 CONFLICT` if the email is already in use. `emailVerified` always starts `false` — there's no
+verification-email flow yet (known gap, not enforced anywhere).
+
+### `POST /v1/auth/login`
+Log in and start a session. **No authentication required**, but rate limited by IP on **failed**
+attempts specifically: 10 failed attempts / 15 min → `429 RATE_LIMITED` (`AuthRateLimitGuard`),
+matching `security/guidelines.md`'s "10 failed attempts per IP per 15 min" rule.
+
+**Request:**
+```json
+{ "email": "dev@example.com", "password": "a-strong-password" }
+```
+
+**Response — 200 OK**, and sets the session cookie:
+```json
+{ "id": "user_uuid", "email": "dev@example.com", "name": "Jane Developer", "emailVerified": false }
+```
+`401 UNAUTHORIZED` with a deliberately generic `"Invalid email or password"` on any mismatch — never
+reveals whether the email or the password was wrong.
+
+### `POST /v1/auth/logout`
+End the current session. Auth: session cookie. Deletes the Redis session record and clears the
+cookie. **Response — 204 No Content.**
+
+### `GET /v1/auth/me`
+The dashboard's bootstrap call — resolves the logged-in user, their *active* project, and every
+project they own, in one round trip. Auth: session cookie.
+
+**Response — 200 OK:**
+```json
+{
+  "user": { "id": "user_uuid", "email": "dev@example.com", "name": "Jane Developer", "emailVerified": false },
+  "project": { "id": "proj_uuid", "name": "My First Project", "mode": "test" },
+  "projects": [
+    { "id": "proj_uuid", "name": "My First Project", "mode": "test" },
+    { "id": "proj_uuid_2", "name": "Second Project", "mode": "test" }
+  ]
+}
+```
+`project` is `null` only if the user hasn't created any project yet (the dashboard shows a
+"create your project" prompt in that case). Otherwise `project` is whichever one is currently
+**active** for this session — added 2026-08-21, see `POST /v1/auth/switch-project` below — defaulting
+to the first-created project (`projects[0]`) until the user explicitly switches. `projects` lists
+every project the user owns, oldest first.
+
+### `POST /v1/auth/switch-project`
+Sets which owned project is active for the current session. Auth: session cookie.
+
+**Request:**
+```json
+{ "projectId": "proj_uuid_2" }
+```
+
+**Response — 200 OK:** identical shape to `GET /v1/auth/me` (a switch behaves exactly like a fresh
+bootstrap call — `project` now reflects the new active project). `403 FORBIDDEN` if `projectId`
+doesn't exist or isn't owned by the caller — ownership is re-verified against the DB on every switch,
+never trusted from anything client-held. The active-project selection is stored server-side, in
+Redis, alongside the session token itself (`session:{token}:project`, sliding 7-day TTL matching the
+session) — not a client-supplied header or query param — so every session-authenticated
+project-scoped route (Notifications/Templates/Preferences/Analytics, via `ApiKeyOrSessionGuard`)
+picks it up automatically with no route-signature changes.
 
 ---
 
@@ -53,6 +142,11 @@
 ---
 
 ## Notifications
+
+Auth: `Authorization: Bearer <api_key>` **or** a dashboard session cookie — whichever the caller
+presents (never both on one request). The SDK/webhooks use the former; the dashboard's own
+Notifications/Templates/Preferences/Analytics screens use the latter, added 2026-08-18 alongside
+real dashboard login (`ApiKeyOrSessionGuard`) — see `decision-log.md`'s 2026-08-18 entry.
 
 ### `POST /v1/notifications`
 Send a notification. Returns immediately (202) — delivery is async.
@@ -198,7 +292,7 @@ Get a single notification with full delivery timeline.
 
 ## Templates
 
-Auth: regular `Authorization: Bearer <api_key>`, same as Notifications. Rendered email HTML is
+Auth: same as Notifications (API key or session). Rendered email HTML is
 sanitized against an allowlist at send time (`email.provider.ts`), per `security/guidelines.md` —
 both HTML injected via `{{variable}}` substitution and HTML written directly into the template are
 covered (see `email.provider.spec.ts` for the exact cases tested).
@@ -252,7 +346,7 @@ Delete a template. Returns `409 CONFLICT` if the template has been used in notif
 
 ## User Preferences
 
-Auth: regular `Authorization: Bearer <api_key>`. `PUT` invalidates `RoutingService`'s 5-minute
+Auth: same as Notifications (API key or session). `PUT` invalidates `RoutingService`'s 5-minute
 preference cache for every `notificationType` touched, so a write takes effect on the very next
 send — except a `"*"` (wildcard) write, which only clears the `"*"` cache entry itself; any specific
 `notificationType` already cached with the old wildcard value baked in can stay stale for up to 5
@@ -345,6 +439,8 @@ grouping or force an early flush; it's purely driven by the scheduler interval.
 
 ## Analytics
 
+Auth: same as Notifications (API key or session).
+
 `sent`/`delivered`/`failed` are computed from terminal-state `delivery_logs` rows only (`DELIVERED`,
 `FAILED`, `BOUNCED`) — the transient `SENDING` row that precedes each isn't counted as a separate
 event. `BOUNCED` is folded into `failed` for these aggregates rather than broken out separately.
@@ -400,27 +496,18 @@ Hourly/daily delivery counts for charting.
 
 ## Projects & API Keys
 
-> ⚠️ **Deliberate deviation from the original design.** This section originally specified
-> dashboard-session auth ("Dashboard-only — requires session auth, not API key") for every route
-> here. That's not what's built. Real session auth (Better Auth, login pages) is Phase 2 work that
-> hasn't started, and inventing throwaway session/cookie auth now — before any dashboard exists to
-> use it — would just mean redoing it later. Instead:
-> - **Creating a project is public**, like signing up for Resend or Postmark: one unauthenticated
->   call returns a working API key immediately.
-> - **Managing that project's keys afterward requires presenting a valid key for that same
->   project** (the existing `ApiKeyGuard`) — not a session cookie.
->
-> This means anyone with a valid key for project A can list/create/revoke keys for project A, but
-> never for project B — enforced by `ProjectsService`'s ownership check, not by session identity.
-> When real dashboard auth is eventually built, it can call this same API underneath a login.
+Every route here except `GET /v1/projects/me` requires a logged-in session (see Authentication
+above) — this is dashboard-only account/key management, not part of the programmatic notification
+API. `GET /v1/projects/me` is the one deliberate holdout: it stays API-key-authed for the SDK, so a
+backend integration can look up which project its own key belongs to without a human ever logging
+in. No route mixes the two auth types.
 
 ### `POST /v1/projects`
-Create a project. **No authentication required.** Creates (or reuses, by email) an owner `User`
-row, the `Project`, and a first API key — all in one call.
+Create a project owned by the logged-in user. Auth: session cookie.
 
 **Request:**
 ```json
-{ "name": "My First Project", "ownerEmail": "dev@example.com" }
+{ "name": "My First Project" }
 ```
 
 **Response — 201 Created:**
@@ -439,14 +526,14 @@ row, the `Project`, and a first API key — all in one call.
 > `apiKey.key` is returned exactly once. It cannot be retrieved again. New projects always start in
 > `test` mode (`nfy_test_` keys) — there is no endpoint yet to promote a project to `live` mode.
 >
-> Rate limited by IP (10 requests / 15 min) rather than by project, since there's no project yet at
-> the time of the call — see `IpRateLimitGuard`.
+> ⚠️ Until 2026-08-18 this was a fully public, unauthenticated endpoint (bootstrap via `ownerEmail`
+> in the body) — that's gone. Account creation now always precedes project/key creation, matching
+> how Stripe/Resend/Twilio actually work. This was a deliberate breaking change to the SDK's public
+> surface — see the Node.js SDK section of `features.md` and `decision-log.md`'s 2026-08-18 entry.
 
 ### `GET /v1/projects/me`
-Get the project associated with the current API key. Added during the dashboard's Settings screen
-build (Phase 2) — not in the original Phase 0 design — to let the dashboard resolve a `projectId` in
-the "paste an existing API key" connect flow, where none is returned up front the way it is from
-`POST /v1/projects`.
+Get the project associated with the current **API key** (not a session — see the note above). Lets
+a backend integration resolve which project its own key belongs to.
 
 **Response — 200 OK:**
 ```json
@@ -454,8 +541,7 @@ the "paste an existing API key" connect flow, where none is returned up front th
 ```
 
 ### `PATCH /v1/projects/:projectId`
-Rename a project. Added Phase 3 (2026-08-17). Auth: a valid key **for this same project** — a key
-from a different project gets `403 FORBIDDEN`, same ownership check as the API-key routes below.
+Rename a project you own. Auth: session cookie — a project you don't own gets `403 FORBIDDEN`.
 
 **Request:**
 ```json
@@ -468,11 +554,11 @@ from a different project gets `403 FORBIDDEN`, same ownership check as the API-k
 ```
 
 ### `GET /v1/projects/:projectId/api-keys`
-List API keys for a project (shows prefix + metadata, never the hash). Auth: a valid key **for
-this same project** — a key from a different project gets `403 FORBIDDEN`.
+List API keys for a project you own (shows prefix + metadata, never the hash). Auth: session
+cookie — a project you don't own gets `403 FORBIDDEN`.
 
 ### `POST /v1/projects/:projectId/api-keys`
-Generate an additional API key for a project you already hold a key for.
+Generate an additional API key for a project you own. Auth: session cookie.
 
 **Request:**
 ```json
@@ -492,7 +578,7 @@ Generate an additional API key for a project you already hold a key for.
 > `key` is returned exactly once. It cannot be retrieved again.
 
 ### `DELETE /v1/projects/:projectId/api-keys/:keyId`
-Revoke an API key immediately (sets `revokedAt`; the row isn't deleted).
+Revoke an API key immediately (sets `revokedAt`; the row isn't deleted). Auth: session cookie.
 
 ---
 
