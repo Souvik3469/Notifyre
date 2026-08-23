@@ -253,7 +253,7 @@
 <details><summary>LLD — exact boot sequence</summary><div class="inner">
 <ol>
 <li><code>NestFactory.create(AppModule)</code></li>
-<li><code>app.use(cookieParser(process.env.SESSION_SECRET))</code> — <strong>must</strong> run before the validation pipe/guards, since <code>SessionGuard</code> reads <code>request.signedCookies</code>, which only exists once <code>cookie-parser</code> middleware has run.</li>
+<li><code>app.use(cookieParser(process.env.SESSION_SECRET))</code> — <strong>must</strong> run before the validation pipe/guards, since <code>SessionGuard</code> (via <code>extractSessionToken()</code>) reads <code>request.signedCookies</code>, which only exists once <code>cookie-parser</code> middleware has run.</li>
 <li><code>app.useGlobalPipes(createGlobalValidationPipe())</code> — <code>whitelist: true, forbidNonWhitelisted: true, transform: true</code>, with a custom <code>exceptionFactory</code> that flattens class-validator's error tree into the app's <code>{error:{code,message,details}}</code> convention.</li>
 <li><code>app.useWebSocketAdapter(new IoAdapter(app))</code></li>
 <li><code>app.enableCors({ origin: CORS_ORIGINS.split(','), credentials: true })</code> — <code>credentials: true</code> is what allows the session cookie to actually be sent/received cross-origin from the dashboard's dev server.</li>
