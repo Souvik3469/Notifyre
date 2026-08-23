@@ -78,13 +78,16 @@ Novu exists as open-source but has clear gaps: inconsistent real-time delivery, 
 
 ### Explicitly Out of Scope (MVP)
 
-- Push notifications (web push / FCM) — Phase 3
-- SMS channel (Twilio) — Phase 3
-- Digest / batching — Phase 3
-- Scheduled / delayed sends — Phase 3
-- Outbound webhooks to customer endpoints — Phase 3
-- Public status page — Phase 3
-- Team members / roles beyond owner — Phase 3
+⚠️ Phase 3 (2026-08-17) shipped scoped down from this list — see `docs/decision-log.md`'s 2026-08-17
+entries. What actually landed vs. what's still not built:
+- Push notifications (web push / FCM) — Phase 3 planned, **not built** — no `push.provider.ts` exists
+- SMS channel (Twilio) — Phase 3 planned, **not built** — no `sms.provider.ts` exists
+- Digest / batching — **built** (`DigestModule`, `digest-scheduler.service.ts`, `digest.worker.ts`)
+- Scheduled / delayed sends — **built** (`scheduledAt` on `POST /v1/notifications`, BullMQ `delay`)
+- Outbound webhooks to customer endpoints — Phase 3 planned, **not built**, not yet scheduled
+- Public status page — **built** (`GET /v1/status`, public `/status` dashboard route)
+- Team members / roles beyond owner — Phase 3 planned, **not built** (`TeamMember` model exists in
+  the schema, unused by any route)
 - AI send-time optimization — Phase 4
 - Mobile SDK (iOS/Android) — future
 - Self-hostable version — future
@@ -119,7 +122,7 @@ Novu exists as open-source but has clear gaps: inconsistent real-time delivery, 
 | # | Question | Decision |
 |---|---|---|
 | 1 | Email provider: Resend vs SendGrid? | **Resend** — better DX, simple API, generous free tier |
-| 2 | Auth for dashboard: Better Auth vs Lucia vs NextAuth? | **Better Auth** — modern, self-hosted, TypeScript-native |
+| 2 | Auth for dashboard: Better Auth vs Lucia vs NextAuth? | **Better Auth** — modern, self-hosted, TypeScript-native ⚠️ superseded pre-deployment (2026-08-18): shipped as hand-rolled auth instead — bcrypt (cost 12) passwords, opaque `randomBytes(32)` session tokens in Redis behind a signed httpOnly cookie, no library dependency at all. See `docs/decision-log.md`'s 2026-08-18 entry for why. |
 | 3 | Monorepo tooling: Turborepo vs Nx? | **Turborepo** — simpler config, sufficient for this scale |
 | 4 | ORM: Prisma vs Drizzle? | **Prisma** — better DX, mature migrations, team familiarity |
 | 5 | Widget: framework or vanilla TS? | **Vanilla TS** — zero dep conflicts, small bundle, embeds cleanly |
