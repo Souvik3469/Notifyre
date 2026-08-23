@@ -970,3 +970,30 @@ SDK or dashboard code special-cased the 422, so this was safe to fix outright ra
 a known quirk — changed to `NotFoundError` (404), updated the one unit test that had pinned the old
 behavior, and made the contract doc say so explicitly instead of leaving it implicit. Full suite (130
 unit + 15 e2e) green after the change.
+
+---
+
+## 2026-08-24 — First tagged release: versioning convention, and why sdk is separate
+
+Cut the first real release: `apps/api` and `apps/dashboard` bumped from their placeholder
+`0.0.1`/`0.0.0` to `1.0.0` together, tagged `v1.0.0`, with `CHANGELOG.md` introduced to track it
+going forward. The two are versioned and tagged as one unit — a change to either one bumps both —
+because they're never deployed independently in this project's actual usage: there's no scenario
+where a customer or contributor consumes one without the other sitting behind/in-front of it, so
+a single version number answering "what does the whole product look like right now" is more useful
+than two numbers that would almost always move in lockstep anyway.
+
+`packages/sdk` is the one exception, versioned and released independently: it's the one artifact
+here actually meant to be consumed standalone (npm-published, imported into a *different*
+codebase entirely), so it needs its own semver contract with its own consumers — bumping it every
+time the dashboard's CSS changes would be noise, and a real SDK breaking change shouldn't wait on
+an unrelated dashboard release to ship.
+
+`packages/types` and `packages/database` stay at their placeholder versions — neither is published
+or consumed outside this monorepo, so there's no external contract for semver to protect.
+`apps/widget` likewise isn't independently versioned; it ships as a build artifact
+(`dist/notifyre-widget.js`) embedded via `<script>` tag, not an npm package with its own consumers.
+
+Same day: added dark mode + a shared `components/ui/` kit to the dashboard (see
+`.claude/architecture/hld.md`'s dashboard section) — no API changes, but bumped both to `1.1.0`
+per the convention above rather than leaving `apps/api` at a now-stale `1.0.0`.
