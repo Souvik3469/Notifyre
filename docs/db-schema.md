@@ -1,7 +1,6 @@
 # Database Schema — Notifyre
 
-**Version:** 1.0
-**Phase:** 0 — Discovery
+**Version:** 1.1 — current through Phase 3 (2026-08-17)'s digest/batching addition
 **Source of truth:** `packages/database/prisma/schema.prisma`
 
 ---
@@ -11,16 +10,18 @@
 ```
 users ──────────────────── team_members ─────────────── projects
                                                             │
-                          ┌─────────────────────────────────┤
-                          │                                 │
-                       api_keys                         templates
-                                                            │
-                    ┌───────────────────────────────────────┤
-                    │                                       │
-               notifications ◄──────────────────── user_preferences
-                    │
+                          ┌─────────────────────────────────┼───────────────────┐
+                          │                                 │                   │
+                       api_keys                         templates      pending_digest_items
+                                                            │                   │
+                    ┌───────────────────────────────────────┤                   │
+                    │                                       │                   │
+               notifications ◄──────────────────── user_preferences             │
+                    │       ◄──────────────────────────────────────────────────┘
                delivery_logs
 ```
+`notifications` ← `pending_digest_items` since Phase 3 (2026-08-17) — one row per individual
+notification event deferred to a digest batch, cleared once the batch's summary notification sends.
 
 ---
 
@@ -50,12 +51,21 @@ projects
   id              UUID         PK  default: gen_random_uuid()
   name            TEXT         NOT NULL
   owner_id        UUID         FK → users.id  NOT NULL
-  mode            TEXT         NOT NULL  -- 'live' | 'test'
-  default_channels TEXT[]      default: ['email', 'inapp']
+  mode            TEXT         NOT NULL  -- 'live' | 'test' (schema default 'live', but
+                                          -- ProjectsService.createProject() always passes
+                                          -- 'test' explicitly — every project created through
+                                          -- the API starts in test mode; there's no schema-level
+                                          -- default enforcing this, just app-level convention)
+  default_channels TEXT[]      -- no schema default; ProjectsService.createProject() always
+                                -- passes ['inapp'] explicitly, same pattern as `mode` above
   created_at      TIMESTAMPTZ  default: now()
   updated_at      TIMESTAMPTZ  default: now()
 
 INDEX: projects(owner_id)
+Deleting a project cascades: team_members, api_keys, templates, notifications,
+user_preferences, pending_digest_items for that project are all deleted too
+(every FK below is `onDelete: Cascade` except `Project.owner` and
+`Notification.template`, which is optional and left untouched).
 ```
 
 ---
@@ -68,7 +78,7 @@ team_members
   id          UUID         PK  default: gen_random_uuid()
   project_id  UUID         FK → projects.id  NOT NULL
   user_id     UUID         FK → users.id  NOT NULL
-  role        TEXT         NOT NULL  -- 'owner' | 'member'
+  role        TEXT         NOT NULL  default: 'member'  -- 'owner' | 'member'
   created_at  TIMESTAMPTZ  default: now()
 
 UNIQUE: (project_id, user_id)
