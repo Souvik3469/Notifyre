@@ -9,8 +9,9 @@ diverged from those original designs — and when — see
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (105 unit tests + a real e2e suite + a 29-request/50-assertion
-Postman/Newman run, CI on every push). See `docs/api-contract.md` for the full picture.
+Analytics are all implemented and tested (130 unit tests + a real 15-test e2e suite + a
+30-request/51-assertion Postman/Newman run, CI on every push). See `docs/api-contract.md` for the
+full picture.
 
 **Phase 2 — Product Surfaces, complete.** The Node.js SDK (`packages/sdk`) is built and tested —
 a full typed client (`Notifyre` class, one resource per module: `notifications`, `templates`,
@@ -170,7 +171,7 @@ Full variable list and who actually reads each one:
 | `API_PORT` | `main.ts` | `3001` | `3001` (unused — CI never boots the server, only runs tests) |
 | `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | `EmailProvider` | placeholder → email sends fail on purpose (see the Advanced test case below) | same placeholder |
 | `CORS_ORIGINS` | `main.ts` | dashboard origin | unused in CI |
-| `NODE_ROLE`, `API_KEY_SECRET` | read into config, **used nowhere else** | required to boot, but dead config — don't spend test time on them | same |
+| `NODE_ROLE`, `API_KEY_SECRET`, `DASHBOARD_URL` | read into config, **used nowhere else** | `NODE_ROLE`/`API_KEY_SECRET` required to boot (dead config); `DASHBOARD_URL` isn't even required — defaults to `http://localhost:3000` if unset. Don't spend test time on any of them | same |
 | `SESSION_SECRET` | `cookie-parser` (signs the `notifyre_session` cookie), `AuthService`/`SessionGuard` (session lookups depend on the signature verifying) | placeholder, ≥32 chars | CI placeholder — added 2026-08-22 when a missing value here first broke CI (see `docs/decision-log.md`) |
 | `DIGEST_INTERVAL_SECONDS` | `digest-scheduler.service.ts` (direct `process.env`, not `ConfigService`) | unset → defaults to 300 (5 min); lower it (e.g. 15) to actually see a digest fire during a demo | unused — no test waits on the scheduler's own tick |
 
@@ -180,13 +181,16 @@ Full variable list and who actually reads each one:
 
 ```
 npm run dev (apps/api)
-  → main.ts: ValidationPipe → Socket.io adapter → CORS → Swagger → listen(3001)
-  → app.module.ts boots infra FIRST, then feature modules:
+  → main.ts: cookie-parser (signs notifyre_session) → ValidationPipe → Socket.io adapter → CORS
+             (credentials: true, for the cookie) → Swagger (Bearer + cookie auth schemes) → listen(3001)
+  → app.module.ts boots infra FIRST, then GuardsModule, then feature modules:
       RedisModule ─┬─→ BullModule (queue backend)
                    ├─→ CacheModule (Keyv + @keyv/redis — auth cache, dedup, rate-limit, prefs cache)
                    └─→ NotificationsGateway (raw ioredis .duplicate() for pub/sub, separate from the above)
       JwtModule (global) → used by WidgetService (mint) + NotificationsGateway (verify)
-      Feature modules: Notifications, Projects, Templates, Preferences, Widget, Analytics
+      GuardsModule (@Global) → registers ApiKeyGuard/SessionGuard/ApiKeyOrSessionGuard as DI providers
+      Feature modules: Auth, Notifications, Projects, Templates, Preferences, Widget, Analytics,
+                        Digest, Status, Providers, Workers, Websocket
 ```
 
 **`prisma` (from `@notifyre/database`) is a bare singleton, not a NestJS-injected provider.** Every
@@ -397,8 +401,8 @@ prevented a second insert rather than just hiding it in the response.
 **Projects & API Keys** — after `12. Create an additional API key`, `api_keys` has two rows, same
 `project_id`. After `13. Revoke that key`, that row's `revoked_at` is now set — **not deleted**
 (matches "rotate by creating new + invalidating old, never modifying in place," applied to
-revocation too). `14. Cross-project access is forbidden` has nothing to check in Studio — it's
-`ProjectsService.assertOwnership()`, a pure in-memory comparison.
+revocation too). `14. Cross-project access is forbidden` has nothing to check in Studio — no row is created or
+changed, `ProjectsService.assertOwnership()` just looks the project up and compares `ownerId`.
 
 **Templates** — after `15. Create a template`, check `templates`: `email_html` is stored **raw**,
 exactly as sent (`<p>Hi {{firstName}}...`). Sanitization happens at *render* time, not storage —
@@ -460,7 +464,8 @@ apps/
   api/          NestJS backend — the notification engine (Phase 1, complete)
   dashboard/    Customer control plane — Vite + React (not Next.js — the original plan changed;
                 CLAUDE.md/hld.md/system-design.md are reconciled). All four planned screens built
-                and verified: connect, notifications, analytics, templates, preferences, settings
+                and verified: login (real email+password session, not the old connect-with-a-key
+                flow), notifications, analytics, templates, preferences, settings
                 (Phase 2, complete)
   widget/       Embeddable notification bell + preference center — built and tested (Phase 2, complete)
 packages/
