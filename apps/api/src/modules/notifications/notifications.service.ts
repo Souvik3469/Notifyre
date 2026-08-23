@@ -11,7 +11,7 @@ import {
   JOB_NAMES,
   type SendNotificationJobPayload,
 } from '@notifyre/types';
-import { UnprocessableError } from '../../common/errors';
+import { NotFoundError, UnprocessableError } from '../../common/errors';
 import type { SendNotificationDto } from './dto/send-notification.dto';
 
 const DEDUP_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -185,7 +185,7 @@ export class NotificationsService {
       },
     });
 
-    if (!notification) throw new UnprocessableError('Notification not found');
+    if (!notification) throw new NotFoundError('Notification');
 
     return {
       id: notification.id,
