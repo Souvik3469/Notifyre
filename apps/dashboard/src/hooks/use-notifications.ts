@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
+import { useAuth } from '@/hooks/use-auth'
 import type { ListNotificationsResult, NotificationDetail } from '@/lib/api-types'
 
 export interface NotificationsFilter {
@@ -9,8 +10,9 @@ export interface NotificationsFilter {
 }
 
 export function useNotifications(filter: NotificationsFilter = {}) {
+  const { project } = useAuth()
   return useQuery({
-    queryKey: ['notifications', filter],
+    queryKey: ['notifications', project?.id, filter],
     queryFn: async () => {
       const { data } = await apiClient.get<ListNotificationsResult>('/notifications', {
         params: filter,

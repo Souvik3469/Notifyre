@@ -1,11 +1,14 @@
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { IoAdapter } from '@nestjs/platform-socket.io';
+import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 import { createGlobalValidationPipe } from './common/global-validation-pipe';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+
+  app.use(cookieParser(process.env.SESSION_SECRET));
 
   app.useGlobalPipes(createGlobalValidationPipe());
 
@@ -25,6 +28,11 @@ async function bootstrap() {
       { type: 'apiKey', in: 'header', name: 'Authorization' },
       'api-key',
     )
+    .addCookieAuth(
+      'notifyre_session',
+      { type: 'apiKey', in: 'cookie' },
+      'session',
+    )
     .build();
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('docs', app, document);
@@ -34,4 +42,4 @@ async function bootstrap() {
   console.log(`Notifyre API running on http://localhost:${port}`);
   console.log(`API docs available at http://localhost:${port}/docs`);
 }
-bootstrap();
+void bootstrap();

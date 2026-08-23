@@ -18,6 +18,9 @@ export const configuration = () => ({
     secret: process.env.JWT_SECRET ?? '',
     expiresIn: process.env.JWT_EXPIRES_IN ?? '1h',
   },
+  session: {
+    secret: process.env.SESSION_SECRET ?? '',
+  },
   resend: {
     apiKey: process.env.RESEND_API_KEY ?? '',
     fromEmail: process.env.RESEND_FROM_EMAIL ?? '',

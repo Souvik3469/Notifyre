@@ -26,7 +26,12 @@ describe('PreferencesService', () => {
   describe('findAll', () => {
     it('returns the preferences scoped to project + user', async () => {
       (prisma.userPreference.findMany as jest.Mock).mockResolvedValue([
-        { notificationType: '*', channel: 'sms', enabled: false, frequency: 'INSTANT' },
+        {
+          notificationType: '*',
+          channel: 'sms',
+          enabled: false,
+          frequency: 'INSTANT',
+        },
       ]);
 
       const result = await service.findAll('proj_1', 'usr_1');
@@ -34,7 +39,12 @@ describe('PreferencesService', () => {
       expect(result).toEqual({
         userId: 'usr_1',
         preferences: [
-          { notificationType: '*', channel: 'sms', enabled: false, frequency: 'INSTANT' },
+          {
+            notificationType: '*',
+            channel: 'sms',
+            enabled: false,
+            frequency: 'INSTANT',
+          },
         ],
       });
       expect(prisma.userPreference.findMany).toHaveBeenCalledWith(

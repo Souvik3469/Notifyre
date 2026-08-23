@@ -45,7 +45,12 @@ describe('RoutingService', () => {
 
   it('excludes a channel the user explicitly disabled for this exact notification type', async () => {
     (prisma.userPreference.findMany as jest.Mock).mockResolvedValue([
-      { notificationType: 'order.shipped', channel: 'email', enabled: false, frequency: 'INSTANT' },
+      {
+        notificationType: 'order.shipped',
+        channel: 'email',
+        enabled: false,
+        frequency: 'INSTANT',
+      },
     ]);
 
     const result = await service.resolve('proj_1', 'usr_1', 'order.shipped', [
@@ -58,7 +63,12 @@ describe('RoutingService', () => {
 
   it('falls back to a wildcard (*) preference when no type-specific one exists', async () => {
     (prisma.userPreference.findMany as jest.Mock).mockResolvedValue([
-      { notificationType: '*', channel: 'sms', enabled: false, frequency: 'INSTANT' },
+      {
+        notificationType: '*',
+        channel: 'sms',
+        enabled: false,
+        frequency: 'INSTANT',
+      },
     ]);
 
     const result = await service.resolve('proj_1', 'usr_1', 'order.shipped', [
@@ -71,8 +81,18 @@ describe('RoutingService', () => {
 
   it('prefers the type-specific preference over a conflicting wildcard preference', async () => {
     (prisma.userPreference.findMany as jest.Mock).mockResolvedValue([
-      { notificationType: '*', channel: 'email', enabled: false, frequency: 'INSTANT' },
-      { notificationType: 'order.shipped', channel: 'email', enabled: true, frequency: 'INSTANT' },
+      {
+        notificationType: '*',
+        channel: 'email',
+        enabled: false,
+        frequency: 'INSTANT',
+      },
+      {
+        notificationType: 'order.shipped',
+        channel: 'email',
+        enabled: true,
+        frequency: 'INSTANT',
+      },
     ]);
 
     const result = await service.resolve('proj_1', 'usr_1', 'order.shipped', [
@@ -84,7 +104,12 @@ describe('RoutingService', () => {
 
   it('serves preferences from cache on a hit, skipping the DB', async () => {
     cache.get.mockResolvedValue([
-      { notificationType: 'order.shipped', channel: 'email', enabled: false, frequency: 'INSTANT' },
+      {
+        notificationType: 'order.shipped',
+        channel: 'email',
+        enabled: false,
+        frequency: 'INSTANT',
+      },
     ]);
 
     const result = await service.resolve('proj_1', 'usr_1', 'order.shipped', [
@@ -99,7 +124,12 @@ describe('RoutingService', () => {
   describe('digest frequency', () => {
     it('routes a channel with frequency=DIGEST to digest instead of immediate', async () => {
       (prisma.userPreference.findMany as jest.Mock).mockResolvedValue([
-        { notificationType: '*', channel: 'email', enabled: true, frequency: 'DIGEST' },
+        {
+          notificationType: '*',
+          channel: 'email',
+          enabled: true,
+          frequency: 'DIGEST',
+        },
       ]);
 
       const result = await service.resolve('proj_1', 'usr_1', 'order.shipped', [
@@ -112,7 +142,12 @@ describe('RoutingService', () => {
 
     it('defaults to immediate (INSTANT) when no frequency is set on the matching preference', async () => {
       (prisma.userPreference.findMany as jest.Mock).mockResolvedValue([
-        { notificationType: '*', channel: 'email', enabled: true, frequency: 'INSTANT' },
+        {
+          notificationType: '*',
+          channel: 'email',
+          enabled: true,
+          frequency: 'INSTANT',
+        },
       ]);
 
       const result = await service.resolve('proj_1', 'usr_1', 'order.shipped', [
@@ -124,7 +159,12 @@ describe('RoutingService', () => {
 
     it('a disabled channel never reaches digest even if frequency says DIGEST', async () => {
       (prisma.userPreference.findMany as jest.Mock).mockResolvedValue([
-        { notificationType: '*', channel: 'email', enabled: false, frequency: 'DIGEST' },
+        {
+          notificationType: '*',
+          channel: 'email',
+          enabled: false,
+          frequency: 'DIGEST',
+        },
       ]);
 
       const result = await service.resolve('proj_1', 'usr_1', 'order.shipped', [
@@ -136,7 +176,12 @@ describe('RoutingService', () => {
 
     it('type-specific frequency overrides a conflicting wildcard frequency', async () => {
       (prisma.userPreference.findMany as jest.Mock).mockResolvedValue([
-        { notificationType: '*', channel: 'email', enabled: true, frequency: 'DIGEST' },
+        {
+          notificationType: '*',
+          channel: 'email',
+          enabled: true,
+          frequency: 'DIGEST',
+        },
         {
           notificationType: 'order.shipped',
           channel: 'email',
