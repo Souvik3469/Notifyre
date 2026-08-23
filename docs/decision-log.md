@@ -915,3 +915,58 @@ requests, 51/51 assertions passing before committing anything.
 Also: the e2e suite briefly showed 14 failed / 1 passed mid-audit, on a run that started right as Docker's
 containers had just come back up. Re-ran once containers reported healthy — 15/15 clean. Treated as a
 one-off race against Postgres/Redis not being fully ready yet, not a regression; no code changed for it.
+
+Follow-up the same day: README's Setup section only ever documented starting `apps/api` — nothing told a
+reader how to run `apps/dashboard` at all, despite it being a first-class, tested surface since Phase 2.
+Added the missing step, verified live (booted the dashboard fresh, confirmed its Vite proxy correctly
+forwards `/api/*` to a real running API), and generalized the port-in-use troubleshooting note after
+hitting an actual `EADDRINUSE`-on-3000 collision while testing it.
+
+---
+
+## 2026-08-23 — Full doc audit: five docs checked against real code in parallel, several real gaps found
+
+Asked to verify the *rest* of the docs weren't similarly out of sync, past what the README pass already
+caught. Ran five parallel research passes — `docs/api-contract.md`, `docs/db-schema.md`,
+`docs/system-design.md`, `docs/deep-dive.html` + `docs/security-audit.md` together, and a spot-check of
+`hld.md`/`features.md`/`docs/prd.md`/`docs/competitive-analysis.md` — each one comparing the doc's claims
+against the actual current code, not just re-reading prose. Two of the five (`deep-dive.html`,
+`security-audit.md`) came back clean; `features.md` and `competitive-analysis.md` likewise clean. Real
+gaps found and fixed in the other three plus `prd.md`/`hld.md`:
+
+- **`docs/db-schema.md`**: the ERD diagram omitted `pending_digest_items` (Phase 3) entirely; the header
+  still read "Phase: 0 — Discovery" despite documenting Phase 3 content; `projects.mode`'s and
+  `default_channels`'s documented "defaults" don't actually exist at the schema level — both are set
+  explicitly by `ProjectsService.createProject()`, not a DB default, which the doc conflated; cascade-delete
+  behavior (everything under a project cascades except the owner FK and the optional template FK) wasn't
+  documented anywhere in the human-readable table section, only visible in the raw Prisma block.
+- **`docs/system-design.md`**: the component diagram never mentioned the entire session-auth subsystem
+  (`AuthModule`, `SessionGuard`, `ApiKeyOrSessionGuard`, `GuardsModule`) added 2026-08-18, nor
+  `StatusModule` (Phase 3); the Redis key schema was missing `session:{token}:project` (the 2026-08-21
+  switcher's active-project pointer) entirely, and still attributed the IP rate limiter to the old public
+  `POST /v1/projects` instead of where it actually moved to, `POST /v1/auth/signup`.
+- **`docs/prd.md`**: the "Open Questions" table still recorded the Phase 0 decision to use Better Auth for
+  dashboard sessions — the actual 2026-08-18 rewrite uses no auth library at all, hand-rolled bcrypt +
+  Redis-backed opaque tokens. Also updated the Phase 3 out-of-scope list to show what actually shipped
+  (digest, scheduled sends, status page) versus what's still not built (push, SMS, webhooks, team roles) —
+  it previously just labeled everything "Phase 3" with no resolution.
+- **`.claude/architecture/hld.md`**: two real files were missing from the `common/` section entirely —
+  `global-validation-pipe.ts` and `validation-error-formatter.ts`, which is the actual logic behind the
+  `{error:{code,message,details}}` envelope `api-contract.md` documents, not boilerplate. Also added a
+  handful of previously-omitted module-wiring files (`workers.module.ts`, `providers.module.ts`,
+  `websocket.module.ts`, the widget module's `dto/` folder) that were a pre-existing blind spot, not new
+  drift.
+- **`docs/api-contract.md`**: mostly accurate (the auth rewrite and switcher sections match the real
+  controllers/DTOs closely) — but the duplicate-idempotency-key example implied a replay always shows
+  `"delivered"`, when the real code echoes whatever the original notification's *current* status actually
+  is. Added a note. Also added the missing `RateLimitGuard` mention alongside `ApiKeyOrSessionGuard` for
+  Notifications/Templates/Preferences/Analytics.
+
+**One real code bug, not just a doc gap:** `NotificationsService.findOne()` threw `UnprocessableError`
+(422) for a missing/foreign notification — inconsistent with every other by-id lookup in the API
+(`TemplatesService.findOne()`, the API-key lookup in `ProjectsService`, both throw `NotFoundError` → 404
+for the identical case), and inconsistent with what `api-contract.md`'s error table already implied. No
+SDK or dashboard code special-cased the 422, so this was safe to fix outright rather than just document as
+a known quirk — changed to `NotFoundError` (404), updated the one unit test that had pinned the old
+behavior, and made the contract doc say so explicitly instead of leaving it implicit. Full suite (130
+unit + 15 e2e) green after the change.
