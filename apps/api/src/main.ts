@@ -8,6 +8,13 @@ import { createGlobalValidationPipe } from './common/global-validation-pipe';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  // Behind a single reverse proxy (Railway/Render/Heroku-style) in production — without this,
+  // req.ip resolves to the proxy's own address for every request, collapsing IpRateLimitGuard/
+  // AuthRateLimitGuard's per-IP buckets into one shared bucket for all real clients.
+  if (process.env.NODE_ENV === 'production') {
+    app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  }
+
   app.use(cookieParser(process.env.SESSION_SECRET));
 
   app.useGlobalPipes(createGlobalValidationPipe());
