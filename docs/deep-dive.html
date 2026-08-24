@@ -199,7 +199,7 @@
 <table>
 <tr><th>Path</th><th>Stack</th><th>Role</th></tr>
 <tr><td><code>apps/api</code></td><td>NestJS + Prisma + BullMQ + Redis + Socket.io</td><td>The engine — HTTP API, queue workers, WebSocket gateway</td></tr>
-<tr><td><code>apps/dashboard</code></td><td>Vite + React 19 + React Router 7 + TanStack Query</td><td>Customer control plane (SPA, no server runtime)</td></tr>
+<tr><td><code>apps/dashboard</code></td><td>Vite + React 19 + React Router 7 + TanStack Query + Tailwind v4</td><td>Customer control plane (SPA, no server runtime). ⚠️ 2026-08-24: dark mode + a shared <code>components/ui/</code> kit (Button, Input, Select, Table, Card, Badge) — every route now builds on this instead of inline Tailwind classes; theme toggles via <code>useTheme()</code>, persisted in <code>localStorage</code></td></tr>
 <tr><td><code>apps/widget</code></td><td>Vanilla TypeScript, esbuild</td><td>Embeddable real-time bell, &lt;16KB gzipped, zero deps</td></tr>
 <tr><td><code>packages/sdk</code></td><td>TypeScript, fetch</td><td>Node.js client wrapping the REST API, published-shape package</td></tr>
 <tr><td><code>packages/types</code></td><td>TypeScript</td><td>Shared enums + BullMQ job payload types</td></tr>
@@ -758,7 +758,7 @@ prisma.$queryRaw`
 <h3 id="dash-auth">Auth: real login/signup replacing localStorage, plus the project switcher</h3>
 <div class="filecard"><span class="path">hooks/use-auth.tsx</span><div class="purpose">Wraps a <code>GET /v1/auth/me</code> bootstrap query in React context — no client-persisted secret anywhere.</div></div>
 <div class="filecard"><span class="path">components/protected-route.tsx / require-project.tsx</span><div class="purpose">Two independent gates: "are you logged in" then "do you have a project yet."</div></div>
-<div class="filecard"><span class="path">components/project-switcher.tsx / hooks/use-switch-project.ts</span><div class="purpose">⚠️ added 2026-08-21 — a <code>&lt;select&gt;</code> over every owned project plus an inline "+ New" create form, both driving a session-persisted switch.</div></div>
+<div class="filecard"><span class="path">components/project-switcher.tsx / hooks/use-switch-project.ts</span><div class="purpose">⚠️ added 2026-08-21 — a dropdown over every owned project plus an inline "+ New" create form, both driving a session-persisted switch. Restyled 2026-08-24 onto the new <code>components/ui/</code> kit — see the dark mode / design system note below.</div></div>
 
 <details><summary>LLD</summary><div class="inner">
 <pre><code>// use-auth.tsx
@@ -784,11 +784,12 @@ useMutation({
   onSuccess: (data) =&gt; queryClient.setQueryData(['me'], data),   // writes the fresh me() shape straight
 })                                                                 // into cache — no extra refetch round trip
 
-// project-switcher.tsx
-&lt;select value={project.id} onChange={e =&gt; switchProject(e.target.value)}&gt;
+// project-switcher.tsx — ⚠️ restyled 2026-08-24 onto the new components/ui/ kit (was a raw &lt;select&gt;)
+&lt;Select value={project.id} onChange={e =&gt; switchProject(e.target.value)}&gt;
   {projects.map(p =&gt; &lt;option value={p.id}&gt;{p.name}&lt;/option&gt;)}
-&lt;/select&gt;
-// "+ New" reveals a one-field form: useCreateProject().mutate({name}, { onSuccess: r =&gt; switchProject(r.project.id) })
+&lt;/Select&gt;
+// "+ New" reveals a one-field &lt;Input&gt;/&lt;Button&gt; form (Plus icon from lucide-react):
+// useCreateProject().mutate({name}, { onSuccess: r =&gt; switchProject(r.project.id) })
 </code></pre>
 <p><code>api-client.ts</code> sets <code>withCredentials: true</code> and has <strong>no request interceptor at all</strong> — the session cookie rides along automatically because the browser owns it; there is no client-held secret to attach. The 401 response interceptor still redirects to <code>/login</code>, same shape as before, just a different target path.</p>
 <p>Note <code>POST /v1/projects</code> itself never auto-activates the project it creates — the client does that explicitly by calling <code>switchProject</code> right after a successful create. Keeping this two-step and entirely client-orchestrated avoided coupling <code>ProjectsModule</code> to <code>AuthService</code> for a behavior only the dashboard's "+ New" flow currently needs.</p>
