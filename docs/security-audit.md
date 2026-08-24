@@ -207,6 +207,12 @@ with an unhandled 500 leaking anything about internal query structure in an erro
 gap between documented and actual practice.
 
 ### 13. No `trust proxy` configuration — IP-based rate limits will silently break behind any reverse proxy
+⚠️ **Fixed 2026-08-24**, while writing the production deployment guide: `main.ts` now calls
+`app.getHttpAdapter().getInstance().set('trust proxy', 1)` when `NODE_ENV=production` — a specific
+one-hop count (Railway/Render sit behind exactly one edge proxy), never bare `true`. Verify this
+against the actual deployed proxy chain the first time a real deployment exists (a forged
+`X-Forwarded-For` test, per the Fix direction below, still hasn't been run against a live instance).
+
 **Where:** `apps/api/src/main.ts` — no `app.set('trust proxy', ...)` anywhere; confirmed no
 `Dockerfile` or deployment config exists in the repo yet either, so the real network topology this
 will run behind (per `system-design.md`'s Railway/Render plan) isn't decided.
