@@ -7,6 +7,17 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.1.2] - 2026-08-26
+
+### Fixed
+- `apps/api` now reads the platform-injected `PORT` env var before falling back to `API_PORT` —
+  Render (and similar platforms) require the app to bind to the port they assign via `PORT`, which
+  `main.ts` previously never read at all. Found while writing `docs/deployment.md`.
+
+### Added
+- `docs/deployment.md` — the actual production deployment runbook (Render + Neon + Upstash +
+  Vercel, no custom domain).
+
 ## [1.1.1] - 2026-08-26
 
 ### Fixed
