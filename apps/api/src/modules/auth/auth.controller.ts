@@ -10,7 +10,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiSecurity } from '@nestjs/swagger';
-import type { Request, Response } from 'express';
+import type { CookieOptions, Request, Response } from 'express';
 import type { User } from '@notifyre/database';
 import { AuthRateLimitGuard } from '../../common/guards/auth-rate-limit.guard';
 import { IpRateLimitGuard } from '../../common/guards/ip-rate-limit.guard';
@@ -66,7 +66,7 @@ export class AuthController {
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const token = extractSessionToken(req);
     if (token) await this.authService.logout(token);
-    res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    res.clearCookie(SESSION_COOKIE_NAME, sessionCookieAttributes());
   }
 
   @Get('me')
@@ -99,12 +99,23 @@ export class AuthController {
 
   private setSessionCookie(res: Response, token: string): void {
     res.cookie(SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      ...sessionCookieAttributes(),
       signed: true,
-      path: '/',
       maxAge: SESSION_TTL_SECONDS * 1000,
     });
   }
+}
+
+// dashboard and api are deployed on unrelated free-tier subdomains (no shared root domain to
+// lean on SameSite=Lax with), so production needs SameSite=None — which itself requires Secure.
+// Local dev stays Lax/non-Secure since it's plain http://localhost, where Secure cookies never
+// get sent at all.
+function sessionCookieAttributes(): CookieOptions {
+  const isProd = process.env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
+    path: '/',
+  };
 }
