@@ -28,21 +28,31 @@ room left for a second always-on free service in the same account.
 
 ## 1. Neon — Postgres
 
-1. Create a project at neon.tech. Note the connection string it gives you — this is your
-   `DATABASE_URL`.
+1. Create a project at neon.tech, region **Singapore (`aws-ap-southeast-1`)** — see the region note
+   below. Note the connection string it gives you — this is your `DATABASE_URL`.
 2. Nothing else to configure yet; migrations run in step 5.
 
 ## 2. Upstash — Redis
 
-1. Create a Redis database at upstash.com (choose the region closest to wherever Render ends up
-   running, to minimize latency between them).
+1. Create a Redis database at upstash.com, region **Singapore (`AWS ap-southeast-1`)**.
 2. Copy the **standard Redis connection string** (not the REST API URL — BullMQ/ioredis need the
    real Redis protocol endpoint, `rediss://...`). This is your `REDIS_URL`.
+3. Free-tier note: Upstash archives a database after 30 days of *total inactivity* (with warning
+   emails first — not a hard delete like Render Postgres). Not a concern once this is actually
+   deployed and pinged, since it'll have real ongoing traffic.
+
+**Region: pick one and use it everywhere.** Render only offers 4 regions (Oregon, Ohio, Frankfurt,
+Singapore) — pick whichever is geographically closest to you/your users, then match Neon and
+Upstash to the *same* region (both offer all 4 of Render's options). The api talks to both Postgres
+and Redis on nearly every request, so co-locating all three cuts real per-request latency; picking
+mismatched regions adds a cross-region hop to every single query. This guide uses Singapore as the
+example — swap all three if you're closer to one of the others.
 
 ## 3. Render — `apps/api`
 
-1. New Web Service → connect this GitHub repo. **Do not set a Root Directory** — leave it at the
-   repo root, since the build needs `npm` workspace commands that only work from there.
+1. New Web Service → connect this GitHub repo, region **Singapore** (match Neon/Upstash above —
+   see the region note there). **Do not set a Root Directory** — leave it at the repo root, since
+   the build needs `npm` workspace commands that only work from there.
 2. **Build Command:**
    ```bash
    npm ci && npm run build --workspace=@notifyre/types --workspace=@notifyre/database && npm run build --workspace=@notifyre/api
