@@ -7,7 +7,7 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.1.1**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.1.2**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
@@ -80,13 +80,15 @@ end-user ID — after a switch. Fixed alongside the switcher itself.
 the same day** added dashboard dark mode (toggle in the nav header, `localStorage`-persisted, no
 flash of the wrong theme on load) plus a shared `components/ui/` kit (Button, Input, Select, Table,
 Card, Badge) that every route now builds on instead of duplicating inline Tailwind classes —
-presentation-only, no API changes. **v1.1.1 (2026-08-26)** fixed two things found while planning
-the actual production deployment (Railway for `apps/api`, Neon for Postgres, Upstash for Redis,
-Cloudflare Pages for the dashboard + widget bundle — no custom domain purchased): a missing
-`trust proxy` config that would've broken per-IP rate limiting behind Railway's reverse proxy, and
-the session cookie's `SameSite`, now environment-conditional (`None` in production, since the
+presentation-only, no API changes. **v1.1.1 and v1.1.2 (both 2026-08-26)** fixed three things found
+while planning and writing up the actual production deployment (Render for `apps/api`, Neon for
+Postgres, Upstash for Redis, Vercel for the dashboard + widget bundle — no custom domain
+purchased, see [`docs/deployment.md`](docs/deployment.md) for the full runbook): a missing
+`trust proxy` config that would've broken per-IP rate limiting behind Render's reverse proxy, the
+session cookie's `SameSite`, now environment-conditional (`None` in production, since the
 dashboard and api land on unrelated free-tier domains with no shared root domain for `Lax` to rely
-on). See [`CHANGELOG.md`](CHANGELOG.md) for the full entries and `docs/decision-log.md`'s
+on), and `main.ts` not reading the platform-injected `PORT` env var Render requires the app to
+bind to. See [`CHANGELOG.md`](CHANGELOG.md) for the full entries and `docs/decision-log.md`'s
 2026-08-24 and 2026-08-26 entries for the reasoning.
 
 Next: execute [`docs/deployment.md`](docs/deployment.md) — the production runbook (Render + Neon +
@@ -265,9 +267,9 @@ report "running" before they can actually accept connections:
 ```
 No app containers — `apps/api` runs on the host via `npm run dev`, not in Docker. That's a
 deliberate scope choice (this is dev infra, not a prod deployment setup) — `docs/system-design.md`'s
-deployment section describes the actual planned production target (Railway for `apps/api`, decided
-2026-08-26, not yet executed — Render was considered and ruled out), separate from this local
-compose file.
+deployment section (and the full runbook, `docs/deployment.md`) describes the actual planned
+production target (Render for `apps/api`, finalized 2026-08-26, not yet executed — Railway was the
+initial pick, reconsidered the same day), separate from this local compose file.
 
 **Why local Postgres is on 5433, not 5432:** a native (non-Docker) Postgres was already running on
 this Mac on 5432 for something unrelated. `docker-compose.yml` remaps `5433:5432` so the container

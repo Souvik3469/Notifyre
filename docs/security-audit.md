@@ -209,7 +209,7 @@ gap between documented and actual practice.
 ### 13. No `trust proxy` configuration — IP-based rate limits will silently break behind any reverse proxy
 ⚠️ **Fixed 2026-08-24**, while writing the production deployment guide: `main.ts` now calls
 `app.getHttpAdapter().getInstance().set('trust proxy', 1)` when `NODE_ENV=production` — a specific
-one-hop count (Railway, the platform decided on 2026-08-26 — see `system-design.md`'s Deployment
+one-hop count (Render, the platform finalized 2026-08-26 — see `system-design.md`'s Deployment
 Architecture section — sits behind exactly one edge proxy), never bare `true`. Verify this against
 the actual deployed proxy chain the first time a real deployment exists (a forged
 `X-Forwarded-For` test, per the Fix direction below, still hasn't been run against a live instance).
@@ -297,7 +297,7 @@ Given severity and effort, a reasonable sequence to work through:
 6. **#4** (signup enumeration) — small code change, but the "notify the existing owner" version needs
    an actual email to be wired up.
 7. **#13** (trust proxy) — code fix landed 2026-08-24, ahead of a target actually being chosen; now
-   that Railway is the real 2026-08-26 decision, still must be verified with a real forged
+   that Render is the real 2026-08-26 decision, still must be verified with a real forged
    `X-Forwarded-For` test *before* calling any deployment done — it's invisible in local dev, so the
-   code fix alone isn't proof it's correct against Railway's actual proxy chain.
+   code fix alone isn't proof it's correct against Render's actual proxy chain.
 8. **#6, #9, #10, #11, #12, #14** — smaller, independent, can be picked off in any order.

@@ -296,35 +296,42 @@ Local Dev:
   ├── redis:7
   └── (apps run locally via turbo dev)
 
-Production — decided 2026-08-26, not yet executed (see decision-log.md's entry that day):
-  ├── apps/api          → Railway (single web service — see the NODE_ROLE note below for why
-  │                          there's no separate worker service)
-  ├── apps/dashboard     → Cloudflare Pages (static SPA, Vite build output) — no Next.js, no
-  │                          server runtime needed; the widget's dist/notifyre-widget.js ships
-  │                          alongside it from the same static host
+Production — finalized 2026-08-26, not yet executed (see decision-log.md's entries that day —
+the plan changed twice the same day, this is the final one; full runbook: docs/deployment.md):
+  ├── apps/api          → Render, on a dedicated Render account used for nothing else (single web
+  │                          service — see the NODE_ROLE note below for why there's no separate
+  │                          worker service), kept awake via an external ping (UptimeRobot hitting
+  │                          /v1/status every 10min, under Render's 15min idle threshold)
+  ├── apps/dashboard     → Vercel (static SPA, Vite build output) — no Next.js, no server runtime
+  │                          needed; the widget's dist/notifyre-widget.js ships alongside it from
+  │                          the same static host (copied into apps/dashboard/public/ pre-build)
   ├── PostgreSQL         → Neon (free tier — chosen over Render's free Postgres, which expires)
-  └── Redis              → Upstash (free tier — chosen over Render, which has no free Redis tier
-                             at all; standard Redis-protocol endpoint, works with BullMQ/ioredis
-                             as-is)
+  └── Redis              → Upstash (free tier, standard Redis-protocol endpoint, works with
+                             BullMQ/ioredis as-is — independent of whichever platform hosts
+                             apps/api, so this was never actually gated on Render vs. anything else)
 
-⚠️ Render was the original alternative candidate (see the Tech Stack table below) — ruled out
-specifically because its free web services sleep after 15min idle (killing this app's WebSocket
-connections) and it has no free managed Redis, both of which mattered for a $0-infra deploy. No
-custom domain was bought either, which forced a real code change: apps/dashboard and apps/api
-land on two unrelated free-tier domains with no shared root domain, so the session cookie's
-SameSite couldn't stay Lax in production — see auth.controller.ts's sessionCookieAttributes()
-and this same day's decision-log.md entry.
+⚠️ Railway was the initial pick, then reconsidered: Render's free-tier sleep (which would kill this
+app's WebSocket connections) turns out to be fully preventable with the keep-alive ping above — a
+service that never goes idle never tears its connections down either. The real cost of that trick,
+found while working through the numbers: Render pools 750 free instance-hours per *account*, and
+keeping one service alive 24/7 already uses ~720-744 of them, leaving ~6 hours of margin and zero
+room for a second always-on free service in the same account — hence the dedicated account, not
+reusing an existing one that already runs other services. No custom domain was bought either, which
+forced a real code change regardless of platform choice: apps/dashboard and apps/api land on two
+unrelated free-tier domains with no shared root domain, so the session cookie's SameSite couldn't
+stay Lax in production — see auth.controller.ts's sessionCookieAttributes() and decision-log.md's
+first 2026-08-26 entry.
 
 ⚠️ `NODE_ROLE` is read into config (`configuration.ts`) but nothing branches on its value yet —
 `main.ts` always boots the full Nest app (HTTP + WebSocket + BullMQ workers + the digest scheduler)
-regardless of what it's set to. That's exactly why the plan above is one Railway service, not an
+regardless of what it's set to. That's exactly why the plan above is one Render service, not an
 api/worker split — deploying a second "worker" service today would just boot a second identical
 full copy of everything, not a leaner worker-only process. Splitting them is still to be built; set
 `NODE_ROLE=all` for now (the only value that reflects what the code actually does).
 
 ⚠️ Single-instance-only for now: `digest-scheduler.service.ts`'s `@Interval` runs per-process. If
-`apps/api` is ever scaled to 2+ Railway instances, each would tick independently and could
-double-process the same digest batch — revisit before scaling horizontally.
+`apps/api` is ever scaled to 2+ instances, each would tick independently and could double-process
+the same digest batch — revisit before scaling horizontally.
 ```
 
 ---
