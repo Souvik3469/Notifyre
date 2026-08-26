@@ -30,7 +30,7 @@ async function bootstrap() {
   const config = new DocumentBuilder()
     .setTitle('Notifyre API')
     .setDescription('Notification infrastructure as a service')
-    .setVersion('1.1.1')
+    .setVersion('1.1.2')
     .addBearerAuth(
       { type: 'apiKey', in: 'header', name: 'Authorization' },
       'api-key',
@@ -44,7 +44,9 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('docs', app, document);
 
-  const port = process.env.API_PORT ?? 3001;
+  // Render/Railway/Heroku-style platforms inject PORT and require the app to bind to it —
+  // takes priority over API_PORT, which stays the local-dev/explicit-override knob.
+  const port = process.env.PORT ?? process.env.API_PORT ?? 3001;
   await app.listen(port);
   console.log(`Notifyre API running on http://localhost:${port}`);
   console.log(`API docs available at http://localhost:${port}/docs`);
