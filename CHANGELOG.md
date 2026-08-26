@@ -7,6 +7,17 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.1.1] - 2026-08-26
+
+### Fixed
+- `apps/api` now sets `trust proxy` in production — without it, `req.ip` would have resolved to
+  the reverse proxy's own address for every request once deployed, collapsing per-IP rate limits
+  into one shared bucket for every real client.
+- The session cookie's `SameSite`/`Secure` attributes are now environment-conditional instead of a
+  fixed `SameSite=Lax` — production uses `SameSite=None`/`Secure` since `apps/dashboard` and
+  `apps/api` deploy to unrelated free-tier domains with no shared root domain. See
+  `docs/decision-log.md`'s 2026-08-26 entry for the CSRF-posture tradeoff this implies.
+
 ## [1.1.0] - 2026-08-24
 
 ### Added
