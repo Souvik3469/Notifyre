@@ -208,9 +208,12 @@ gap between documented and actual practice.
 
 ### 13. No `trust proxy` configuration — IP-based rate limits will silently break behind any reverse proxy
 ⚠️ **Fixed 2026-08-24**, while writing the production deployment guide: `main.ts` now calls
-`app.getHttpAdapter().getInstance().set('trust proxy', 1)` when `NODE_ENV=production` — a specific
-one-hop count (Render, the platform finalized 2026-08-26 — see `system-design.md`'s Deployment
-Architecture section — sits behind exactly one edge proxy), never bare `true`. Verify this against
+`app.set('trust proxy', 1)` when `NODE_ENV=production` (⚠️ 2026-08-27: retyped
+`NestFactory.create<NestExpressApplication>(AppModule)` so `app.set()` is directly, safely typed —
+the original `app.getHttpAdapter().getInstance().set(...)` called `.set()` on an `any`-typed value
+and failed CI lint; same runtime behavior, just properly typed now) — a specific one-hop count
+(Render, the platform finalized 2026-08-26 — see `system-design.md`'s Deployment Architecture
+section — sits behind exactly one edge proxy), never bare `true`. Verify this against
 the actual deployed proxy chain the first time a real deployment exists (a forged
 `X-Forwarded-For` test, per the Fix direction below, still hasn't been run against a live instance).
 
