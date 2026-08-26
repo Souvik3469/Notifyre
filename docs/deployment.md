@@ -1,0 +1,153 @@
+# Production Deployment — Notifyre
+
+Decided 2026-08-26 (see `docs/decision-log.md`'s entry that day for the full reasoning behind each
+choice). Not yet executed as of this doc's writing — this is the runbook to follow, not a record of
+a live deployment. Update the ⚠️ note at the bottom once it's actually live.
+
+**No custom domain.** Every piece below runs on its platform's free subdomain. That's what forced
+the `SameSite=None` session-cookie change already shipped in `auth.controller.ts` — see the gotcha
+section below before you deploy the dashboard, or login will silently fail.
+
+---
+
+## The stack
+
+| Piece | Platform | Why |
+|---|---|---|
+| `apps/api` | **Render** (free, dedicated account, kept alive via an external ping) | Needs to be always-on for WebSocket + BullMQ workers + the digest scheduler — a sleeping instance drops every open socket |
+| Postgres | **Neon** (free) | Persistent, doesn't expire like Render's free Postgres does |
+| Redis | **Upstash** (free) | Persistent, standard Redis protocol — works with BullMQ/ioredis as-is, independent of whichever platform hosts the api |
+| `apps/dashboard` + widget bundle | **Vercel** (free) | Static SPA, no server runtime needed; the widget's `dist/notifyre-widget.js` ships alongside it |
+
+**Use a Render account that runs nothing else.** Render's 750 free instance-hours/month are pooled
+per *workspace* (= your account, for an individual plan), shared across every free service in it.
+Keeping one service alive 24/7 via pinging already uses ~720-744 of those 750 hours — there's no
+room left for a second always-on free service in the same account.
+
+---
+
+## 1. Neon — Postgres
+
+1. Create a project at neon.tech. Note the connection string it gives you — this is your
+   `DATABASE_URL`.
+2. Nothing else to configure yet; migrations run in step 5.
+
+## 2. Upstash — Redis
+
+1. Create a Redis database at upstash.com (choose the region closest to wherever Render ends up
+   running, to minimize latency between them).
+2. Copy the **standard Redis connection string** (not the REST API URL — BullMQ/ioredis need the
+   real Redis protocol endpoint, `rediss://...`). This is your `REDIS_URL`.
+
+## 3. Render — `apps/api`
+
+1. New Web Service → connect this GitHub repo. **Do not set a Root Directory** — leave it at the
+   repo root, since the build needs `npm` workspace commands that only work from there.
+2. **Build Command:**
+   ```bash
+   npm ci && npm run build --workspace=@notifyre/types --workspace=@notifyre/database && npm run build --workspace=@notifyre/api
+   ```
+3. **Start Command:**
+   ```bash
+   npm run start:prod --workspace=@notifyre/api
+   ```
+4. **Instance type:** Free.
+5. **Environment variables** — set every one of these (fresh secrets, never reused from `.env`):
+
+   | Var | Value |
+   |---|---|
+   | `NODE_ENV` | `production` |
+   | `NODE_ROLE` | `all` (the only value that does anything — see `system-design.md`'s note on why there's no separate worker service) |
+   | `DATABASE_URL` | from Neon |
+   | `REDIS_URL` | from Upstash |
+   | `JWT_SECRET`, `API_KEY_SECRET`, `SESSION_SECRET` | fresh random values each, `openssl rand -hex 32` |
+   | `JWT_EXPIRES_IN` | `1h` |
+   | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | real Resend key + a verified sending domain (or leave as placeholders if email delivery isn't needed yet — sends will fail on purpose, same as local dev) |
+   | `CORS_ORIGINS` | the Vercel production URL from step 4, e.g. `https://your-project.vercel.app` |
+   | `DASHBOARD_URL` | same as above (dead config today, but keep it accurate) |
+   | `DIGEST_INTERVAL_SECONDS` | `300` (or omit) |
+
+   Do **not** set `PORT` — Render injects it itself, and `main.ts` now reads `process.env.PORT`
+   first (fixed 2026-08-26 specifically for this; previously it only read `API_PORT`, which Render
+   never sets, so the service wouldn't have bound to the right port).
+6. Deploy. Grab the service's `https://your-service.onrender.com` URL once it's live.
+7. **Set up the keep-alive ping** — in UptimeRobot (or similar), add an HTTP(S) monitor hitting
+   `https://your-service.onrender.com/v1/status` every **10 minutes** (must stay under Render's
+   15-minute idle threshold). This is what keeps the service — and every open WebSocket connection
+   on it — from being torn down. Confirm it's actually firing (check the monitor's history) rather
+   than assuming; a silently broken monitor means the service sleeps anyway with nothing telling you.
+
+## 4. Vercel — `apps/dashboard` + widget bundle
+
+1. Build the widget once and copy its output into the dashboard's `public/` folder so it ships as a
+   static asset alongside the dashboard build:
+   ```bash
+   npm run build --workspace=@notifyre/widget
+   cp apps/widget/dist/notifyre-widget.js apps/dashboard/public/
+   ```
+   Re-run this whenever the widget changes — it's not wired into the dashboard's own build script,
+   just a manual step before each deploy that includes a widget change.
+2. New Vercel project → import this repo, **Root Directory** set to `apps/dashboard` (Vercel's root
+   directory setting works fine here, unlike Render, since Vercel's own build step runs `npm install`
+   scoped to that directory correctly for this project layout).
+3. **Build Command:** `npm run build` (resolves to `tsc -b && vite build` from `apps/dashboard`'s own
+   `package.json`).
+4. **Output Directory:** `dist`.
+5. **Environment variable** (set at build time, in Vercel's project settings — this gets baked into
+   the JS bundle, not read at runtime):
+   - `VITE_API_BASE_URL` = `https://your-service.onrender.com/v1`
+
+   Without this, the deployed dashboard falls back to `/api/v1` (only works locally, via Vite's dev
+   proxy) and every API call 404s in production.
+6. Deploy. Note the resulting `https://your-project.vercel.app` URL — go back and set it as
+   `CORS_ORIGINS`/`DASHBOARD_URL` on Render (step 3) if you haven't already, then redeploy the api
+   so CORS actually allows it.
+7. The widget bundle is now live at `https://your-project.vercel.app/notifyre-widget.js`.
+
+## 5. Run migrations (once)
+
+Point `DATABASE_URL` at the real Neon connection string locally and run:
+```bash
+npm run db:generate
+npm run db:migrate:deploy --workspace=@notifyre/database
+```
+
+## 6. Smoke test
+
+```bash
+curl https://your-service.onrender.com/v1/status
+# expect {"status":"operational",...}
+```
+Then in a real browser: sign up on the deployed dashboard → create a project → send a test
+notification via curl using the real API key it gives you → confirm it shows up in the dashboard
+and the widget socket receives it live. Check for console errors and confirm login survives a page
+reload (this is the SameSite=None cookie actually working cross-domain, not just working by luck).
+
+---
+
+## Gotchas, so you don't rediscover them the hard way
+
+- **Cross-domain cookie.** No custom domain means `apps/dashboard` (Vercel) and `apps/api` (Render)
+  are unrelated domains. The session cookie is `SameSite=None`/`Secure` in production specifically
+  because of this — see `auth.controller.ts`'s `sessionCookieAttributes()` and
+  `docs/decision-log.md`'s 2026-08-26 entry. If login silently does nothing (form submits, no
+  error, but you're not logged in), check that `CORS_ORIGINS` on Render exactly matches the Vercel
+  URL and that the request is actually going out `withCredentials: true`.
+- **One Render account, one always-on free service.** See "The stack" note above — don't add a
+  second always-on free service to the same Render account without re-checking the 750-hour math.
+- **Single-instance only for the digest scheduler.** `digest-scheduler.service.ts`'s `@Interval`
+  runs per-process. If `apps/api` is ever scaled to 2+ instances, each would tick independently and
+  could double-process the same digest batch. Not a concern on a single free instance; revisit
+  before scaling horizontally.
+- **`trust proxy`** is already set for `NODE_ENV=production` in `main.ts` (one hop, matching
+  Render's single edge proxy) — this is what makes `IpRateLimitGuard`/`AuthRateLimitGuard` see real
+  client IPs instead of Render's proxy IP. Don't remove it if you ever move off Render to a
+  multi-hop proxy setup without adjusting the hop count.
+- **Widget bundle staleness.** The `cp` step in section 4 is manual — if you change `apps/widget`'s
+  source and redeploy the dashboard without re-running it, the live embed script silently stays on
+  the old build.
+
+---
+
+⚠️ **Status: planned, not yet executed** (as of 2026-08-26). Update this line — and fill in the
+real service URLs above — once each step has actually been run against real accounts.
