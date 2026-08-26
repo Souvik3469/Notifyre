@@ -296,21 +296,35 @@ Local Dev:
   ├── redis:7
   └── (apps run locally via turbo dev)
 
-Production (Railway / Render):
-  ├── apps/api          → Web service (auto-scales)
-  ├── apps/dashboard    → Static SPA (Vite build output) on a CDN/static host — no Next.js, no server runtime needed
-  ├── worker process    → Same codebase, different entry (NODE_ROLE=worker)
-  ├── PostgreSQL        → Managed DB add-on
-  └── Redis             → Managed Redis add-on
+Production — decided 2026-08-26, not yet executed (see decision-log.md's entry that day):
+  ├── apps/api          → Railway (single web service — see the NODE_ROLE note below for why
+  │                          there's no separate worker service)
+  ├── apps/dashboard     → Cloudflare Pages (static SPA, Vite build output) — no Next.js, no
+  │                          server runtime needed; the widget's dist/notifyre-widget.js ships
+  │                          alongside it from the same static host
+  ├── PostgreSQL         → Neon (free tier — chosen over Render's free Postgres, which expires)
+  └── Redis              → Upstash (free tier — chosen over Render, which has no free Redis tier
+                             at all; standard Redis-protocol endpoint, works with BullMQ/ioredis
+                             as-is)
 
-Note: api and worker are the same codebase.
-  NODE_ROLE=api    → starts NestJS HTTP + WebSocket servers
-  NODE_ROLE=worker → starts BullMQ workers only
-  NODE_ROLE=all    → both (local dev only)
+⚠️ Render was the original alternative candidate (see the Tech Stack table below) — ruled out
+specifically because its free web services sleep after 15min idle (killing this app's WebSocket
+connections) and it has no free managed Redis, both of which mattered for a $0-infra deploy. No
+custom domain was bought either, which forced a real code change: apps/dashboard and apps/api
+land on two unrelated free-tier domains with no shared root domain, so the session cookie's
+SameSite couldn't stay Lax in production — see auth.controller.ts's sessionCookieAttributes()
+and this same day's decision-log.md entry.
 
 ⚠️ `NODE_ROLE` is read into config (`configuration.ts`) but nothing branches on its value yet —
-`main.ts` always boots the full Nest app (HTTP + WebSocket + workers) regardless of what it's set to.
-Splitting api/worker into separate deployable processes is still to be built.
+`main.ts` always boots the full Nest app (HTTP + WebSocket + BullMQ workers + the digest scheduler)
+regardless of what it's set to. That's exactly why the plan above is one Railway service, not an
+api/worker split — deploying a second "worker" service today would just boot a second identical
+full copy of everything, not a leaner worker-only process. Splitting them is still to be built; set
+`NODE_ROLE=all` for now (the only value that reflects what the code actually does).
+
+⚠️ Single-instance-only for now: `digest-scheduler.service.ts`'s `@Interval` runs per-process. If
+`apps/api` is ever scaled to 2+ Railway instances, each would tick independently and could
+double-process the same digest batch — revisit before scaling horizontally.
 ```
 
 ---
