@@ -1069,3 +1069,25 @@ names:
 Full runbook: `docs/deployment.md`. Written as a runbook to execute, not a record of something
 already live — explicitly marked "planned, not yet executed" until each step is actually run
 against real accounts.
+
+---
+
+## 2026-08-27 — CI broke on push again: the trust-proxy fix itself had an unsafe-any lint error
+
+`app.getHttpAdapter().getInstance().set('trust proxy', 1)` (added 2026-08-24) called `.set()` on
+whatever `getInstance()` returns, which is typed `any` on the default `INestApplication` generic —
+NestJS doesn't know the underlying adapter is Express unless told. Two `@typescript-eslint`
+errors (`no-unsafe-call`, `no-unsafe-member-access`), never caught locally because `npm run lint`
+wasn't re-run after that change — same class of gap as the 2026-08-22 lint-error entry above, a
+reminder to actually run lint after `main.ts` edits, not just tests.
+
+Fixed by typing the app instance instead of casting or suppressing anything:
+`NestFactory.create<NestExpressApplication>(AppModule)` exposes `app.set()` directly, safely typed,
+so the call is now just `app.set('trust proxy', 1)` — identical runtime behavior, zero unsafe
+access. Verified against the exact CI environment (`.env` moved aside, only the workflow's declared
+vars set): lint, build, 130 unit tests, 15 e2e tests all green. No version bump — pure type-safety
+fix, no behavior changed, nothing to bump.
+
+Also, per a standing instruction to check every doc for staleness after any change, however small:
+`security-audit.md`'s finding #13 quoted the old `getHttpAdapter().getInstance().set(...)` call
+verbatim — updated to the new syntax. Nothing else in the docs referenced the exact old code.
