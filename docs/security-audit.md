@@ -259,10 +259,21 @@ reasonable-by-default one. Flagging so it's a documented, deliberate choice rath
   Getting this backwards is one of the most common auth mistakes and this codebase doesn't make it.
 - **Login doesn't leak which field was wrong** (`InvalidCredentialsError`'s message is always
   identical) — signup should be held to the same standard (finding #4).
-- **CSRF is substantially mitigated already**, even without a dedicated CSRF token: the session
-  cookie is `SameSite=Lax` (blocks it from riding along on cross-site POST/PUT/DELETE), and CORS is
-  configured with an explicit origin allowlist + `credentials: true` (a malicious site can't complete
-  a credentialed cross-origin request without matching one of the configured origins).
+- **CSRF is substantially mitigated already**, even without a dedicated CSRF token — though the
+  posture changed 2026-08-26. Originally: `SameSite=Lax` blocked the cookie from riding along on
+  cross-site POST/PUT/DELETE, *and* CORS's origin allowlist + `credentials: true` independently
+  blocked a malicious site from completing a credentialed cross-origin request — two overlapping
+  layers. Production now sets `SameSite=None` instead (the dashboard and api deploy to unrelated
+  domains, so `Lax` alone doesn't survive the cross-site request — see `decision-log.md`'s
+  2026-08-26 entry), which drops one of those two layers. What's left still holds: every
+  state-changing route requires `Content-Type: application/json`, which a plain HTML form can't
+  send (only the three CORS-safelisted content types can) — so an attacker's page would need
+  `fetch`/`XHR` with a JSON body, which triggers a CORS preflight the origin allowlist rejects
+  before the browser ever sends the real request. Confirmed no `@Get()` route in this codebase has
+  a mutating side effect, so GET-based cross-site requests (which *do* still carry the cookie and
+  *aren't* preflighted) have nothing to exploit either. Net effect: still no live CSRF gap, but one
+  fewer independent layer than before — worth a dedicated CSRF token if a route ever needs to
+  accept a non-JSON content type.
 - **Secrets are never logged** — confirmed across the API-key guard, the auth service, and the
   logging guidelines being followed in practice, not just documented.
 - **The email-template XSS defense is genuinely two independent layers** (per-value escaping at
