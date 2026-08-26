@@ -1034,3 +1034,38 @@ CSRF note, `api-contract.md`, `system-design.md`'s tech-stack table, and
 `.claude/security/guidelines.md`. Implemented as one shared `sessionCookieAttributes()` helper in
 `auth.controller.ts`, used by both the cookie-setting and cookie-clearing call sites so they can't
 drift apart from each other the way the old inline-object version could have.
+
+---
+
+## 2026-08-26 (later same day) — Deployment stack finalized: Render + Neon + Upstash + Vercel
+
+Landed on the actual platforms after working through several real constraints, not just picking
+names:
+- **Render over Railway for `apps/api`**, once two objections against it were resolved: (1) its
+  free-tier sleep, worked around with an external keep-alive ping (UptimeRobot hitting
+  `/v1/status` every 10 min, comfortably under Render's 15-minute idle threshold) — this actually
+  prevents the sleep entirely rather than just shortening the cold start, since a service that
+  never goes idle never tears down its open WebSocket connections either; (2) "Render has no free
+  Redis," which turned out to be moot — Redis was always going to be Upstash, an independent
+  service reached over a connection string, unrelated to which platform hosts the api.
+- **A real cost of the ping trick, worth recording honestly:** Render's 750 free instance-hours are
+  pooled per *workspace* (= account, for an individual plan), shared across every free service in
+  it. Keeping one service alive 24/7 uses ~720-744 of those 750 hours by itself — leaving ~6 hours
+  of margin in a 31-day month, and zero room for a second always-on free service in the same
+  account. This is why `apps/api` is deploying under a **dedicated new Render account**, not the
+  existing one that already has 3 other APIs (one of which turned out to likely have a broken
+  keep-alive ping of its own — its billing page showed only 3 of 750 hours used despite supposedly
+  running 24/7, which doesn't add up and points at the ping not actually working, a separate issue
+  from this decision).
+- **Vercel for `apps/dashboard`**, no functional difference from the earlier Cloudflare Pages plan
+  — same static-SPA deploy shape, same `VITE_API_BASE_URL` build-time env var requirement, same
+  "ships the widget bundle from `public/`" approach.
+- **Found and fixed a real deploy-blocker while writing the runbook:** `main.ts` only ever read
+  `API_PORT`, never the `PORT` env var Render (and most platform-as-a-service hosts) inject and
+  require the app to bind to. Without this fix the service would have deployed but Render's health
+  checks would never have found it listening on the right port. Fixed to check `PORT` first,
+  `API_PORT` second, `3001` last — bumped to `1.1.2`.
+
+Full runbook: `docs/deployment.md`. Written as a runbook to execute, not a record of something
+already live — explicitly marked "planned, not yet executed" until each step is actually run
+against real accounts.

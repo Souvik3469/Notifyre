@@ -89,9 +89,10 @@ dashboard and api land on unrelated free-tier domains with no shared root domain
 on). See [`CHANGELOG.md`](CHANGELOG.md) for the full entries and `docs/decision-log.md`'s
 2026-08-24 and 2026-08-26 entries for the reasoning.
 
-Next: real end-user testing, then deployment targeting "demo ready" — see the roadmap notes in
-`docs/decision-log.md` for what's deliberately parked for later (push/SMS/webhooks/team roles,
-email verification, forgot-password, the dependency security audit).
+Next: execute [`docs/deployment.md`](docs/deployment.md) — the production runbook (Render + Neon +
+Upstash + Vercel, no custom domain), decided 2026-08-26 but not yet run — then real end-user
+testing. See the roadmap notes in `docs/decision-log.md` for what's deliberately parked for later
+(push/SMS/webhooks/team roles, email verification, forgot-password, the dependency security audit).
 
 ---
 
