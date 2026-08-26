@@ -33,8 +33,12 @@ accept *either* (API key for the SDK/webhooks, session for the dashboard's own s
 Added pre-deployment (2026-08-18) — real email+password accounts with server-side sessions for the
 dashboard. Hand-rolled (opaque Redis-backed session tokens in a signed httpOnly cookie), not a
 library like Better Auth — see `decision-log.md`'s 2026-08-18 entry for why. Session cookie:
-`notifyre_session`, httpOnly, `Secure` in production, `SameSite=Lax`, signed, 7-day sliding
-expiration (refreshed on every authenticated request).
+`notifyre_session`, httpOnly, signed, 7-day sliding expiration (refreshed on every authenticated
+request). `Secure`/`SameSite` are environment-conditional (⚠️ 2026-08-26): `Secure: false`,
+`SameSite=Lax` in dev (plain `http://localhost`, where `Secure` cookies never get sent);
+`Secure: true`, `SameSite=None` in production, since `apps/dashboard` and `apps/api` deploy to
+unrelated domains with no shared root domain — `SameSite=Lax` only survives across subdomains of
+the *same* site, and neither app is on a custom domain. See `decision-log.md`'s 2026-08-26 entry.
 
 ### `POST /v1/auth/signup`
 Create an account and start a session. **No authentication required**, rate limited by IP (10

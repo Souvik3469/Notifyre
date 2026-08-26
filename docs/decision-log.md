@@ -997,3 +997,40 @@ or consumed outside this monorepo, so there's no external contract for semver to
 Same day: added dark mode + a shared `components/ui/` kit to the dashboard (see
 `.claude/architecture/hld.md`'s dashboard section) — no API changes, but bumped both to `1.1.0`
 per the convention above rather than leaving `apps/api` at a now-stale `1.0.0`.
+
+---
+
+## 2026-08-26 — Production deployment plan, and the SameSite cookie tradeoff it forced
+
+Worked out the actual production deployment: `apps/api` on Railway, Postgres on Neon, Redis on
+Upstash (all free or near-free at this app's scale), `apps/dashboard` + the widget bundle on
+Cloudflare Pages. Also fixed a real gap found while writing the guide: `main.ts` had no
+`trust proxy` config — security-audit finding #13 — so every request's `req.ip` would have
+resolved to the reverse proxy's own address in production, collapsing `IpRateLimitGuard`/
+`AuthRateLimitGuard`'s per-IP buckets into one shared bucket for every real client. Fixed with
+`app.set('trust proxy', 1)`, gated to `NODE_ENV=production` (a specific one-hop count, never bare
+`true`, which would let a client forge `X-Forwarded-For` and bypass the limit entirely).
+
+**The bigger decision:** not buying a custom domain for this deployment (cost, and it's a
+portfolio project, not a paying product yet) means `apps/dashboard` (Cloudflare Pages) and
+`apps/api` (Railway) end up on two unrelated free-tier domains — no shared root domain to lean on
+`SameSite=Lax` for, since `Lax` only survives cross-site requests between subdomains of the *same*
+site. Two ways to fix this: buy a domain and put both services under subdomains of it (cleanest,
+deferred — this can be revisited later with zero code changes if a domain gets bought), or make
+`SameSite` environment-conditional and switch production to `SameSite=None` (requires `Secure:
+true`, which was already conditional on `NODE_ENV=production`). Chose the second, explicitly to
+avoid the domain cost right now.
+
+This does remove one of the two independent CSRF-mitigation layers `security-audit.md` had
+credited (`SameSite=Lax` blocking cross-site state-changing requests from ever carrying the
+cookie). Checked what's left before accepting the tradeoff: every mutating route in this API
+requires `Content-Type: application/json`, which a plain HTML form cannot send — only `fetch`/XHR
+can, and a JSON body triggers a CORS preflight that the existing origin allowlist already rejects
+for any non-configured origin. Confirmed no `@Get()` route has a mutating side effect either, so
+the one request type that *does* still ride along un-preflighted (simple cross-site GETs) has
+nothing to exploit. Net: still no live CSRF gap, but explicitly one layer thinner than before —
+recorded as a real (if currently inert) risk, not swept under the rug, in `security-audit.md`'s
+CSRF note, `api-contract.md`, `system-design.md`'s tech-stack table, and
+`.claude/security/guidelines.md`. Implemented as one shared `sessionCookieAttributes()` helper in
+`auth.controller.ts`, used by both the cookie-setting and cookie-clearing call sites so they can't
+drift apart from each other the way the old inline-object version could have.
