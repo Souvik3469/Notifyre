@@ -1141,3 +1141,11 @@ Two things surfaced immediately:
 Neither of these was a code bug — both were missing deployment-config artifacts that only surface
 once a real Vercel deploy actually runs, which is exactly why `docs/deployment.md`'s runbook exists
 rather than trusting memory of "what should work."
+
+One more small one running the migration step for real: the runbook said "point `DATABASE_URL` at
+the real Neon connection string" without a concrete quoted example, and Neon connection strings
+always include a query string with an unquoted `&` (`?sslmode=require&channel_binding=require`) —
+typed inline before the command the way the guide implied, zsh parses that `&` as a background-job
+operator (`zsh: parse error near '&''`), not a real syntax problem with the npm command itself.
+Reproduced the exact error locally before fixing. Doc now shows the quoted form directly instead of
+describing it in prose.
