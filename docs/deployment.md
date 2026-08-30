@@ -146,9 +146,13 @@ example — swap all three if you're closer to one of the others.
 
 Point `DATABASE_URL` at the real Neon connection string locally and run:
 ```bash
-npm run db:generate
-npm run db:migrate:deploy --workspace=@notifyre/database
+DATABASE_URL="<your-full-neon-connection-string>" npm run db:generate
+DATABASE_URL="<your-full-neon-connection-string>" npm run db:migrate:deploy --workspace=@notifyre/database
 ```
+**Quote the URL.** Neon connection strings include a query string like
+`?sslmode=require&channel_binding=require` — the unquoted `&` gets parsed by zsh/bash as a
+background-job operator instead of literal text (`zsh: parse error near '&''`), not a real syntax
+error in the command itself.
 
 ## 6. Smoke test
 
