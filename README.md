@@ -7,11 +7,11 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.4.0**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.4.1**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (137 unit tests + a real 19-test e2e suite + a
+Analytics are all implemented and tested (144 unit tests + a real 19-test e2e suite + a
 30-request/51-assertion Postman/Newman run, CI on every push). See `docs/api-contract.md` for the
 full picture.
 
@@ -126,6 +126,16 @@ renders the landing page unconditionally — reversing the earlier "logged-in vi
 lands on `/notifications`" behavior so the logo actually shows the landing page rather than
 bouncing straight back into the app. See `docs/decision-log.md`'s 2026-08-30 "Visible login state"
 entry.
+
+**v1.4.1, next day** — the v1.4.0 reversal above had a real side effect: Google's OAuth callback
+redirected to the bare dashboard root on success, which now shows the landing page (with its own
+"Log in" CTA) even to an already-logged-in visitor — a fresh login looked like it hadn't worked.
+Fixed the redirect target (`/notifications`, matching the email/password flow), then closed the
+same failure mode everywhere else it could recur: the landing page's CTAs now check real auth
+state, and `/login` redirects away if a session already exists instead of showing the form again.
+Added this codebase's first controller-level unit test (`auth.controller.spec.ts`) plus dashboard
+component tests for both pages, so this exact class of bug has real regression coverage. See
+`docs/decision-log.md`'s 2026-08-31 entry.
 
 Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
 [`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
@@ -335,7 +345,7 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 137 unit tests, mocked prisma
+      7. npm test --workspace=@notifyre/api           # 144 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 19 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
@@ -346,7 +356,7 @@ jobs:
       6. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
       7. npm run typecheck --workspace=@notifyre/widget
       8. npm run build --workspace=@notifyre/widget
-      9. npm test --workspace=@notifyre/dashboard      # 27 tests, Vitest + jsdom
+      9. npm test --workspace=@notifyre/dashboard      # 31 tests, Vitest + jsdom
       10. npm run build --workspace=@notifyre/dashboard
 ```
 `api`'s step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw
@@ -363,8 +373,8 @@ Phase 3, 2026-08-17).
 
 ### Automated
 From `apps/api`:
-- `npm test` — 137 unit tests (services, guards, providers, the validation-error formatter — mocked
-  DB/Redis)
+- `npm test` — 144 unit tests (services, guards, providers, the validation-error formatter, one
+  controller (`auth.controller.ts`, the only one with real branching logic) — mocked DB/Redis)
 - `npm run test:e2e` — 19 e2e tests against **real** Postgres + Redis (signup → create-project →
   send-notification flow, signup/login/session/logout, multi-project switching, Google OAuth
   redirect failure paths, auth rejection, validation, templates)
@@ -399,13 +409,15 @@ the socket's own echo. Pushed the gzipped bundle from 14.8KB to 15.5KB, a touch 
 glyphs instead of SVG icons for the in-panel toggle, no push/sms rows) and why the remaining
 overage was accepted rather than chased further.
 
-From `apps/dashboard`: `npm test` — 27 Vitest tests (jsdom) covering the pure logic
-(`template-variables`, `error-message`) and one component test (`protected-route.spec.tsx`, via a
-`render-with-providers` helper wrapping `QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mocking
-`GET /v1/auth/me`) proving the redirect-when-logged-out behavior end-to-end. `npm run test:watch`
-for local dev. Added Phase 3 (2026-08-17) — before this, `apps/dashboard` had no automated tests at
-all. ⚠️ Down from 29 (2026-08-18) — `auth-storage.spec.ts` was deleted along with `auth-storage.ts`
-itself when the dashboard moved to real session-cookie auth.
+From `apps/dashboard`: `npm test` — 31 Vitest tests (jsdom) covering the pure logic
+(`template-variables`, `error-message`) and five component tests, all via the same
+`render-with-providers` helper (`QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mocking
+`GET /v1/auth/me`): `protected-route.spec.tsx` (redirect-when-logged-out), `profile-menu.spec.tsx`
+(open/reveal/logout), and `landing-page.spec.tsx`/`login-page.spec.tsx` (added 2026-08-31 —
+CTAs and redirect behavior actually reflect real auth state, not just the logged-out case).
+`npm run test:watch` for local dev. Added Phase 3 (2026-08-17) — before this, `apps/dashboard` had
+no automated tests at all. ⚠️ Down from 29 (2026-08-18) — `auth-storage.spec.ts` was deleted along
+with `auth-storage.ts` itself when the dashboard moved to real session-cookie auth.
 
 It was also verified with a real browser (Phase 2, pre-auth-rewrite — see the note above for what
 "connect" and "paste an existing key" became on 2026-08-18): `npm run dev` (port 3000) alongside a
