@@ -9,6 +9,7 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags, ApiOperation, ApiSecurity } from '@nestjs/swagger';
@@ -32,6 +33,8 @@ import { SwitchProjectDto } from './dto/switch-project.dto';
 @ApiTags('Auth')
 @Controller('v1/auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
     private readonly authService: AuthService,
     private readonly configService: ConfigService,
@@ -119,6 +122,17 @@ export class AuthController {
         err instanceof AppException
           ? err.code.toLowerCase()
           : 'google_auth_failed';
+      // AppException failures (invalid state, Google rejected the exchange, unverified email)
+      // are already logged with full detail inside handleGoogleCallback() itself. Anything else
+      // reaching here is genuinely unexpected — log it here too, since it'd otherwise vanish
+      // with zero trace (this redirect is the end of the road, nothing rethrows to
+      // AllExceptionsFilter).
+      if (!(err instanceof AppException)) {
+        this.logger.error(
+          'Unhandled error in Google OAuth callback',
+          err instanceof Error ? err.stack : String(err),
+        );
+      }
       res.redirect(this.dashboardLoginError(code));
     }
   }

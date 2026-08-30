@@ -198,7 +198,12 @@ describe('AuthService', () => {
     });
 
     function mockFetchSequence(
-      ...responses: Array<{ ok: boolean; json: () => unknown }>
+      ...responses: Array<{
+        ok: boolean;
+        status?: number;
+        json: () => unknown;
+        text?: () => Promise<string>;
+      }>
     ) {
       const fn = jest.fn();
       for (const response of responses) fn.mockResolvedValueOnce(response);
@@ -217,12 +222,34 @@ describe('AuthService', () => {
 
     it('rejects when the token exchange with Google fails', async () => {
       redis.get.mockResolvedValue('1');
-      mockFetchSequence({ ok: false, json: () => ({}) });
+      mockFetchSequence({
+        ok: false,
+        status: 400,
+        json: () => ({}),
+        text: () => Promise.resolve('{"error":"invalid_grant"}'),
+      });
 
       await expect(
         service.handleGoogleCallback('some-code', 'good-state'),
       ).rejects.toThrow(UnauthorizedError);
       expect(redis.del).toHaveBeenCalledWith('oauth:google:state:good-state');
+    });
+
+    it('rejects when the Google userinfo fetch fails', async () => {
+      redis.get.mockResolvedValue('1');
+      mockFetchSequence(
+        { ok: true, json: () => ({ access_token: 'gtok' }) },
+        {
+          ok: false,
+          status: 401,
+          json: () => ({}),
+          text: () => Promise.resolve('{"error":"invalid_token"}'),
+        },
+      );
+
+      await expect(
+        service.handleGoogleCallback('some-code', 'good-state'),
+      ).rejects.toThrow(UnauthorizedError);
     });
 
     it('rejects an unverified Google account email', async () => {
