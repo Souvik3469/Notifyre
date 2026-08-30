@@ -1385,3 +1385,52 @@ browser-automation tool was available in this environment (checked for a Playwri
 tool and an installed `playwright` package; neither was present). Verified instead via `tsc -b` +
 `vite build` succeeding, both dev servers responding to a plain `curl`, and the new component tests
 exercising the actual interaction — noted here plainly rather than claimed as a full browser check.
+
+---
+
+## 2026-08-31 — The v1.4.0 redirect reversal broke Google login's own success redirect
+
+The user tried Google login again and reported: after logging in, it lands somewhere that still
+shows a "Log in" button — looking like the login hadn't taken effect. Root cause was exactly the
+kind of coupling the previous day's reversal risked: `googleCallback()`'s success path
+(`auth.controller.ts`) redirects to `this.configService.get('dashboardUrl') ?? '/'` — the bare
+dashboard root, with no path. Before v1.4.0, `/` auto-redirected a logged-in visitor to
+`/notifications`, so this was a perfectly good target. After v1.4.0 made `/` render the landing
+page unconditionally (so the nav logo could show it), the exact same redirect now dumps a
+freshly-logged-in user onto the marketing page — whose nav still says "Log in", since it never
+checked auth state. The email/password login flow never hit this, because `login-page.tsx`
+navigates to `/notifications` explicitly on success; only the Google flow's server-side redirect
+depended on `/`'s old auto-redirect behavior.
+
+**Given the user explicitly asked to close this whole class of issue ("fix all such issues... no
+more such kinda issues"), did a full audit of every place auth state and navigation intersect,**
+not just the one reported symptom:
+
+1. **Fixed the actual bug**: `googleCallback()`'s success redirect now targets
+   `${dashboardUrl}/notifications` explicitly, matching what `login-page.tsx` already does for
+   email/password. One-line fix, but it's the one that shipped broken, so it got this codebase's
+   first controller-level unit test (`auth.controller.spec.ts`) — every other controller here is
+   thin enough to leave to e2e coverage, but this one has three real redirect-target branches
+   (success / cancelled / failed) entirely inside the controller, which e2e can't easily exercise
+   for the success path without mocking Google's real token endpoint.
+2. **Landing page made auth-aware**: `Nav`, `Hero`, and `FinalCta` now check `useAuth()` and show
+   "Go to dashboard" (→ `/notifications`) instead of "Log in"/"Get started" when a session already
+   exists. This means even if something else redirects a logged-in user to `/` in the future, the
+   page itself won't show stale unauthenticated CTAs — the bug class is closed at the page level,
+   not just patched at its one known trigger.
+3. **`/login` redirects away if already authenticated**: previously, revisiting `/login` with an
+   active session (back button, stale bookmark, a second tab) still rendered the login form —
+   same failure mode, different entry point. Now redirects to `/notifications`, matching how
+   `ProtectedRoute` already redirects the opposite direction.
+
+Added `apps/dashboard/src/routes/landing-page.spec.tsx` and `login-page.spec.tsx` (new — no route
+component had its own spec file before this), which needed `test/setup.ts` to gain a `matchMedia`
+stub (jsdom doesn't implement it; `ThemeProvider` calls it on mount to resolve the "system" theme,
+and neither page's tree had been rendered in a test before, so the gap was never hit).
+`apps/api`: 144 unit (was 137, +7 for `auth.controller.spec.ts`) / 19 e2e, unchanged and still
+green. `apps/dashboard`: 31 (was 27, +2 login-page, +2 landing-page).
+
+No live browser click-through this round either, for the same reason as the day before (no
+browser-automation tool available) — verified via the full test/build suite plus the new
+component and controller tests, which exercise the actual code paths involved rather than a visual
+approximation of them.
