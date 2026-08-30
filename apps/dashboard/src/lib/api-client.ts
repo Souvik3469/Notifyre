@@ -12,7 +12,12 @@ export const apiClient = axios.create({ baseURL: BASE_URL, withCredentials: true
 apiClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
-    if (axios.isAxiosError(error) && error.response?.status === 401) {
+    // A 401 from /auth/me just means "not logged in" — expected on every public page (/, /status)
+    // for a logged-out visitor, not a reason to force-navigate. Only an authenticated-route call
+    // 401ing (session expired mid-use) should hard-redirect; ProtectedRoute already handles the
+    // "never logged in" case declaratively via React Router.
+    const isMeCheck = axios.isAxiosError(error) && error.config?.url?.includes('/auth/me')
+    if (axios.isAxiosError(error) && error.response?.status === 401 && !isMeCheck) {
       if (location.pathname !== '/login') location.assign('/login')
     }
     return Promise.reject(error)
