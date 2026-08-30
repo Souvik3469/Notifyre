@@ -113,15 +113,23 @@ describe('Notifyre API (e2e)', () => {
   });
 
   describe('auth: Google OAuth redirect endpoints', () => {
-    it('redirects to the dashboard login with an error when Google is not configured', async () => {
-      // Real integration behavior in this environment: no GOOGLE_CLIENT_ID/SECRET is set (see
-      // .env.example), so this exercises the actual "not configured" path, not a mocked one.
+    it('redirects to Google when configured, or to the dashboard login with an error when not', async () => {
+      // Deliberately environment-agnostic: GOOGLE_CLIENT_ID may or may not be set depending on
+      // whether the machine running this has real Google credentials in .env (CI never does) —
+      // this asserts whichever real behavior is actually correct for the current environment,
+      // rather than hardcoding one and breaking the moment someone adds real credentials locally.
       const res = await request(app.getHttpServer())
         .get('/v1/auth/google')
         .expect(302);
-      expect(res.headers.location).toContain(
-        '/login?error=google_not_configured',
-      );
+      if (process.env.GOOGLE_CLIENT_ID) {
+        expect(res.headers.location).toContain(
+          'https://accounts.google.com/o/oauth2/v2/auth',
+        );
+      } else {
+        expect(res.headers.location).toContain(
+          '/login?error=google_not_configured',
+        );
+      }
     });
 
     it('redirects to the dashboard login with an error when Google reports the user declined consent', async () => {
