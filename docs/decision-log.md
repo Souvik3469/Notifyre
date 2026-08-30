@@ -1149,3 +1149,42 @@ typed inline before the command the way the guide implied, zsh parses that `&` a
 operator (`zsh: parse error near '&''`), not a real syntax problem with the npm command itself.
 Reproduced the exact error locally before fixing. Doc now shows the quoted form directly instead of
 describing it in prose.
+
+---
+
+## 2026-08-30 (later same day) — Public landing page added; app used to open straight to /login
+
+Requested once the app was actually live: `/` had no public-facing page at all, it always
+redirected to `/login` (the route only existed nested inside `ProtectedRoute`, which redirects
+anything unauthenticated). Closed by making `/` its own top-level route, backed by a `HomeRoute`
+component (defined inline in `App.tsx`) that branches on auth state: logged-in still goes to
+`/notifications` exactly as before, logged-out now renders the new `LandingPage`.
+
+**Content scope, decided upfront rather than guessed at:** hero, a real code snippet, a feature
+grid pulled from the actual built feature set (real-time bell, preference routing, dedup/rate
+limiting, digest batching, delivery analytics, multi-project), a how-it-works strip, and a final
+CTA — deliberately no pricing tiers, no testimonials, no customer logos, since this is a portfolio
+project with no real customers and fabricating any of those would be dishonest rather than just
+incomplete.
+
+**Design research**: read three real SaaS landing pages for structure/tone before writing any
+layout — Novu (a direct competitor named in `CLAUDE.md`), Resend, and Linear. Took the useful bones
+(hero → concrete code example → feature highlights → how-it-works → CTA, short punchy copy over
+marketing fluff) and explicitly dropped the parts that only make sense with a real customer base
+(logos, testimonials, compliance badges) — not a copy of any one of them.
+
+**Built entirely on the existing design system** — `components/ui/`'s `Card` and `Button`,
+`index.css`'s CSS-variable tokens (so dark mode works with zero new code), `lucide-react` icons
+already a dependency since the dark-mode work. No new dependencies, no parallel design system for
+the marketing page vs. the app.
+
+**One real mistake caught before it shipped**: first draft used `<Button asChild><Link>...</Link></Button>`,
+a Radix-style polymorphic pattern this codebase's `Button` component doesn't actually support — it
+always renders a literal `<button>`, so this would have nested an `<a>` inside a `<button>` (invalid
+HTML) and broken navigation. Fixed by using the already-exported `buttonVariants()` helper directly
+on `<Link>` instead, which is exactly what it exists for — no new component API invented.
+
+Verified live in a real browser, both themes: screenshotted light and dark, confirmed zero console
+errors, confirmed the "Get started free" CTA actually navigates to `/login`. `npm run build`
+(`tsc -b` included) and `npm test` (24/24) both green. Bumped to `1.2.0` (minor — a new user-facing
+page, not a fix) per the existing versioning convention.
