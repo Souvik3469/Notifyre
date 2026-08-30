@@ -7,6 +7,15 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.4.2] - 2026-08-31
+
+### Fixed
+- `layout.tsx`'s nav header used `justify-between` to pin the utility group (Status, project
+  switcher, theme toggle, profile menu) to the right edge — which meant the gap between
+  "Settings" (last nav link) and "Status" could shrink to nothing at narrower viewport widths.
+  Now the row guarantees a minimum gap (`gap-8` on the row, `ml-auto` on the utility group instead
+  of `justify-between`), so the two groups never visually run together.
+
 ## [1.4.1] - 2026-08-31
 
 ### Fixed
