@@ -107,7 +107,13 @@ export class AuthController {
         state,
       );
       this.setSessionCookie(res, token);
-      res.redirect(this.configService.get<string>('dashboardUrl') ?? '/');
+      // /notifications, not the bare dashboardUrl root: "/" is the public marketing landing page
+      // (renders unconditionally, even for a logged-in visitor — see the dashboard's App.tsx), so
+      // redirecting there after a successful login would land the user back on a page with its
+      // own "Log in" CTA, looking like the login never took effect. Matches exactly where
+      // login-page.tsx's own email/password flow navigates on success.
+      const dashboardUrl = this.configService.get<string>('dashboardUrl') ?? '';
+      res.redirect(`${dashboardUrl}/notifications`);
     } catch (err) {
       const code =
         err instanceof AppException
