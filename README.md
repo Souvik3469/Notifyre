@@ -7,7 +7,7 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.3.0**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.3.1**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
@@ -108,6 +108,13 @@ auto-linking to an existing account by email or creating one. See `docs/decision
 the way (adding `IpRateLimitGuard` to the new redirect endpoint shared signup's rate-limit budget
 and broke the e2e suite's own signup tests — fixed by leaving it unguarded, see
 `security-audit.md`'s finding #15 for why).
+
+**v1.3.1, same day** — the first real Google login attempt 400'd: Google's actual callback carries
+extra query params (`iss`, `scope`, `authuser`, `prompt`) beyond `code`/`state`/`error`, which the
+global `ValidationPipe`'s `forbidNonWhitelisted: true` rejected outright. Fixed with a per-route
+`ValidationPipe({ whitelist: true, transform: true })` override on the callback route alone, rather
+than hardcoding Google's exact field set. See `docs/decision-log.md`'s 2026-08-30 "later same day"
+entry.
 
 Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
 [`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the

@@ -7,6 +7,16 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.3.1] - 2026-08-30
+
+### Fixed
+- The first real Google login attempt 400'd with `VALIDATION_ERROR` — Google's actual OAuth
+  callback carries extra query params (`iss`, `scope`, `authuser`, `prompt`) beyond
+  `code`/`state`/`error`, which the global `ValidationPipe`'s `forbidNonWhitelisted: true` rejected
+  outright. Fixed with a per-route `ValidationPipe({ whitelist: true, transform: true })` override
+  on `GET /v1/auth/google/callback` alone, rather than enumerating Google's exact field set (fragile
+  to future changes on Google's side). `forbidNonWhitelisted` stays `true` everywhere else.
+
 ## [1.3.0] - 2026-08-30
 
 ### Added
