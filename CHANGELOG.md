@@ -13,9 +13,14 @@ file or by these tags.
 - The first real Google login attempt 400'd with `VALIDATION_ERROR` — Google's actual OAuth
   callback carries extra query params (`iss`, `scope`, `authuser`, `prompt`) beyond
   `code`/`state`/`error`, which the global `ValidationPipe`'s `forbidNonWhitelisted: true` rejected
-  outright. Fixed with a per-route `ValidationPipe({ whitelist: true, transform: true })` override
-  on `GET /v1/auth/google/callback` alone, rather than enumerating Google's exact field set (fragile
-  to future changes on Google's side). `forbidNonWhitelisted` stays `true` everywhere else.
+  outright. `GET /v1/auth/google/callback` now reads `code`/`state`/`error` as three separate
+  `@Query('code')`/`@Query('state')`/`@Query('error')` params (plain `string | undefined`, not a
+  whole-object DTO) — a primitive-typed query param skips class-validator entirely, global pipe
+  included, so nothing whitelist-checks this one third-party-controlled query string.
+  `forbidNonWhitelisted` stays `true` everywhere else. (An initial attempt at this fix used a
+  method-level `@UsePipes` override, which looked right in a code review but didn't actually work —
+  Nest composes pipes rather than letting a route-level one replace the global one — see
+  `docs/decision-log.md`'s "correction" entry.)
 
 ## [1.3.0] - 2026-08-30
 

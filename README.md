@@ -111,10 +111,13 @@ and broke the e2e suite's own signup tests — fixed by leaving it unguarded, se
 
 **v1.3.1, same day** — the first real Google login attempt 400'd: Google's actual callback carries
 extra query params (`iss`, `scope`, `authuser`, `prompt`) beyond `code`/`state`/`error`, which the
-global `ValidationPipe`'s `forbidNonWhitelisted: true` rejected outright. Fixed with a per-route
-`ValidationPipe({ whitelist: true, transform: true })` override on the callback route alone, rather
-than hardcoding Google's exact field set. See `docs/decision-log.md`'s 2026-08-30 "later same day"
-entry.
+global `ValidationPipe`'s `forbidNonWhitelisted: true` rejected outright. Fixed by reading
+`code`/`state`/`error` as three separate primitive-typed `@Query(key)` params instead of one
+whole-object DTO — a primitive-typed query param skips class-validator entirely, so nothing
+whitelist-checks it. (A first attempt used a method-level `@UsePipes` override, which didn't
+actually work — Nest composes pipes rather than letting a route-level one replace the global one;
+the e2e suite's own tests never exercised the failing case, so the broken fix looked green. See
+`docs/decision-log.md`'s 2026-08-30 "correction" entry.)
 
 Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
 [`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
