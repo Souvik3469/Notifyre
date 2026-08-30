@@ -7,6 +7,24 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.4.1] - 2026-08-31
+
+### Fixed
+- After a successful Google login, the browser was redirected to the bare dashboard root (`/`) —
+  which, since v1.4.0, always renders the public landing page (with its own "Log in"/"Get
+  started" CTAs), even for an already-authenticated visitor. A fresh login looked like it hadn't
+  taken effect. Now redirects straight to `/notifications`, matching the email/password login
+  flow's own post-login navigation.
+- Closed the same failure mode everywhere else it could recur: the landing page's nav, hero, and
+  final CTA now check real auth state and show "Go to dashboard" (linking into the app) instead of
+  "Log in"/"Get started" when a session already exists; visiting `/login` directly while already
+  logged in now redirects to `/notifications` instead of showing the form again.
+
+### Added
+- `apps/api/src/modules/auth/auth.controller.spec.ts` — this codebase's first controller-level
+  unit test, added because the Google OAuth routes contain real branching logic (three distinct
+  redirect targets) that a wrong-redirect bug had already shipped through undetected once.
+
 ## [1.4.0] - 2026-08-30
 
 ### Added
