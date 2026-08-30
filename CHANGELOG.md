@@ -7,6 +7,14 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.2.0] - 2026-08-30
+
+### Added
+- A public marketing landing page at `/` (hero, code snippet, feature grid, how-it-works, final
+  CTA) — previously `/` redirected straight to `/login` with no public-facing page at all.
+  Logged-in visitors are still redirected to `/notifications` as before; only logged-out visitors
+  now see the new page.
+
 ## [1.1.2] - 2026-08-26
 
 ### Fixed

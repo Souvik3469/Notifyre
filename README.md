@@ -91,9 +91,16 @@ on), and `main.ts` not reading the platform-injected `PORT` env var Render requi
 bind to. See [`CHANGELOG.md`](CHANGELOG.md) for the full entries and `docs/decision-log.md`'s
 2026-08-24 and 2026-08-26 entries for the reasoning.
 
-Next: execute [`docs/deployment.md`](docs/deployment.md) — the production runbook (Render + Neon +
-Upstash + Vercel, no custom domain), decided 2026-08-26 but not yet run — then real end-user
-testing. See the roadmap notes in `docs/decision-log.md` for what's deliberately parked for later
+**v1.2.0 (2026-08-30)** added a public marketing landing page at `/` — previously the root URL
+redirected straight to `/login` with no public-facing page at all. Logged-in visitors still land
+on `/notifications` as before; only a logged-out visit to `/` now sees the new page (hero, code
+snippet, feature grid, how-it-works, final CTA), built on the existing `components/ui/` kit and
+`index.css` tokens with no new design system and no fabricated social proof.
+
+Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
+[`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
+full smoke test is confirmed end to end. See the roadmap notes in `docs/decision-log.md` for what's
+deliberately parked for later
 (push/SMS/webhooks/team roles, email verification, forgot-password, the dependency security audit).
 
 ---
