@@ -1114,3 +1114,30 @@ Fixed both build-adjacent commands in `docs/deployment.md`, not just Render's: V
 also devDependencies — same failure mode was waiting there, just not yet hit. Both now specify
 `npm ci --include=dev` explicitly rather than relying on the default. No code changed — this was a
 deployment-config bug, not an application bug, so nothing to version-bump.
+
+---
+
+## 2026-08-30 (later same day) — Vercel is live, found two real gaps: missing widget file, no SPA fallback
+
+Both Render and Vercel URLs are real now (`notifyre-api.onrender.com`, `notifyre.vercel.app`).
+Two things surfaced immediately:
+
+1. **`https://notifyre.vercel.app/notifyre-widget.js` 404'd.** Root cause: `apps/dashboard/public/`
+   only had `favicon.svg` in it — the widget's `cp` step from `docs/deployment.md` had never
+   actually been run before this deploy. Ran it now (`npm run build --workspace=@notifyre/widget`
+   then `cp` into `public/`), confirmed via a local `npm run build --workspace=@notifyre/dashboard`
+   that `notifyre-widget.js` lands in `dist/` correctly. This has to be committed to git, not just
+   built locally — Vercel's build only runs `apps/dashboard`'s own scoped install/build, it never
+   touches `apps/widget`, so the file needs to already exist in the repo for Vercel to pick it up.
+2. **No `vercel.json` existed anywhere in the repo.** A bare Vite + React Router SPA has no
+   framework-level fallback on Vercel — without an explicit rewrite, refreshing or deep-linking to
+   any route besides `/` (e.g. `/notifications`, `/settings`) 404s, which is exactly the failure
+   mode the user had already hit on a past project and specifically asked to avoid here. Added
+   `apps/dashboard/vercel.json` with a catch-all rewrite to `/index.html`. Verified before adding it
+   that this can't break the widget bundle or other real static files: Vercel checks the filesystem
+   for a matching file before applying any rewrite, so `/notifyre-widget.js`/`/favicon.svg` still
+   serve directly regardless of the new rewrite rule.
+
+Neither of these was a code bug — both were missing deployment-config artifacts that only surface
+once a real Vercel deploy actually runs, which is exactly why `docs/deployment.md`'s runbook exists
+rather than trusting memory of "what should work."
