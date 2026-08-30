@@ -112,6 +112,34 @@ describe('Notifyre API (e2e)', () => {
     });
   });
 
+  describe('auth: Google OAuth redirect endpoints', () => {
+    it('redirects to the dashboard login with an error when Google is not configured', async () => {
+      // Real integration behavior in this environment: no GOOGLE_CLIENT_ID/SECRET is set (see
+      // .env.example), so this exercises the actual "not configured" path, not a mocked one.
+      const res = await request(app.getHttpServer())
+        .get('/v1/auth/google')
+        .expect(302);
+      expect(res.headers.location).toContain(
+        '/login?error=google_not_configured',
+      );
+    });
+
+    it('redirects to the dashboard login with an error when Google reports the user declined consent', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/auth/google/callback')
+        .query({ error: 'access_denied' })
+        .expect(302);
+      expect(res.headers.location).toContain('/login?error=google_cancelled');
+    });
+
+    it('redirects to the dashboard login with an error when code/state are missing entirely', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/auth/google/callback')
+        .expect(302);
+      expect(res.headers.location).toContain('/login?error=google_cancelled');
+    });
+  });
+
   describe('multi-project switching', () => {
     let agent: ReturnType<typeof request.agent>;
     let projectAId: string;
