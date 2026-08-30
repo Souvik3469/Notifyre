@@ -7,7 +7,7 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.1.2**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.2.1**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
@@ -95,7 +95,11 @@ bind to. See [`CHANGELOG.md`](CHANGELOG.md) for the full entries and `docs/decis
 redirected straight to `/login` with no public-facing page at all. Logged-in visitors still land
 on `/notifications` as before; only a logged-out visit to `/` now sees the new page (hero, code
 snippet, feature grid, how-it-works, final CTA), built on the existing `components/ui/` kit and
-`index.css` tokens with no new design system and no fabricated social proof.
+`index.css` tokens with no new design system and no fabricated social proof. **v1.2.1, same day**,
+fixed a real regression the first verification pass missed: `api-client.ts`'s 401 interceptor was
+force-redirecting *any* 401 (including the expected one from `/auth/me` on a public page) to
+`/login`, so the new landing page never actually rendered for a logged-out visitor — it bounced
+immediately. The same bug had silently affected `/status` the whole time.
 
 Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
 [`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
