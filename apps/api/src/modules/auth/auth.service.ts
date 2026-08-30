@@ -1,4 +1,5 @@
 import { Injectable, Inject } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRedis } from '@nestjs-modules/ioredis';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
@@ -11,6 +12,7 @@ import {
   ForbiddenError,
   InvalidCredentialsError,
   UnauthorizedError,
+  UnprocessableError,
 } from '../../common/errors';
 import {
   authFailureCacheKey,
@@ -24,6 +26,24 @@ import type { SignupDto } from './dto/signup.dto';
 import type { LoginDto } from './dto/login.dto';
 
 const BCRYPT_ROUNDS = 12;
+const GOOGLE_OAUTH_STATE_TTL_SECONDS = 600; // 10 min — long enough for a real consent flow
+const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const GOOGLE_USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
+
+interface GoogleTokenResponse {
+  access_token: string;
+}
+
+interface GoogleUserInfo {
+  email?: string;
+  email_verified?: boolean;
+  name?: string;
+}
+
+function googleOauthStateKey(state: string): string {
+  return `oauth:google:state:${state}`;
+}
 
 function toPublicUser(user: User) {
   return {
@@ -39,6 +59,7 @@ export class AuthService {
   constructor(
     @InjectRedis() private readonly redis: Redis,
     @Inject(CACHE_MANAGER) private readonly cache: Cache,
+    private readonly configService: ConfigService,
   ) {}
 
   async signup(dto: SignupDto) {
@@ -69,6 +90,105 @@ export class AuthService {
     }
 
     await this.cache.del(authFailureCacheKey(ip));
+    const token = await this.createSession(user.id);
+    return { token, user: toPublicUser(user) };
+  }
+
+  async getGoogleAuthUrl(): Promise<string> {
+    const clientId = this.configService.get<string>('google.clientId');
+    const callbackUrl = this.configService.get<string>('google.callbackUrl');
+    if (!clientId || !callbackUrl) {
+      throw new UnprocessableError('Google login is not configured');
+    }
+
+    // One-time-use, short-lived — verified and deleted in handleGoogleCallback(). Prevents a
+    // forged callback request from completing a login without having gone through Google first.
+    const state = randomBytes(24).toString('hex');
+    await this.redis.set(
+      googleOauthStateKey(state),
+      '1',
+      'EX',
+      GOOGLE_OAUTH_STATE_TTL_SECONDS,
+    );
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: callbackUrl,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      prompt: 'select_account',
+    });
+    return `${GOOGLE_AUTH_URL}?${params.toString()}`;
+  }
+
+  async handleGoogleCallback(code: string, state: string) {
+    const stateKey = googleOauthStateKey(state);
+    const stateValid = await this.redis.get(stateKey);
+    if (!stateValid) {
+      throw new UnauthorizedError('Invalid or expired login attempt');
+    }
+    await this.redis.del(stateKey);
+
+    const clientId = this.configService.get<string>('google.clientId');
+    const clientSecret = this.configService.get<string>('google.clientSecret');
+    const callbackUrl = this.configService.get<string>('google.callbackUrl');
+    if (!clientId || !clientSecret || !callbackUrl) {
+      throw new UnprocessableError('Google login is not configured');
+    }
+
+    const tokenResponse = await fetch(GOOGLE_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: callbackUrl,
+        grant_type: 'authorization_code',
+      }),
+    });
+    if (!tokenResponse.ok) {
+      throw new UnauthorizedError('Google sign-in failed');
+    }
+    const tokens = (await tokenResponse.json()) as GoogleTokenResponse;
+
+    const profileResponse = await fetch(GOOGLE_USERINFO_URL, {
+      headers: { Authorization: `Bearer ${tokens.access_token}` },
+    });
+    if (!profileResponse.ok) {
+      throw new UnauthorizedError('Google sign-in failed');
+    }
+    const profile = (await profileResponse.json()) as GoogleUserInfo;
+
+    // Google returns email_verified: false for a small minority of account types (e.g. an
+    // unverified custom-domain Workspace address) — trusting it to auto-link/auto-create an
+    // account without independent verification would be a real account-takeover vector.
+    if (!profile.email || !profile.email_verified) {
+      throw new UnprocessableError('Google account email is not verified');
+    }
+
+    let user = await prisma.user.findUnique({
+      where: { email: profile.email },
+    });
+    if (!user) {
+      user = await prisma.user.create({
+        data: {
+          email: profile.email,
+          name: profile.name ?? profile.email.split('@')[0],
+          // Deliberately not a valid bcrypt hash — bcrypt.compare() safely returns false against
+          // it for any password attempt, so this account can only ever authenticate via Google
+          // (setting a real password later isn't built yet, same "parked" category as
+          // forgot-password).
+          passwordHash: `oauth-google:${randomBytes(32).toString('hex')}`,
+          emailVerified: true,
+        },
+      });
+    }
+    // Existing account, password-based or otherwise: auto-link by email. Google has already
+    // verified ownership of this address via its own OAuth flow — that's a strong enough signal,
+    // consistent with how most products handle a Google login matching an existing account.
+
     const token = await this.createSession(user.id);
     return { token, user: toPublicUser(user) };
   }

@@ -3,15 +3,18 @@ import {
   Post,
   Get,
   Body,
+  Query,
   Req,
   Res,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiTags, ApiOperation, ApiSecurity } from '@nestjs/swagger';
 import type { CookieOptions, Request, Response } from 'express';
 import type { User } from '@notifyre/database';
+import { AppException } from '../../common/errors';
 import { AuthRateLimitGuard } from '../../common/guards/auth-rate-limit.guard';
 import { IpRateLimitGuard } from '../../common/guards/ip-rate-limit.guard';
 import {
@@ -25,11 +28,15 @@ import { AuthService } from './auth.service';
 import { SignupDto } from './dto/signup.dto';
 import { LoginDto } from './dto/login.dto';
 import { SwitchProjectDto } from './dto/switch-project.dto';
+import { GoogleCallbackDto } from './dto/google-callback.dto';
 
 @ApiTags('Auth')
 @Controller('v1/auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly configService: ConfigService,
+  ) {}
 
   @Post('signup')
   @UseGuards(IpRateLimitGuard)
@@ -56,6 +63,47 @@ export class AuthController {
     const { token, user } = await this.authService.login(dto, req.ip ?? '');
     this.setSessionCookie(res, token);
     return user;
+  }
+
+  @Get('google')
+  @ApiOperation({ summary: "Redirect to Google's OAuth consent screen" })
+  async googleLogin(@Res() res: Response) {
+    try {
+      const url = await this.authService.getGoogleAuthUrl();
+      res.redirect(url);
+    } catch {
+      res.redirect(this.dashboardLoginError('google_not_configured'));
+    }
+  }
+
+  @Get('google/callback')
+  @ApiOperation({
+    summary:
+      "Google's OAuth redirect target — completes login, then redirects to the dashboard",
+  })
+  async googleCallback(
+    @Query() query: GoogleCallbackDto,
+    @Res() res: Response,
+  ) {
+    if (query.error || !query.code || !query.state) {
+      res.redirect(this.dashboardLoginError('google_cancelled'));
+      return;
+    }
+
+    try {
+      const { token } = await this.authService.handleGoogleCallback(
+        query.code,
+        query.state,
+      );
+      this.setSessionCookie(res, token);
+      res.redirect(this.configService.get<string>('dashboardUrl') ?? '/');
+    } catch (err) {
+      const code =
+        err instanceof AppException
+          ? err.code.toLowerCase()
+          : 'google_auth_failed';
+      res.redirect(this.dashboardLoginError(code));
+    }
   }
 
   @Post('logout')
@@ -103,6 +151,14 @@ export class AuthController {
       signed: true,
       maxAge: SESSION_TTL_SECONDS * 1000,
     });
+  }
+
+  // Every Google-login failure mode lands the browser back on the dashboard's own /login page
+  // with an ?error= code, rather than a raw JSON error body — this whole flow is a sequence of
+  // full-page navigations, not XHR calls, so a JSON response would just render as plain text.
+  private dashboardLoginError(code: string): string {
+    const dashboardUrl = this.configService.get<string>('dashboardUrl') ?? '';
+    return `${dashboardUrl}/login?error=${encodeURIComponent(code)}`;
   }
 }
 
