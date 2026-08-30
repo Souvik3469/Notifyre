@@ -35,8 +35,15 @@ users
   id              UUID         PK  default: gen_random_uuid()
   email           TEXT         UNIQUE NOT NULL
   name            TEXT         NOT NULL
-  password_hash   TEXT         NOT NULL
-  email_verified  BOOLEAN      default: false
+  password_hash   TEXT         NOT NULL  -- ⚠️ 2026-08-30: NOT NULL even for a Google-only
+                                          -- account (no separate nullable "auth method" column) —
+                                          -- AuthService.handleGoogleCallback() fills it with a
+                                          -- random, deliberately-not-a-valid-bcrypt-hash string
+                                          -- (prefixed 'oauth-google:'), so bcrypt.compare() always
+                                          -- returns false against it and the row still satisfies
+                                          -- the NOT NULL constraint without a schema change
+  email_verified  BOOLEAN      default: false  -- true for a Google-created account (Google's own
+                                                -- OAuth flow already verified it)
   created_at      TIMESTAMPTZ  default: now()
   updated_at      TIMESTAMPTZ  default: now()
 ```
