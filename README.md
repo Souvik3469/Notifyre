@@ -7,11 +7,11 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.4.2**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.4.3**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (144 unit tests + a real 19-test e2e suite + a
+Analytics are all implemented and tested (145 unit tests + a real 19-test e2e suite + a
 30-request/51-assertion Postman/Newman run, CI on every push). See `docs/api-contract.md` for the
 full picture.
 
@@ -141,6 +141,17 @@ component tests for both pages, so this exact class of bug has real regression c
 "Settings" and "Status" shrink to nothing at narrower viewport widths. Replaced with `gap-8` on the
 row plus `ml-auto` on the utility group, guaranteeing a minimum gap while still hugging the right
 edge when there's room.
+
+**v1.4.3, same day** — the first real Google login attempt against the deployed (Render) backend
+failed with `?error=unauthorized`, and there was no way to tell why: every Google OAuth failure
+path — invalid state, a rejected token exchange, a failed userinfo fetch, an unverified email, or
+a genuinely unexpected error — was caught and turned straight into a redirect with zero
+server-side trace. Added logging to every one of those paths; the token-exchange/userinfo
+failures log Google's own `{error, error_description}` body plus the configured `redirect_uri`
+(safe — never our client secret or a real token), which is exactly what would have told a wrong
+`GOOGLE_CLIENT_SECRET` (the actual root cause, found by the user checking Render's env vars)
+apart from a redirect-URI mismatch or an expired code. New test coverage for the userinfo-failure
+path, which had none before.
 
 Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
 [`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
@@ -350,7 +361,7 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 144 unit tests, mocked prisma
+      7. npm test --workspace=@notifyre/api           # 145 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 19 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
@@ -378,7 +389,7 @@ Phase 3, 2026-08-17).
 
 ### Automated
 From `apps/api`:
-- `npm test` — 144 unit tests (services, guards, providers, the validation-error formatter, one
+- `npm test` — 145 unit tests (services, guards, providers, the validation-error formatter, one
   controller (`auth.controller.ts`, the only one with real branching logic) — mocked DB/Redis)
 - `npm run test:e2e` — 19 e2e tests against **real** Postgres + Redis (signup → create-project →
   send-notification flow, signup/login/session/logout, multi-project switching, Google OAuth
