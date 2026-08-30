@@ -1188,3 +1188,24 @@ Verified live in a real browser, both themes: screenshotted light and dark, conf
 errors, confirmed the "Get started free" CTA actually navigates to `/login`. `npm run build`
 (`tsc -b` included) and `npm test` (24/24) both green. Bumped to `1.2.0` (minor — a new user-facing
 page, not a fix) per the existing versioning convention.
+
+**Except that verification pass had a real gap, caught immediately after shipping**: it used an
+already-signed-up browser context, so it never actually exercised a genuinely fresh, cookie-free
+visit — and that's exactly the case that was broken. `/` immediately bounced every logged-out
+visitor to `/login`, never rendering the landing page at all. Root cause: `api-client.ts`'s response
+interceptor force-redirects on *any* 401 from *any* API call, and `useMe()` (mounted globally via
+`AuthProvider`, so it runs on every page load including public ones) correctly 401s for a logged-out
+visitor — the interceptor was treating that expected outcome the same as a mid-session expired
+token, and hard-navigating away before `HomeRoute`'s own auth-branching logic ever got a chance to
+matter. The exact same bug had applied to `/status` this entire time; it was never caught because
+nobody had tested `/status` from a truly fresh, logged-out browser context specifically — every
+prior check happened to run from an already-authenticated session.
+
+Fixed by excluding 401s from `/auth/me` specifically from the redirect — every *other* 401 (an
+actually protected route's session expiring mid-use) still force-redirects exactly as before;
+`ProtectedRoute` already handles the "never logged in" case declaratively via React Router, so the
+interceptor was never actually needed for that path in the first place. Re-verified properly this
+time with a genuinely fresh Playwright context (no signup, no cookies): a logged-out visit to `/`
+now stays on `/` and renders the landing page; `/status` likewise stays put; a logged-in visit to
+`/` still redirects to `/notifications`, unchanged. `npm test` (24/24) and `npm run build` both
+green. Bumped to `1.2.1` (patch — a real fix, not a new feature).
