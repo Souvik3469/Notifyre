@@ -7,6 +7,19 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.4.3] - 2026-08-31
+
+### Added
+- Server-side logging for every Google OAuth failure path (`auth.service.ts`'s
+  `handleGoogleCallback`, `auth.controller.ts`'s catch-all). Previously every failure — invalid
+  CSRF state, a rejected token exchange, a failed userinfo fetch, an unverified email, or a
+  genuinely unexpected error — was caught and turned straight into a redirect with **zero**
+  server-side trace; a real production failure (a wrong `GOOGLE_CLIENT_SECRET`) was undiagnosable
+  from Render's logs alone until this was added. Token-exchange/userinfo failures log Google's own
+  standard `{error, error_description}` response body plus the configured `redirect_uri` — safe to
+  log verbatim (never our client secret or a real access token), and exactly the detail needed to
+  tell a redirect-URI mismatch apart from a bad client secret apart from an expired auth code.
+
 ## [1.4.2] - 2026-08-31
 
 ### Fixed

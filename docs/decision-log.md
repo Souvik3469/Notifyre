@@ -1457,3 +1457,44 @@ at the correct historical commits, using the same rule the two existing tags alr
 `apps/api`/`apps/dashboard`'s `package.json` still shows that version number — i.e., the commit
 immediately before the next commit that bumps it further. `packages/sdk` bumps its own version
 independently and was excluded from this exercise, matching CHANGELOG.md's own stated scope.
+
+---
+
+## 2026-08-31 (later same day) — First real Google login against the deployed backend: no logs to debug it with
+
+The user tried Google login against the actual Render/Vercel deployment and hit
+`https://notifyre.vercel.app/login?error=unauthorized`. `unauthorized` is thrown from two different
+places in `handleGoogleCallback()` (an invalid/expired CSRF state, or a rejected token exchange
+with Google) — and a genuinely unexpected error takes a third path entirely (the controller's
+catch-all, `google_auth_failed`). There was no way to tell which from the error code alone.
+
+Worse: tracing the code revealed **nothing is logged server-side for any of these paths at all**.
+`handleGoogleCallback()`'s every throw is caught locally inside `googleCallback()`'s try/catch and
+turned straight into a redirect — it never reaches `AllExceptionsFilter` (the only place in this
+codebase that calls `Logger.error()`), so even a fresh look at Render's live logs at the exact
+failure timestamp would have shown nothing. This was flagged to the user as the real blocker before
+guessing further.
+
+While logging was being added to close that gap, the user found the actual root cause independently
+by checking Render's env vars: a wrong `GOOGLE_CLIENT_SECRET` had been set in production (distinct
+from local dev's correct value) — exactly the token-exchange-rejection branch, since Google's OAuth2
+token endpoint returns a 400 with `invalid_client`/`invalid_grant` for a mismatched secret. Fixed on
+Render directly, no code change needed for the immediate incident.
+
+The logging work was still worth finishing and keeping (confirmed with the user rather than assumed,
+since the immediate bug was already resolved) — this exact blind spot will recur for the next Google
+OAuth failure otherwise. Added:
+- `AuthService`: a `Logger` instance; `warn()` on invalid/expired state and unverified email,
+  `error()` on a rejected token exchange or userinfo fetch — the latter two log Google's own
+  standard OAuth2 `{error, error_description}` response body plus the configured `redirect_uri`.
+  Deliberately safe to log verbatim: never this app's `client_secret`, never a real Google access
+  token (the error response never contains one), and the `redirect_uri` is a public URL, not a
+  secret — but it's exactly the piece of information that tells a mismatched-secret failure apart
+  from a redirect-URI mismatch apart from an expired/reused auth code, which the bare `unauthorized`
+  code alone never could.
+- `AuthController`: logs the non-`AppException` catch-all branch too (a raw network/JSON failure
+  would otherwise still vanish with zero trace, since nothing rethrows past this redirect).
+- A new e2e-style unit test for the userinfo-fetch-failure branch, which had no coverage before
+  (only the token-exchange failure was tested). `apps/api`: 145 unit (was 144) / 19 e2e, both green.
+
+Bumped to v1.4.3 (patch) — API-only change, no dashboard code touched.
