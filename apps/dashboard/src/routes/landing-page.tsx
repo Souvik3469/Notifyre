@@ -11,6 +11,7 @@ import {
   ArrowRight,
   Check,
 } from 'lucide-react'
+import { useAuth } from '@/hooks/use-auth'
 import { useTheme } from '@/hooks/use-theme'
 import { Button, Card, buttonVariants } from '@/components/ui'
 import { cn } from '@/lib/cn'
@@ -88,6 +89,8 @@ function ThemeToggle() {
 }
 
 function Nav() {
+  const { user, isLoading } = useAuth()
+
   return (
     <header className="border-b border-border bg-surface/80 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
@@ -105,12 +108,23 @@ function Nav() {
         </nav>
         <div className="flex items-center gap-2">
           <ThemeToggle />
-          <Link to="/login" className="text-sm font-medium text-muted-foreground hover:text-foreground">
-            Log in
-          </Link>
-          <Link to="/login" className={buttonVariants({ size: 'sm' })}>
-            Get started
-          </Link>
+          {isLoading ? null : user ? (
+            <Link to="/notifications" className={buttonVariants({ size: 'sm' })}>
+              Go to dashboard
+            </Link>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className="text-sm font-medium text-muted-foreground hover:text-foreground"
+              >
+                Log in
+              </Link>
+              <Link to="/login" className={buttonVariants({ size: 'sm' })}>
+                Get started
+              </Link>
+            </>
+          )}
         </div>
       </div>
     </header>
@@ -154,6 +168,8 @@ function HeroBellMockup() {
 }
 
 function Hero() {
+  const { user } = useAuth()
+
   return (
     <section className="relative overflow-hidden">
       <div
@@ -175,8 +191,8 @@ function Hero() {
             deduplication, and preference-aware delivery built in. No infrastructure to run.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
-            <Link to="/login" className={buttonVariants({ size: 'md' })}>
-              Get started free
+            <Link to={user ? '/notifications' : '/login'} className={buttonVariants({ size: 'md' })}>
+              {user ? 'Go to dashboard' : 'Get started free'}
               <ArrowRight className="h-4 w-4" />
             </Link>
             <a
@@ -260,29 +276,35 @@ function HowItWorks() {
 }
 
 function FinalCta() {
+  const { user } = useAuth()
+
   return (
     <section className="border-t border-border bg-muted/30 py-20">
       <div className="mx-auto max-w-2xl px-6 text-center">
         <h2 className="text-3xl font-semibold tracking-tight text-foreground">
-          Ready to ship real-time notifications?
+          {user ? 'Pick up right where you left off.' : 'Ready to ship real-time notifications?'}
         </h2>
         <p className="mt-4 text-muted-foreground">
-          Create a project and get an API key in under a minute.
+          {user
+            ? 'Your projects, API keys, and delivery logs are waiting in the dashboard.'
+            : 'Create a project and get an API key in under a minute.'}
         </p>
         <div className="mt-8 flex justify-center">
-          <Link to="/login" className={buttonVariants({ size: 'md' })}>
-            Get started free
+          <Link to={user ? '/notifications' : '/login'} className={buttonVariants({ size: 'md' })}>
+            {user ? 'Go to dashboard' : 'Get started free'}
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
-        <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
-          {['Free to start', 'No credit card required', 'Test mode by default'].map((item) => (
-            <li key={item} className="flex items-center gap-1.5">
-              <Check className="h-3.5 w-3.5 text-accent" />
-              {item}
-            </li>
-          ))}
-        </ul>
+        {!user && (
+          <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+            {['Free to start', 'No credit card required', 'Test mode by default'].map((item) => (
+              <li key={item} className="flex items-center gap-1.5">
+                <Check className="h-3.5 w-3.5 text-accent" />
+                {item}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   )
