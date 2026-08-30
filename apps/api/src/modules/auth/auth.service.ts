@@ -1,4 +1,4 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRedis } from '@nestjs-modules/ioredis';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
@@ -56,6 +56,8 @@ function toPublicUser(user: User) {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @InjectRedis() private readonly redis: Redis,
     @Inject(CACHE_MANAGER) private readonly cache: Cache,
@@ -126,6 +128,9 @@ export class AuthService {
     const stateKey = googleOauthStateKey(state);
     const stateValid = await this.redis.get(stateKey);
     if (!stateValid) {
+      this.logger.warn(
+        'Google OAuth callback: state token missing/expired/already used',
+      );
       throw new UnauthorizedError('Invalid or expired login attempt');
     }
     await this.redis.del(stateKey);
@@ -149,6 +154,15 @@ export class AuthService {
       }),
     });
     if (!tokenResponse.ok) {
+      // Google's token-endpoint error body is the standard OAuth2 {error, error_description}
+      // shape (e.g. "redirect_uri_mismatch", "invalid_grant") — safe to log verbatim, it never
+      // contains our client_secret or a real access token. redirect_uri is logged too since a
+      // mismatch between this and what's registered in Google Cloud Console is the single most
+      // common cause of a token-exchange failure in a freshly deployed environment.
+      const errorBody = await tokenResponse.text().catch(() => '<unreadable body>');
+      this.logger.error(
+        `Google OAuth token exchange failed: HTTP ${tokenResponse.status}, redirect_uri=${callbackUrl}, body=${errorBody}`,
+      );
       throw new UnauthorizedError('Google sign-in failed');
     }
     const tokens = (await tokenResponse.json()) as GoogleTokenResponse;
@@ -157,6 +171,10 @@ export class AuthService {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     });
     if (!profileResponse.ok) {
+      const errorBody = await profileResponse.text().catch(() => '<unreadable body>');
+      this.logger.error(
+        `Google userinfo fetch failed: HTTP ${profileResponse.status}, body=${errorBody}`,
+      );
       throw new UnauthorizedError('Google sign-in failed');
     }
     const profile = (await profileResponse.json()) as GoogleUserInfo;
@@ -165,6 +183,9 @@ export class AuthService {
     // unverified custom-domain Workspace address) — trusting it to auto-link/auto-create an
     // account without independent verification would be a real account-takeover vector.
     if (!profile.email || !profile.email_verified) {
+      this.logger.warn(
+        'Google OAuth callback: profile email missing or not verified by Google',
+      );
       throw new UnprocessableError('Google account email is not verified');
     }
 
