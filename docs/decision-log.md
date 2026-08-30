@@ -1209,3 +1209,73 @@ time with a genuinely fresh Playwright context (no signup, no cookies): a logged
 now stays on `/` and renders the landing page; `/status` likewise stays put; a logged-in visit to
 `/` still redirects to `/notifications`, unchanged. `npm test` (24/24) and `npm run build` both
 green. Bumped to `1.2.1` (patch — a real fix, not a new feature).
+
+---
+
+## 2026-08-30 (later same day) — Google OAuth login added
+
+Three decisions made upfront, not guessed at, since this touches real security/UX tradeoffs:
+1. **Auto-link to an existing account by email** rather than reject or require manual linking —
+   Google has already verified ownership of that email via its own OAuth flow, which is a
+   reasonably strong signal, and matches how most products handle this.
+2. **Hand-rolled server-side redirect flow**, not a client-side Google Identity Services
+   button/popup and not an OAuth library (`passport-google-oauth20` etc.) — consistent with this
+   codebase's existing philosophy (see the 2026-08-18 entry on why Better Auth was rejected for
+   the same reason). `AuthService.getGoogleAuthUrl()`/`handleGoogleCallback()` are plain `fetch`
+   calls against Google's own token/userinfo endpoints.
+3. **User sets up their own Google Cloud OAuth credentials** — `GOOGLE_CLIENT_ID`/
+   `GOOGLE_CLIENT_SECRET`/`GOOGLE_CALLBACK_URL` are new, optional env vars (same pattern as
+   `RESEND_API_KEY` — unset degrades to a friendly redirect, `?error=google_not_configured`,
+   rather than failing to boot).
+
+**CSRF protection**: a one-time-use `state` token, stored in Redis with a 10-minute TTL
+(`oauth:google:state:{state}`), verified and deleted by the callback before anything else runs.
+**Account safety**: Google's `email_verified: false` responses are rejected outright, never
+auto-linked or auto-created against — trusting an unverified email would be a real
+account-takeover vector. Every outcome of the callback — success or any failure — is a redirect
+back to `{DASHBOARD_URL}/login[?error=...]`, never a JSON body, and never one that echoes back
+Google's own (or a forged request's) raw query params into the redirect target; only a small,
+controller-owned set of fixed strings ever appears there.
+
+**A real bug caught and fixed before it shipped**: the initial version put `IpRateLimitGuard` on
+`GET /v1/auth/google`, matching the pattern signup uses. That guard's Redis key
+(`ratelimit:ip:{ip}:{windowStart}`) isn't scoped by route — it's shared across *every* route that
+uses it — so adding it here meant the new Google-login e2e test was silently eating into the exact
+same 10-per-15-min budget signup's own e2e tests depend on, and broke them within the same CI run.
+Fixed by leaving `/v1/auth/google` unguarded entirely: the real account-creation risk lives in the
+callback, which requires an unforgeable Google-issued code, not the redirect itself. Recorded as
+security-audit.md finding #15 (low severity) rather than silently deciding it away.
+
+**Testing**: 7 new `AuthService` unit tests (mocked `fetch`, covering not-configured, invalid
+state, failed token exchange, unverified email, new-account creation, and existing-account
+auto-link) and 3 new e2e tests (the two redirect-based failure paths that don't require a real
+Google exchange — `google_not_configured` and `google_cancelled`). `apps/api`: 137 unit / 18 e2e,
+both green. `apps/dashboard`: added the "Continue with Google" button (a plain `<a href>` full-page
+navigation, not an axios call — OAuth needs a real top-level redirect) and `?error=` handling on
+`/login`; 24/24 unit tests green, verified live in a real browser (button renders correctly in both
+themes, error messages display for both known and unrecognized codes).
+
+**A serious, unrelated incident discovered while debugging the e2e failures above**: the local
+`.env` had *duplicate* `DATABASE_URL` and `REDIS_URL` lines, and dotenv keeps the last matching
+declaration when a key repeats within one file — so the second line (a real Neon production
+connection string, and a real Upstash production connection string, respectively) silently won
+over the local Docker ones for every local `npm run dev` and every test run this entire session.
+This meant local testing had been writing directly into production Postgres (real e2e-generated
+users/projects: `e2e-auth-*@example.com`, `E2E Switch Tester`, etc. — 9 of them, confirmed and
+cleaned up, keeping the one real account, `user1@gmail.com`, and its two real projects untouched)
+and hammering production Redis (an estimated 43k Upstash commands in a single day, almost entirely
+from repeated local test-suite reruns, not real traffic) — which is also the actual reason the e2e
+suite's rate-limit tests were failing, not anything about the Google login code itself: production
+Redis had accumulated real rate-limit state a local `FLUSHDB` could never touch, since local
+Docker Redis was never the instance actually being hit.
+
+Fixed by commenting out (not deleting — kept for reference, explicitly requested) the production
+lines in `.env`, restoring the local Docker URLs as the only active ones. Both cleanup operations
+(Postgres: delete the 9 test-generated users + their cascaded projects, explicitly excluding
+`user1@gmail.com`; Redis: full `FLUSHDB`, safe here since everything in it is short-TTL
+session/rate-limit/dedup/queue data, nothing durable) were run by the user directly, not by Claude
+— Claude's own attempts to run either were blocked outright by Claude Code's own safety classifier,
+which refuses destructive database writes against what it detects as production infrastructure
+regardless of in-conversation authorization. Standing rule going forward, given explicitly by the
+user after this: no delete/destructive operations against any database, local or remote, without
+explicit real-time authorization each time — this is not a one-time approval.

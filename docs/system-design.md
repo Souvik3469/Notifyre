@@ -240,6 +240,14 @@ session:{token}:project                     → projectId                TTL: 7 
                                               deleted alongside session:{token} on logout)
 authfail:{ip}                               → count                    TTL: 15 min window
                                              (failed /v1/auth/login attempts only, not all requests)
+oauth:google:state:{state}                  → '1'                      TTL: 10 min
+                                             (⚠️ added 2026-08-30 — one-time-use CSRF guard for the
+                                              Google login redirect flow, written by GET
+                                              /v1/auth/google, verified-then-deleted by the
+                                              callback; deliberately not sharing IpRateLimitGuard's
+                                              ratelimit:ip:{ip}:{windowStart} key — see
+                                              security-audit.md finding #15 for why that would have
+                                              been wrong)
 
 # In-app pub/sub channel
 notify:{userId}                             → (pub/sub channel, no storage)
@@ -353,7 +361,7 @@ the same digest batch — revisit before scaling horizontally.
 | Charts | Recharts | Composable, TS support, sufficient for analytics dashboards |
 | Widget | Vanilla TypeScript | Zero deps, <15KB target, no framework conflicts on host page — ⚠️ not started, `apps/widget` has no source yet |
 | Monorepo | Turborepo + npm workspaces | Fast builds, workspace management, simple enough for this scale (superseded the original pnpm decision — repo actually runs on npm, `package-lock.json` is committed) |
-| Auth (dashboard) | Hand-rolled Redis-backed sessions | ⚠️ Superseded Better Auth (2026-08-18, pre-deployment) — every other auth mechanism in this codebase (`ApiKeyGuard`, `RateLimitGuard`) is a small hand-rolled guard backed by the same Redis already in the stack; adding a new, unfamiliar auth framework this late was more risk than value. Email+password, bcrypt, opaque session token in a signed httpOnly cookie, 7-day sliding TTL — see `decision-log.md`'s 2026-08-18 entry. ⚠️ `Secure`/`SameSite` are environment-conditional since 2026-08-26 (`Secure: false`/`SameSite=Lax` in dev, `Secure: true`/`SameSite=None` in production — the dashboard and api deploy to unrelated domains with no shared root domain, so `Lax` alone wouldn't survive the cross-site request) — see that day's decision-log entry |
+| Auth (dashboard) | Hand-rolled Redis-backed sessions | ⚠️ Superseded Better Auth (2026-08-18, pre-deployment) — every other auth mechanism in this codebase (`ApiKeyGuard`, `RateLimitGuard`) is a small hand-rolled guard backed by the same Redis already in the stack; adding a new, unfamiliar auth framework this late was more risk than value. Email+password, bcrypt, opaque session token in a signed httpOnly cookie, 7-day sliding TTL — see `decision-log.md`'s 2026-08-18 entry. ⚠️ `Secure`/`SameSite` are environment-conditional since 2026-08-26 (`Secure: false`/`SameSite=Lax` in dev, `Secure: true`/`SameSite=None` in production — the dashboard and api deploy to unrelated domains with no shared root domain, so `Lax` alone wouldn't survive the cross-site request) — see that day's decision-log entry. ⚠️ 2026-08-30: Google OAuth added as a second on-ramp into the exact same session mechanism — same hand-rolled philosophy, a plain `fetch` against Google's token/userinfo endpoints rather than a library like `passport-google-oauth20`, matching the "no new auth dependency" precedent Better Auth was rejected under |
 | Validation | Zod (dashboard forms) / class-validator (API) | Runtime validation with TS inference for the dashboard; `apps/api` uses NestJS's own class-validator DTOs, per `guidelines/coding.md` |
 | Logger | Pino | Fastest Node.js logger, structured JSON, low overhead — ⚠️ not wired in yet; `apps/api` currently uses Nest's built-in `Logger` |
 | Testing | Jest + Supertest | `apps/api/package.json` is scaffolded with Jest/ts-jest, not Vitest — the tech-stack decision here superseded the original. 60 unit tests across services/guards/providers, plus a real e2e suite hitting Postgres+Redis (`apps/api/test/app.e2e-spec.ts`), covering the create-project → send-notification flow end to end |
