@@ -107,8 +107,10 @@ authenticate via Google until a "set a real password" flow exists — not built 
 
 **Every outcome is a redirect, never a JSON body** — this whole flow is a sequence of full-page
 browser navigations, not XHR calls:
-- Success → session cookie set, redirects to `{DASHBOARD_URL}` (the dashboard's own `/`
-  `HomeRoute` then resolves the logged-in redirect to `/notifications`).
+- Success → session cookie set, redirects to `{DASHBOARD_URL}/notifications` directly (⚠️
+  2026-08-31 — previously the bare `{DASHBOARD_URL}` root, relying on `/` auto-redirecting a
+  logged-in visitor into the app; broke once `/` started rendering the public landing page
+  unconditionally, so the callback now targets `/notifications` explicitly instead).
 - User declined consent, or `code`/`state` missing → `{DASHBOARD_URL}/login?error=google_cancelled`
 - CSRF state token invalid/expired/reused, or the token/profile exchange with Google itself fails →
   `{DASHBOARD_URL}/login?error=<code>`, where `<code>` is the lowercased `AppException` code
