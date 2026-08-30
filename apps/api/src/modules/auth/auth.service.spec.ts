@@ -5,6 +5,8 @@ import {
   DuplicateError,
   ForbiddenError,
   InvalidCredentialsError,
+  UnauthorizedError,
+  UnprocessableError,
 } from '../../common/errors';
 
 jest.mock('@notifyre/database', () => ({
@@ -23,16 +25,28 @@ jest.mock('bcrypt', () => ({
   compare: jest.fn(),
 }));
 
+const GOOGLE_CONFIG: Record<string, string> = {
+  'google.clientId': 'test-client-id',
+  'google.clientSecret': 'test-client-secret',
+  'google.callbackUrl': 'http://localhost:3001/v1/auth/google/callback',
+};
+
 describe('AuthService', () => {
   let redis: { get: jest.Mock; set: jest.Mock; del: jest.Mock };
   let cache: { get: jest.Mock; set: jest.Mock; del: jest.Mock };
+  let configService: { get: jest.Mock };
   let service: AuthService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     redis = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
     cache = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
-    service = new AuthService(redis as never, cache as never);
+    configService = { get: jest.fn((key: string) => GOOGLE_CONFIG[key]) };
+    service = new AuthService(
+      redis as never,
+      cache as never,
+      configService as never,
+    );
   });
 
   describe('signup', () => {
@@ -145,6 +159,154 @@ describe('AuthService', () => {
       expect(cache.del).toHaveBeenCalledWith('authfail:1.2.3.4');
       expect(redis.set).toHaveBeenCalled();
       expect(result.user.id).toBe('user_1');
+    });
+  });
+
+  describe('getGoogleAuthUrl', () => {
+    it('rejects when Google credentials are not configured', async () => {
+      configService.get.mockReturnValue(undefined);
+
+      await expect(service.getGoogleAuthUrl()).rejects.toThrow(
+        UnprocessableError,
+      );
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it('stores a one-time state token and returns a Google auth URL containing it', async () => {
+      const url = await service.getGoogleAuthUrl();
+
+      expect(redis.set).toHaveBeenCalledWith(
+        expect.stringMatching(/^oauth:google:state:[0-9a-f]{48}$/),
+        '1',
+        'EX',
+        600,
+      );
+      const parsed = new URL(url);
+      expect(parsed.origin + parsed.pathname).toBe(
+        'https://accounts.google.com/o/oauth2/v2/auth',
+      );
+      expect(parsed.searchParams.get('client_id')).toBe('test-client-id');
+      expect(parsed.searchParams.get('state')).toMatch(/^[0-9a-f]{48}$/);
+    });
+  });
+
+  describe('handleGoogleCallback', () => {
+    const originalFetch = global.fetch;
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+    });
+
+    function mockFetchSequence(
+      ...responses: Array<{ ok: boolean; json: () => unknown }>
+    ) {
+      const fn = jest.fn();
+      for (const response of responses) fn.mockResolvedValueOnce(response);
+      global.fetch = fn as never;
+      return fn;
+    }
+
+    it('rejects an invalid or expired state token', async () => {
+      redis.get.mockResolvedValue(null);
+
+      await expect(
+        service.handleGoogleCallback('some-code', 'bad-state'),
+      ).rejects.toThrow(UnauthorizedError);
+      expect(redis.del).not.toHaveBeenCalled();
+    });
+
+    it('rejects when the token exchange with Google fails', async () => {
+      redis.get.mockResolvedValue('1');
+      mockFetchSequence({ ok: false, json: () => ({}) });
+
+      await expect(
+        service.handleGoogleCallback('some-code', 'good-state'),
+      ).rejects.toThrow(UnauthorizedError);
+      expect(redis.del).toHaveBeenCalledWith('oauth:google:state:good-state');
+    });
+
+    it('rejects an unverified Google account email', async () => {
+      redis.get.mockResolvedValue('1');
+      mockFetchSequence(
+        { ok: true, json: () => ({ access_token: 'gtok' }) },
+        {
+          ok: true,
+          json: () => ({ email: 'dev@example.com', email_verified: false }),
+        },
+      );
+
+      await expect(
+        service.handleGoogleCallback('some-code', 'good-state'),
+      ).rejects.toThrow(UnprocessableError);
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('creates a new user for a first-time Google sign-in', async () => {
+      redis.get.mockResolvedValue('1');
+      mockFetchSequence(
+        { ok: true, json: () => ({ access_token: 'gtok' }) },
+        {
+          ok: true,
+          json: () => ({
+            email: 'new@example.com',
+            email_verified: true,
+            name: 'New Dev',
+          }),
+        },
+      );
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.create as jest.Mock).mockResolvedValue({
+        id: 'user_new',
+        email: 'new@example.com',
+        name: 'New Dev',
+        emailVerified: true,
+      });
+
+      const result = await service.handleGoogleCallback(
+        'some-code',
+        'good-state',
+      );
+
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          email: 'new@example.com',
+          name: 'New Dev',
+          emailVerified: true,
+          passwordHash: expect.stringMatching(/^oauth-google:/),
+        }),
+      });
+      expect(result.user.id).toBe('user_new');
+      expect(redis.set).toHaveBeenCalledWith(
+        expect.stringMatching(/^session:[0-9a-f]{64}$/),
+        'user_new',
+        'EX',
+        7 * 24 * 60 * 60,
+      );
+    });
+
+    it('auto-links to an existing account with the same email instead of creating a duplicate', async () => {
+      redis.get.mockResolvedValue('1');
+      mockFetchSequence(
+        { ok: true, json: () => ({ access_token: 'gtok' }) },
+        {
+          ok: true,
+          json: () => ({ email: 'dev@example.com', email_verified: true }),
+        },
+      );
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user_existing',
+        email: 'dev@example.com',
+        name: 'Existing Dev',
+        emailVerified: false,
+      });
+
+      const result = await service.handleGoogleCallback(
+        'some-code',
+        'good-state',
+      );
+
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(result.user.id).toBe('user_existing');
     });
   });
 

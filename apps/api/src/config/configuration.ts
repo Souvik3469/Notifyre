@@ -25,6 +25,11 @@ export const configuration = () => ({
     apiKey: process.env.RESEND_API_KEY ?? '',
     fromEmail: process.env.RESEND_FROM_EMAIL ?? '',
   },
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID ?? '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+    callbackUrl: process.env.GOOGLE_CALLBACK_URL ?? '',
+  },
   dashboardUrl: process.env.DASHBOARD_URL ?? 'http://localhost:3000',
 });
 
