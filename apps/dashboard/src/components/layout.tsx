@@ -17,7 +17,7 @@ export function Layout() {
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+        <div className="mx-auto flex max-w-5xl items-center gap-8 px-6 py-4">
           <div className="flex items-center gap-8">
             <Link to="/" className="text-lg font-semibold text-foreground">
               Notifyre
@@ -40,7 +40,7 @@ export function Layout() {
               </NavLink>
             </nav>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="ml-auto flex items-center gap-4">
             <Link to="/status" className="text-sm text-muted-foreground hover:text-foreground">
               Status
             </Link>
