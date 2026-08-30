@@ -97,33 +97,50 @@ example — swap all three if you're closer to one of the others.
 ## 4. Vercel — `apps/dashboard` + widget bundle
 
 1. Build the widget once and copy its output into the dashboard's `public/` folder so it ships as a
-   static asset alongside the dashboard build:
+   static asset alongside the dashboard build, **then commit it** — Vercel's build only runs
+   `apps/dashboard`'s own scoped install/build (see Root Directory below), it never builds
+   `apps/widget` itself, so the file has to already be in git for Vercel to see it at all:
    ```bash
    npm run build --workspace=@notifyre/widget
    cp apps/widget/dist/notifyre-widget.js apps/dashboard/public/
+   git add apps/dashboard/public/notifyre-widget.js && git commit -m "chore: update widget bundle"
    ```
    Re-run this whenever the widget changes — it's not wired into the dashboard's own build script,
-   just a manual step before each deploy that includes a widget change.
-2. New Vercel project → import this repo, **Root Directory** set to `apps/dashboard` (Vercel's root
+   just a manual step before each deploy that includes a widget change. Skipping it doesn't fail the
+   build; it 404s at request time instead (`apps/dashboard/public/` only had `favicon.svg` in it the
+   first time this was missed).
+2. **Add `apps/dashboard/vercel.json`** (committed to git, lives inside the Root Directory below):
+   ```json
+   {
+     "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+   }
+   ```
+   Without this, a plain Vite + React Router SPA 404s on Vercel for anything except `/` — refreshing
+   or deep-linking to `/notifications`, `/settings`, etc. all fail, since those paths aren't real
+   files and Vercel has no framework-level SPA fallback for a bare Vite project. Confirmed this
+   rewrite is safe for the widget bundle and every other real static file: Vercel checks the
+   filesystem for an existing file first and only falls back to the rewrite when nothing matches, so
+   `/notifyre-widget.js` and `/favicon.svg` still serve directly, unaffected.
+3. New Vercel project → import this repo, **Root Directory** set to `apps/dashboard` (Vercel's root
    directory setting works fine here, unlike Render, since Vercel's own build step runs `npm install`
    scoped to that directory correctly for this project layout).
-3. **Install Command (override the default):** `npm ci --include=dev` — Vercel sets `NODE_ENV=production`
+4. **Install Command (override the default):** `npm ci --include=dev` — Vercel sets `NODE_ENV=production`
    during builds too, and `vite`/`typescript` are both `devDependencies` here; without the flag
    the install step silently skips them, and the build fails on "TypeScript... not installed" or
    similar (same class of bug as Render's, see step 3 above).
-4. **Build Command:** `npm run build` (resolves to `tsc -b && vite build` from `apps/dashboard`'s own
+5. **Build Command:** `npm run build` (resolves to `tsc -b && vite build` from `apps/dashboard`'s own
    `package.json`).
-5. **Output Directory:** `dist`.
-6. **Environment variable** (set at build time, in Vercel's project settings — this gets baked into
+6. **Output Directory:** `dist`.
+7. **Environment variable** (set at build time, in Vercel's project settings — this gets baked into
    the JS bundle, not read at runtime):
    - `VITE_API_BASE_URL` = `https://notifyre-api.onrender.com/v1`
 
    Without this, the deployed dashboard falls back to `/api/v1` (only works locally, via Vite's dev
    proxy) and every API call 404s in production.
-7. Deploy. Note the resulting `https://notifyre.vercel.app` URL — go back and set it as
+8. Deploy. Note the resulting `https://notifyre.vercel.app` URL — go back and set it as
    `CORS_ORIGINS`/`DASHBOARD_URL` on Render (step 3) if you haven't already, then redeploy the api
    so CORS actually allows it.
-8. The widget bundle is now live at `https://notifyre.vercel.app/notifyre-widget.js`.
+9. The widget bundle is now live at `https://notifyre.vercel.app/notifyre-widget.js`.
 
 ## 5. Run migrations (once)
 
@@ -176,6 +193,11 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 - **Widget bundle staleness.** The `cp` step in section 4 is manual — if you change `apps/widget`'s
   source and redeploy the dashboard without re-running it, the live embed script silently stays on
   the old build.
+- **SPA deep-link 404s without `apps/dashboard/vercel.json`.** A bare Vite + React Router app has no
+  framework-level SPA fallback on Vercel — without the rewrite in section 4, refreshing or
+  deep-linking to any route besides `/` 404s. Real static files (the widget bundle, favicon) aren't
+  affected by the rewrite — Vercel checks the filesystem first, the rewrite only applies when
+  nothing matches.
 
 ---
 
