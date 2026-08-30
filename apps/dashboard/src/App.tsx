@@ -1,5 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
-import { useAuth } from '@/hooks/use-auth'
+import { Routes, Route } from 'react-router-dom'
 import { Layout } from '@/components/layout'
 import { ProtectedRoute } from '@/components/protected-route'
 import { RequireProject } from '@/components/require-project'
@@ -14,16 +13,14 @@ import { PreferencesPage } from '@/routes/preferences-page'
 import { SettingsPage } from '@/routes/settings-page'
 import { StatusPage } from '@/routes/status-page'
 
-function HomeRoute() {
-  const { user, isLoading } = useAuth()
-  if (isLoading) return null
-  return user ? <Navigate to="/notifications" replace /> : <LandingPage />
-}
-
 export function App() {
   return (
     <Routes>
-      <Route path="/" element={<HomeRoute />} />
+      {/* Always the landing page, even for a logged-in visitor — clicking the Notifyre logo
+          from inside the app (components/layout.tsx) links here and should show it, not bounce
+          straight back into the app. ⚠️ 2026-08-30: previously auto-redirected a logged-in visit
+          to /notifications; reversed per explicit request. */}
+      <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/status" element={<StatusPage />} />
       <Route element={<ProtectedRoute />}>
