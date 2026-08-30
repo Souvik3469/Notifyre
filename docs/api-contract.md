@@ -86,7 +86,13 @@ Google-issued code. If `GOOGLE_CLIENT_ID`/`GOOGLE_CALLBACK_URL` aren't configure
 straight to `{DASHBOARD_URL}/login?error=google_not_configured` instead of erroring.
 
 ### `GET /v1/auth/google/callback`
-Google's own redirect target — never called directly by the dashboard. Exchanges the `code` for
+Google's own redirect target — never called directly by the dashboard, and its query string isn't
+fully within this API's control: a real Google account's callback carries `iss`, `scope`,
+`authuser`, and `prompt` alongside `code`/`state`/`error` (confirmed against a real Google account,
+not guessable from the OAuth2 spec alone) — ⚠️ 2026-08-30, this route overrides the global
+`ValidationPipe`'s `forbidNonWhitelisted` specifically for this reason (`@UsePipes(new
+ValidationPipe({ whitelist: true, transform: true }))`), so unknown query params are silently
+stripped instead of 400ing the whole request. Exchanges the `code` for
 Google's `access_token`, fetches the profile from Google's `userinfo` endpoint, and either logs
 into an existing account matching that email (**auto-linked**, regardless of whether that account
 was originally created via a password — Google has already verified ownership of the email via
