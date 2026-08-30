@@ -900,7 +900,7 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 
 <h3 id="j-onboarding">9.1 — Developer onboarding, start to first notification</h3>
 <div class="flow vertical">
-<div class="step"><span class="n">1</span> Visits dashboard, no session → redirected to <code>/login</code></div>
+<div class="step"><span class="n">1</span> Visits dashboard, no session → lands on the public landing page at <code>/</code> (⚠️ 2026-08-30: previously redirected straight to <code>/login</code> — <code>/</code> is now its own top-level route, <code>HomeRoute</code>, rendering <code>LandingPage</code> for a logged-out visitor and only redirecting a logged-in one to <code>/notifications</code>) → clicks "Get started" / "Log in" → <code>/login</code></div>
 <div class="arrow">↓</div>
 <div class="step"><span class="n">2</span> Signs up → <code>POST /v1/auth/signup</code> (IP rate limited) → bcrypt hash, <code>User</code> created, session started, cookie set</div>
 <div class="arrow">↓</div>
