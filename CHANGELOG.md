@@ -7,6 +7,16 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.3.0] - 2026-08-30
+
+### Added
+- Google OAuth login — "Continue with Google" on the dashboard's `/login` page. Hand-rolled
+  redirect flow (`GET /v1/auth/google` → Google consent → `GET /v1/auth/google/callback`), no
+  OAuth library, matching this codebase's existing auth philosophy. Auto-links to an existing
+  account by email (Google has already verified it) or creates one. Optional — unset
+  `GOOGLE_CLIENT_ID`/`SECRET`/`CALLBACK_URL` degrades to a friendly redirect instead of failing to
+  boot.
+
 ## [1.2.1] - 2026-08-30
 
 ### Fixed
