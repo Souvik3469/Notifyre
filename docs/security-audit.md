@@ -247,6 +247,21 @@ the second half (checking against a known-breached-password list, e.g. via the k
 HaveIBeenPwned API) that would make it a genuinely strong policy rather than a merely
 reasonable-by-default one. Flagging so it's a documented, deliberate choice rather than an unnoticed gap.
 
+### 15. `GET /v1/auth/google` has no rate limiting at all (⚠️ added 2026-08-30)
+**Where:** `auth.controller.ts` — unlike `signup` (`IpRateLimitGuard`), this route has no guard.
+**Attacker's move:** each hit writes one Redis key (`oauth:google:state:{state}`, 10-min TTL,
+~30 bytes) and issues a redirect — cheap per-request, so flooding it could accumulate many
+short-lived keys. Deliberately left unguarded rather than reusing `IpRateLimitGuard`: that guard
+shares one counter across every route it's applied to (`ratelimit:ip:{ip}:{windowStart}`, not
+scoped by route), and adding it here would silently eat into the *same* budget signup uses —
+found the hard way, it broke the e2e suite's own signup tests by exhausting the shared quota
+within one CI run. A dedicated, separately-keyed limiter would be the real fix, not reusing this
+one. Low severity: the actual account-creation risk lives in the callback, which requires a
+Google-issued code (unforgeable at any real volume), not this redirect.
+**Fix direction:** if this needs a limiter, it should key on something like
+`ratelimit:ip:google:{ip}:{windowStart}` — never share `IpRateLimitGuard`'s existing key with an
+unrelated route again.
+
 ---
 
 ## What's already solid (for calibration — this isn't all bad news)
@@ -263,6 +278,15 @@ reasonable-by-default one. Flagging so it's a documented, deliberate choice rath
   Getting this backwards is one of the most common auth mistakes and this codebase doesn't make it.
 - **Login doesn't leak which field was wrong** (`InvalidCredentialsError`'s message is always
   identical) — signup should be held to the same standard (finding #4).
+- **Google OAuth callback never reflects attacker-controllable input back into a redirect**
+  (⚠️ added 2026-08-30) — a classic mistake in hand-rolled OAuth callbacks is echoing the raw
+  `?error=` query param Google (or a forged request pretending to be Google) sent back straight
+  into the next redirect URL, which a crafted value could turn into an open-redirect or reflected
+  payload. This one never does — every failure path redirects with one of a small, fixed set of
+  controller-owned strings (`google_cancelled`, or a lowercased known `AppException.code`), never
+  the raw query value itself. The one-time, Redis-verified CSRF `state` token and the
+  `email_verified` check on Google's own profile response are both genuinely enforced, not just
+  documented as intent.
 - **CSRF is substantially mitigated already**, even without a dedicated CSRF token — though the
   posture changed 2026-08-26. Originally: `SameSite=Lax` blocked the cookie from riding along on
   cross-site POST/PUT/DELETE, *and* CORS's origin allowlist + `credentials: true` independently
@@ -303,4 +327,4 @@ Given severity and effort, a reasonable sequence to work through:
    that Render is the real 2026-08-26 decision, still must be verified with a real forged
    `X-Forwarded-For` test *before* calling any deployment done — it's invisible in local dev, so the
    code fix alone isn't proof it's correct against Render's actual proxy chain.
-8. **#6, #9, #10, #11, #12, #14** — smaller, independent, can be picked off in any order.
+8. **#6, #9, #10, #11, #12, #14, #15** — smaller, independent, can be picked off in any order.

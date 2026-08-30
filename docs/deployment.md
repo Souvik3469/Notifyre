@@ -81,8 +81,9 @@ example — swap all three if you're closer to one of the others.
    | `JWT_EXPIRES_IN` | `1h` |
    | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | real Resend key + a verified sending domain (or leave as placeholders if email delivery isn't needed yet — sends will fail on purpose, same as local dev) |
    | `CORS_ORIGINS` | the Vercel production URL from step 4, e.g. `https://notifyre.vercel.app` |
-   | `DASHBOARD_URL` | same as above (dead config today, but keep it accurate) |
+   | `DASHBOARD_URL` | same as above — ⚠️ 2026-08-30: no longer dead config, every Google-login redirect targets this |
    | `DIGEST_INTERVAL_SECONDS` | `300` (or omit) |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | ⚠️ added 2026-08-30, optional — omit entirely to leave Google login showing a friendly "not configured" redirect instead of failing to boot. To enable it: add this exact URL (`https://notifyre-api.onrender.com/v1/auth/google/callback`) as a second Authorized redirect URI on the same Google Cloud OAuth client used for local dev, then set `GOOGLE_CALLBACK_URL` to that production URL here — same Client ID/Secret as local dev, just a different callback URL per environment |
 
    Do **not** set `PORT` — Render injects it itself, and `main.ts` now reads `process.env.PORT`
    first (fixed 2026-08-26 specifically for this; previously it only read `API_PORT`, which Render
@@ -169,6 +170,16 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 
 ## Gotchas, so you don't rediscover them the hard way
 
+- **A duplicate `DATABASE_URL`/`REDIS_URL` line in your local `.env` silently wins over the local
+  one, with no error at all.** dotenv keeps the *last* declaration when a key repeats within one
+  file — if you ever paste the real Neon/Upstash connection strings into local `.env` for a
+  one-off task (e.g. running a migration against prod) and forget to remove or comment them out
+  afterward, every subsequent local `npm run dev` and every test run silently talks to production
+  instead of local Docker, with zero warning. Found the hard way — a full day of local/e2e testing
+  had actually been hitting real prod Postgres and Redis, not local Docker, because of exactly
+  this. Keep prod connection strings as commented-out reference lines in `.env`, never active
+  duplicates — see `decision-log.md`'s 2026-08-30 entry for the full account and the cleanup that
+  followed.
 - **`NODE_ENV=production` silently strips devDependencies during install.** Both Render and Vercel
   set/read `NODE_ENV=production` for the build step, not just the running app — and `npm ci`/
   `npm install` treats that as a signal to skip every `devDependency`. `@nestjs/cli` (`nest build`)

@@ -7,11 +7,11 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.2.1**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.3.0**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (130 unit tests + a real 15-test e2e suite + a
+Analytics are all implemented and tested (137 unit tests + a real 18-test e2e suite + a
 30-request/51-assertion Postman/Newman run, CI on every push). See `docs/api-contract.md` for the
 full picture.
 
@@ -100,6 +100,14 @@ fixed a real regression the first verification pass missed: `api-client.ts`'s 40
 force-redirecting *any* 401 (including the expected one from `/auth/me` on a public page) to
 `/login`, so the new landing page never actually rendered for a logged-out visitor — it bounced
 immediately. The same bug had silently affected `/status` the whole time.
+
+**v1.3.0 (2026-08-30)** added Google OAuth login — "Continue with Google" on `/login`, a
+hand-rolled redirect flow with no OAuth library (same philosophy as the rest of this app's auth),
+auto-linking to an existing account by email or creating one. See `docs/decision-log.md`'s
+2026-08-30 entry for the account-linking/rate-limiting decisions and the real bug it surfaced along
+the way (adding `IpRateLimitGuard` to the new redirect endpoint shared signup's rate-limit budget
+and broke the e2e suite's own signup tests — fixed by leaving it unguarded, see
+`security-audit.md`'s finding #15 for why).
 
 Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
 [`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
@@ -211,9 +219,11 @@ Full variable list and who actually reads each one:
 | `API_PORT` | `main.ts` | `3001` | `3001` (unused — CI never boots the server, only runs tests) |
 | `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | `EmailProvider` | placeholder → email sends fail on purpose (see the Advanced test case below) | same placeholder |
 | `CORS_ORIGINS` | `main.ts` | dashboard origin | unused in CI |
-| `NODE_ROLE`, `API_KEY_SECRET`, `DASHBOARD_URL` | read into config, **used nowhere else** | `NODE_ROLE`/`API_KEY_SECRET` required to boot (dead config); `DASHBOARD_URL` isn't even required — defaults to `http://localhost:3000` if unset. Don't spend test time on any of them | same |
+| `NODE_ROLE`, `API_KEY_SECRET` | read into config, **used nowhere else** | required to boot (dead config) — don't spend test time on them | same |
 | `SESSION_SECRET` | `cookie-parser` (signs the `notifyre_session` cookie), `AuthService`/`SessionGuard` (session lookups depend on the signature verifying) | placeholder, ≥32 chars | CI placeholder — added 2026-08-22 when a missing value here first broke CI (see `docs/decision-log.md`) |
 | `DIGEST_INTERVAL_SECONDS` | `digest-scheduler.service.ts` (direct `process.env`, not `ConfigService`) | unset → defaults to 300 (5 min); lower it (e.g. 15) to actually see a digest fire during a demo | unused — no test waits on the scheduler's own tick |
+| `DASHBOARD_URL` | `AuthController` (⚠️ 2026-08-30: no longer dead config — every Google-login redirect, success or failure, targets this URL) | `http://localhost:3000`, defaults to it if unset | unused — no test exercises the Google login redirect target |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_CALLBACK_URL` | `AuthService` (⚠️ added 2026-08-30) | optional — unset means `GET /v1/auth/google` redirects with `?error=google_not_configured` instead of failing to boot, same pattern as `RESEND_API_KEY` | unset — no e2e test exercises a real Google exchange, only the "not configured"/"cancelled" redirect paths |
 
 ---
 
@@ -307,8 +317,8 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 130 unit tests, mocked prisma
-      8. npm run test:e2e --workspace=@notifyre/api   # 15 e2e tests, REAL postgres+redis services
+      7. npm test --workspace=@notifyre/api           # 137 unit tests, mocked prisma
+      8. npm run test:e2e --workspace=@notifyre/api   # 18 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
     steps:
@@ -335,11 +345,11 @@ Phase 3, 2026-08-17).
 
 ### Automated
 From `apps/api`:
-- `npm test` — 130 unit tests (services, guards, providers, the validation-error formatter — mocked
+- `npm test` — 137 unit tests (services, guards, providers, the validation-error formatter — mocked
   DB/Redis)
-- `npm run test:e2e` — 15 e2e tests against **real** Postgres + Redis (signup → create-project →
-  send-notification flow, signup/login/session/logout, multi-project switching, auth rejection,
-  validation, templates)
+- `npm run test:e2e` — 18 e2e tests against **real** Postgres + Redis (signup → create-project →
+  send-notification flow, signup/login/session/logout, multi-project switching, Google OAuth
+  redirect failure paths, auth rejection, validation, templates)
 
 Both also run in CI on every push/PR to `main`.
 

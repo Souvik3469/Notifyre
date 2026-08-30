@@ -17,7 +17,8 @@ accept *either* (API key for the SDK/webhooks, session for the dashboard's own s
 
 ## Conventions
 
-- All responses are JSON
+- All responses are JSON — except `GET /v1/auth/google` and `GET /v1/auth/google/callback`
+  (⚠️ 2026-08-30), which are pure redirects by design; see the Authentication section below
 - Timestamps: ISO 8601 (`2024-03-28T12:00:00.000Z`)
 - IDs: UUID v4
 - Errors follow a consistent shape (see Error Responses section)
@@ -32,7 +33,10 @@ accept *either* (API key for the SDK/webhooks, session for the dashboard's own s
 
 Added pre-deployment (2026-08-18) — real email+password accounts with server-side sessions for the
 dashboard. Hand-rolled (opaque Redis-backed session tokens in a signed httpOnly cookie), not a
-library like Better Auth — see `decision-log.md`'s 2026-08-18 entry for why. Session cookie:
+library like Better Auth — see `decision-log.md`'s 2026-08-18 entry for why. ⚠️ 2026-08-30: Google
+OAuth login added as a second way to reach the same session mechanism — same cookie, same
+`createSession()`, no separate auth model, just a second on-ramp into it. See the two `/v1/auth/google*`
+endpoints below. Session cookie:
 `notifyre_session`, httpOnly, signed, 7-day sliding expiration (refreshed on every authenticated
 request). `Secure`/`SameSite` are environment-conditional (⚠️ 2026-08-26): `Secure: false`,
 `SameSite=Lax` in dev (plain `http://localhost`, where `Secure` cookies never get sent);
@@ -72,6 +76,36 @@ matching `security/guidelines.md`'s "10 failed attempts per IP per 15 min" rule.
 ```
 `401 UNAUTHORIZED` with a deliberately generic `"Invalid email or password"` on any mismatch — never
 reveals whether the email or the password was wrong.
+
+### `GET /v1/auth/google`
+⚠️ Added 2026-08-30. Redirects (302) to Google's OAuth consent screen. **No authentication
+required, no rate limiting** — this endpoint doesn't create anything by itself (just a Redis
+CSRF-state key with a 10-minute TTL) and Google's own consent flow is the real bottleneck against
+abuse; the actual account-creation risk lives in the callback below, which requires a
+Google-issued code. If `GOOGLE_CLIENT_ID`/`GOOGLE_CALLBACK_URL` aren't configured, redirects
+straight to `{DASHBOARD_URL}/login?error=google_not_configured` instead of erroring.
+
+### `GET /v1/auth/google/callback`
+Google's own redirect target — never called directly by the dashboard. Exchanges the `code` for
+Google's `access_token`, fetches the profile from Google's `userinfo` endpoint, and either logs
+into an existing account matching that email (**auto-linked**, regardless of whether that account
+was originally created via a password — Google has already verified ownership of the email via
+its own OAuth flow) or creates a new account (`emailVerified: true`, a random non-bcrypt
+`passwordHash` placeholder that can never match any password attempt, so the account can only ever
+authenticate via Google until a "set a real password" flow exists — not built yet).
+
+**Every outcome is a redirect, never a JSON body** — this whole flow is a sequence of full-page
+browser navigations, not XHR calls:
+- Success → session cookie set, redirects to `{DASHBOARD_URL}` (the dashboard's own `/`
+  `HomeRoute` then resolves the logged-in redirect to `/notifications`).
+- User declined consent, or `code`/`state` missing → `{DASHBOARD_URL}/login?error=google_cancelled`
+- CSRF state token invalid/expired/reused, or the token/profile exchange with Google itself fails →
+  `{DASHBOARD_URL}/login?error=<code>`, where `<code>` is the lowercased `AppException` code
+  (`unauthorized`, `unprocessable`, etc.) — the dashboard shows one generic message for any
+  unrecognized code rather than surfacing it raw.
+- Google reports the email as unverified (`email_verified: false`) → rejected, same
+  `?error=unprocessable` path — trusting an unverified email to auto-link/auto-create an account
+  would be a real account-takeover vector.
 
 ### `POST /v1/auth/logout`
 End the current session. Auth: session cookie. Deletes the Redis session record and clears the
