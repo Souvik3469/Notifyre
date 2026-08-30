@@ -7,8 +7,6 @@ import {
   Req,
   Res,
   UseGuards,
-  UsePipes,
-  ValidationPipe,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -30,7 +28,6 @@ import { AuthService } from './auth.service';
 import { SignupDto } from './dto/signup.dto';
 import { LoginDto } from './dto/login.dto';
 import { SwitchProjectDto } from './dto/switch-project.dto';
-import { GoogleCallbackDto } from './dto/google-callback.dto';
 
 @ApiTags('Auth')
 @Controller('v1/auth')
@@ -83,26 +80,31 @@ export class AuthController {
     summary:
       "Google's OAuth redirect target — completes login, then redirects to the dashboard",
   })
-  // Overrides the global ValidationPipe's forbidNonWhitelisted for this one route: Google's real
-  // callback carries extra query params beyond code/state/error (iss, scope, authuser, prompt —
-  // discovered against a real Google account, not guessable from the OAuth2 spec alone), and this
-  // is the one endpoint whose query string comes from a third party we don't control the shape
-  // of. whitelist still strips them; forbidNonWhitelisted: false just means it no longer 400s
-  // instead of stripping.
-  @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+  // Extracting each query param individually (rather than @Query() query: GoogleCallbackDto)
+  // is deliberate, not stylistic: the global ValidationPipe's forbidNonWhitelisted runs on
+  // *every* @Query()/@Body() whose declared type is a class, including ones added by a
+  // method-level @UsePipes — Nest composes pipes, it doesn't let a route override replace the
+  // global one. Google's real callback carries extra params beyond code/state/error (iss, scope,
+  // authuser, prompt — confirmed against a real account, not guessable from the OAuth2 spec
+  // alone), which the whole-object DTO form 400s on regardless of any local pipe. Per-field
+  // @Query(key) params typed as plain `string` have metatype String, which ValidationPipe skips
+  // entirely (see its toValidate()) — so nothing here whitelist-checks the query string at all,
+  // deliberately, since this is the one endpoint whose shape a third party controls.
   async googleCallback(
-    @Query() query: GoogleCallbackDto,
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Query('error') error: string | undefined,
     @Res() res: Response,
   ) {
-    if (query.error || !query.code || !query.state) {
+    if (error || !code || !state) {
       res.redirect(this.dashboardLoginError('google_cancelled'));
       return;
     }
 
     try {
       const { token } = await this.authService.handleGoogleCallback(
-        query.code,
-        query.state,
+        code,
+        state,
       );
       this.setSessionCookie(res, token);
       res.redirect(this.configService.get<string>('dashboardUrl') ?? '/');
