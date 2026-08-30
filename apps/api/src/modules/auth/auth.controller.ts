@@ -7,6 +7,8 @@ import {
   Req,
   Res,
   UseGuards,
+  UsePipes,
+  ValidationPipe,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -81,6 +83,13 @@ export class AuthController {
     summary:
       "Google's OAuth redirect target — completes login, then redirects to the dashboard",
   })
+  // Overrides the global ValidationPipe's forbidNonWhitelisted for this one route: Google's real
+  // callback carries extra query params beyond code/state/error (iss, scope, authuser, prompt —
+  // discovered against a real Google account, not guessable from the OAuth2 spec alone), and this
+  // is the one endpoint whose query string comes from a third party we don't control the shape
+  // of. whitelist still strips them; forbidNonWhitelisted: false just means it no longer 400s
+  // instead of stripping.
+  @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
   async googleCallback(
     @Query() query: GoogleCallbackDto,
     @Res() res: Response,
