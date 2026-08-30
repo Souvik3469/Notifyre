@@ -1347,3 +1347,41 @@ whitelist against. Confirmed against a real curl carrying `iss`/`scope`/`authuse
 Lesson for this codebase: a method-level `@UsePipes` cannot be used to loosen a global
 `ValidationPipe` for one route — the only way to opt a field out of whole-object class-validation is
 to not give it a class type at all.
+
+---
+
+## 2026-08-30 (still later same day) — Visible login state (profile menu) + logo → landing page
+
+Google login now worked end to end, but the user pointed out a real UX gap: after logging in there
+was no visible confirmation of it — the only signal a login succeeded was that the login form was
+gone. Separately, requested that clicking the "Notifyre" wordmark in the nav go to the landing page.
+
+**Profile menu.** Added `components/profile-menu.tsx`, replacing the plain "Log out" text button in
+`layout.tsx`'s header: an avatar (initials derived from the user's name, falling back to their email)
+next to their name, opening a small dropdown on click showing name, email, and "Log out". Closes on
+outside click or Escape (a plain `useEffect` + `document` listener — no menu/popover library added,
+matching this dashboard's existing preference for hand-rolled small interactions over new
+dependencies, e.g. `project-switcher.tsx`'s own plain `<select>` + inline form). This is what makes
+a successful login legible at a glance now, rather than only inferable by absence.
+
+**Logo → landing page, and the redirect it broke.** The "Notifyre" wordmark became a `<Link to="/">`
+— but `/`'s `HomeRoute` wrapper (added earlier the same day for the public landing page) redirected
+any *logged-in* visit straight to `/notifications`, which is exactly the audience clicking a nav
+logo. Under the original behavior, clicking the logo while logged in would have silently bounced
+right back to wherever the user already was — never actually showing the landing page, the opposite
+of what was asked. Reversed it: `HomeRoute` is deleted, `/` now renders `<LandingPage />`
+unconditionally, regardless of auth state. This is a deliberate reversal of the "logged-in visit to
+`/` still lands on `/notifications`" behavior verified just hours earlier the same day — not a
+regression, a requirements change the earlier design didn't anticipate. The landing page's own CTAs
+(`login-page.tsx`'s "Get started"/"Log in") still point at `/login` unconditionally; a logged-in
+user clicking one just sees the login form again rather than being auto-redirected past it — a
+minor, pre-existing rough edge (the login page itself never checked auth state, even before this
+change) left as-is rather than adding new redirect logic for an edge case nobody's hit yet.
+
+Added `components/profile-menu.spec.tsx` (3 cases: nothing renders logged out, opening reveals
+name/email/logout, clicking logout calls `POST /auth/logout`) — `apps/dashboard`: 27/27 green, no
+existing test referenced the deleted `HomeRoute`. No live browser click-through this round: no
+browser-automation tool was available in this environment (checked for a Playwright/`chromium-cli`
+tool and an installed `playwright` package; neither was present). Verified instead via `tsc -b` +
+`vite build` succeeding, both dev servers responding to a plain `curl`, and the new component tests
+exercising the actual interaction — noted here plainly rather than claimed as a full browser check.
