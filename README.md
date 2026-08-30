@@ -7,11 +7,11 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.3.1**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.4.0**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (137 unit tests + a real 18-test e2e suite + a
+Analytics are all implemented and tested (137 unit tests + a real 19-test e2e suite + a
 30-request/51-assertion Postman/Newman run, CI on every push). See `docs/api-contract.md` for the
 full picture.
 
@@ -118,6 +118,14 @@ whitelist-checks it. (A first attempt used a method-level `@UsePipes` override, 
 actually work — Nest composes pipes rather than letting a route-level one replace the global one;
 the e2e suite's own tests never exercised the failing case, so the broken fix looked green. See
 `docs/decision-log.md`'s 2026-08-30 "correction" entry.)
+
+**v1.4.0, same day** — a profile menu (avatar + name, opening to reveal email and "Log out")
+replaced the plain "Log out" text button, so a successful login is visible at a glance instead of
+only inferable from the login form's absence. The "Notifyre" wordmark now links to `/`, and `/`
+renders the landing page unconditionally — reversing the earlier "logged-in visit to `/` still
+lands on `/notifications`" behavior so the logo actually shows the landing page rather than
+bouncing straight back into the app. See `docs/decision-log.md`'s 2026-08-30 "Visible login state"
+entry.
 
 Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
 [`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
@@ -328,7 +336,7 @@ jobs:
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
       7. npm test --workspace=@notifyre/api           # 137 unit tests, mocked prisma
-      8. npm run test:e2e --workspace=@notifyre/api   # 18 e2e tests, REAL postgres+redis services
+      8. npm run test:e2e --workspace=@notifyre/api   # 19 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
     steps:
@@ -338,7 +346,7 @@ jobs:
       6. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
       7. npm run typecheck --workspace=@notifyre/widget
       8. npm run build --workspace=@notifyre/widget
-      9. npm test --workspace=@notifyre/dashboard      # 24 tests, Vitest + jsdom
+      9. npm test --workspace=@notifyre/dashboard      # 27 tests, Vitest + jsdom
       10. npm run build --workspace=@notifyre/dashboard
 ```
 `api`'s step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw
@@ -357,7 +365,7 @@ Phase 3, 2026-08-17).
 From `apps/api`:
 - `npm test` — 137 unit tests (services, guards, providers, the validation-error formatter — mocked
   DB/Redis)
-- `npm run test:e2e` — 18 e2e tests against **real** Postgres + Redis (signup → create-project →
+- `npm run test:e2e` — 19 e2e tests against **real** Postgres + Redis (signup → create-project →
   send-notification flow, signup/login/session/logout, multi-project switching, Google OAuth
   redirect failure paths, auth rejection, validation, templates)
 
@@ -391,7 +399,7 @@ the socket's own echo. Pushed the gzipped bundle from 14.8KB to 15.5KB, a touch 
 glyphs instead of SVG icons for the in-panel toggle, no push/sms rows) and why the remaining
 overage was accepted rather than chased further.
 
-From `apps/dashboard`: `npm test` — 24 Vitest tests (jsdom) covering the pure logic
+From `apps/dashboard`: `npm test` — 27 Vitest tests (jsdom) covering the pure logic
 (`template-variables`, `error-message`) and one component test (`protected-route.spec.tsx`, via a
 `render-with-providers` helper wrapping `QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mocking
 `GET /v1/auth/me`) proving the redirect-when-logged-out behavior end-to-end. `npm run test:watch`

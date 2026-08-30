@@ -7,6 +7,20 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.4.0] - 2026-08-30
+
+### Added
+- A profile menu in the dashboard's nav header, replacing a plain "Log out" text button — an
+  avatar (initials from the user's name/email) that opens to reveal name, email, and "Log out",
+  so a successful login is visible at a glance rather than only inferable from the login form's
+  absence.
+
+### Changed
+- Clicking the "Notifyre" wordmark in the nav now links to `/`, and `/` renders the public landing
+  page unconditionally, even for a logged-in visitor. Previously a logged-in visit to `/`
+  auto-redirected to `/notifications` — a deliberate reversal, not a regression, so the logo
+  actually shows the landing page instead of bouncing back into the app.
+
 ## [1.3.1] - 2026-08-30
 
 ### Fixed
