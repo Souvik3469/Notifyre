@@ -1434,3 +1434,26 @@ No live browser click-through this round either, for the same reason as the day 
 browser-automation tool available) — verified via the full test/build suite plus the new
 component and controller tests, which exercise the actual code paths involved rather than a visual
 approximation of them.
+
+---
+
+## 2026-08-31 (later same day) — Nav header gap fix, and backfilling missing release tags
+
+**Nav gap.** The user flagged that "Settings" and "Status" weren't visually separated in the nav.
+`layout.tsx`'s header used `justify-between` to push the utility group (Status, project switcher,
+theme toggle, profile menu) to the far right — which only guarantees separation when there's slack
+left over after both groups lay out; at a narrower viewport the two groups can end up with no gap
+at all. Fixed by giving the row an explicit `gap-8` and switching the utility group from relying on
+`justify-between` alone to `ml-auto` — it still hugs the right edge when there's room, but can
+never get closer than `gap-8` to the nav. Bumped to v1.4.2 (patch) for consistency with every other
+fix this session getting its own version + CHANGELOG entry, even though this one is purely visual.
+
+**Tag backfill.** Separately, the user asked to push all commits and tags, which surfaced a real
+gap: only `v1.0.0` and `v1.1.0` had actual git tags, even though `package.json` had been bumped
+(and CHANGELOG.md documented) all the way through what's now 1.4.2 — every bump commit since
+`v1.1.0` was never followed by a `git tag`. Backfilled the missing tags (`v1.1.1` through `v1.4.2`)
+at the correct historical commits, using the same rule the two existing tags already followed
+(confirmed by inspecting them, not assumed): a version's tag lands on the last commit where
+`apps/api`/`apps/dashboard`'s `package.json` still shows that version number — i.e., the commit
+immediately before the next commit that bumps it further. `packages/sdk` bumps its own version
+independently and was excluded from this exercise, matching CHANGELOG.md's own stated scope.

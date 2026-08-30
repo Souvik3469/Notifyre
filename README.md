@@ -7,7 +7,7 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.4.1**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.4.2**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
@@ -136,6 +136,11 @@ state, and `/login` redirects away if a session already exists instead of showin
 Added this codebase's first controller-level unit test (`auth.controller.spec.ts`) plus dashboard
 component tests for both pages, so this exact class of bug has real regression coverage. See
 `docs/decision-log.md`'s 2026-08-31 entry.
+
+**v1.4.2, same day** — a minor visual fix: the nav header's `justify-between` let the gap between
+"Settings" and "Status" shrink to nothing at narrower viewport widths. Replaced with `gap-8` on the
+row plus `ml-auto` on the utility group, guaranteeing a minimum gap while still hugging the right
+edge when there's room.
 
 Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
 [`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
