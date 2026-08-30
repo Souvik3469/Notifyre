@@ -1,7 +1,9 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
+import { useAuth } from '@/hooks/use-auth'
 import { Layout } from '@/components/layout'
 import { ProtectedRoute } from '@/components/protected-route'
 import { RequireProject } from '@/components/require-project'
+import { LandingPage } from '@/routes/landing-page'
 import { LoginPage } from '@/routes/login-page'
 import { NotificationsPage } from '@/routes/notifications-page'
 import { NotificationDetailPage } from '@/routes/notification-detail-page'
@@ -12,15 +14,21 @@ import { PreferencesPage } from '@/routes/preferences-page'
 import { SettingsPage } from '@/routes/settings-page'
 import { StatusPage } from '@/routes/status-page'
 
+function HomeRoute() {
+  const { user, isLoading } = useAuth()
+  if (isLoading) return null
+  return user ? <Navigate to="/notifications" replace /> : <LandingPage />
+}
+
 export function App() {
   return (
     <Routes>
+      <Route path="/" element={<HomeRoute />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/status" element={<StatusPage />} />
       <Route element={<ProtectedRoute />}>
         <Route element={<RequireProject />}>
           <Route element={<Layout />}>
-            <Route path="/" element={<Navigate to="/notifications" replace />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/notifications/:id" element={<NotificationDetailPage />} />
             <Route path="/templates" element={<TemplatesPage />} />
