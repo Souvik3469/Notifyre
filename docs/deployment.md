@@ -1,8 +1,9 @@
 # Production Deployment — Notifyre
 
 Decided 2026-08-26 (see `docs/decision-log.md`'s entry that day for the full reasoning behind each
-choice). Not yet executed as of this doc's writing — this is the runbook to follow, not a record of
-a live deployment. Update the ⚠️ note at the bottom once it's actually live.
+choice). In progress as of 2026-08-30 — Render (`https://notifyre-api.onrender.com`) and Vercel
+(`https://notifyre.vercel.app`) are both provisioned; migrations and the full smoke test (section 6)
+haven't been confirmed yet. Update the ⚠️ note at the bottom once they have.
 
 **No custom domain.** Every piece below runs on its platform's free subdomain. That's what forced
 the `SameSite=None` session-cookie change already shipped in `auth.controller.ts` — see the gotcha
@@ -79,16 +80,16 @@ example — swap all three if you're closer to one of the others.
    | `JWT_SECRET`, `API_KEY_SECRET`, `SESSION_SECRET` | fresh random values each, `openssl rand -hex 32` |
    | `JWT_EXPIRES_IN` | `1h` |
    | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | real Resend key + a verified sending domain (or leave as placeholders if email delivery isn't needed yet — sends will fail on purpose, same as local dev) |
-   | `CORS_ORIGINS` | the Vercel production URL from step 4, e.g. `https://your-project.vercel.app` |
+   | `CORS_ORIGINS` | the Vercel production URL from step 4, e.g. `https://notifyre.vercel.app` |
    | `DASHBOARD_URL` | same as above (dead config today, but keep it accurate) |
    | `DIGEST_INTERVAL_SECONDS` | `300` (or omit) |
 
    Do **not** set `PORT` — Render injects it itself, and `main.ts` now reads `process.env.PORT`
    first (fixed 2026-08-26 specifically for this; previously it only read `API_PORT`, which Render
    never sets, so the service wouldn't have bound to the right port).
-6. Deploy. Grab the service's `https://your-service.onrender.com` URL once it's live.
+6. Deploy. Grab the service's `https://notifyre-api.onrender.com` URL once it's live.
 7. **Set up the keep-alive ping** — in UptimeRobot (or similar), add an HTTP(S) monitor hitting
-   `https://your-service.onrender.com/v1/status` every **10 minutes** (must stay under Render's
+   `https://notifyre-api.onrender.com/v1/status` every **10 minutes** (must stay under Render's
    15-minute idle threshold). This is what keeps the service — and every open WebSocket connection
    on it — from being torn down. Confirm it's actually firing (check the monitor's history) rather
    than assuming; a silently broken monitor means the service sleeps anyway with nothing telling you.
@@ -115,14 +116,14 @@ example — swap all three if you're closer to one of the others.
 5. **Output Directory:** `dist`.
 6. **Environment variable** (set at build time, in Vercel's project settings — this gets baked into
    the JS bundle, not read at runtime):
-   - `VITE_API_BASE_URL` = `https://your-service.onrender.com/v1`
+   - `VITE_API_BASE_URL` = `https://notifyre-api.onrender.com/v1`
 
    Without this, the deployed dashboard falls back to `/api/v1` (only works locally, via Vite's dev
    proxy) and every API call 404s in production.
-7. Deploy. Note the resulting `https://your-project.vercel.app` URL — go back and set it as
+7. Deploy. Note the resulting `https://notifyre.vercel.app` URL — go back and set it as
    `CORS_ORIGINS`/`DASHBOARD_URL` on Render (step 3) if you haven't already, then redeploy the api
    so CORS actually allows it.
-8. The widget bundle is now live at `https://your-project.vercel.app/notifyre-widget.js`.
+8. The widget bundle is now live at `https://notifyre.vercel.app/notifyre-widget.js`.
 
 ## 5. Run migrations (once)
 
@@ -135,7 +136,7 @@ npm run db:migrate:deploy --workspace=@notifyre/database
 ## 6. Smoke test
 
 ```bash
-curl https://your-service.onrender.com/v1/status
+curl https://notifyre-api.onrender.com/v1/status
 # expect {"status":"operational",...}
 ```
 Then in a real browser: sign up on the deployed dashboard → create a project → send a test
@@ -178,5 +179,9 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 
 ---
 
-⚠️ **Status: planned, not yet executed** (as of 2026-08-26). Update this line — and fill in the
-real service URLs above — once each step has actually been run against real accounts.
+⚠️ **Status: in progress** (as of 2026-08-30). Render and Vercel URLs above are real and live;
+one real build failure already hit and fixed (`NODE_ENV=production` stripping devDependencies —
+see the Gotchas entry and `decision-log.md`'s 2026-08-30 entry). Still unconfirmed: `CORS_ORIGINS`/
+`DASHBOARD_URL`/`VITE_API_BASE_URL` actually set to the real URLs above, migrations run against
+Neon, and the full smoke test (section 6) passing end to end. Update this line to "live" once all
+of those are actually confirmed, not just deployed.
