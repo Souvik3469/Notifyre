@@ -31,7 +31,7 @@ async function bootstrap() {
   const config = new DocumentBuilder()
     .setTitle('Notifyre API')
     .setDescription('Notification infrastructure as a service')
-    .setVersion('1.3.0')
+    .setVersion('1.3.1')
     .addBearerAuth(
       { type: 'apiKey', in: 'header', name: 'Authorization' },
       'api-key',
