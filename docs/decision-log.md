@@ -1312,3 +1312,38 @@ the by-now-familiar local rate-limit exhaustion from repeated e2e reruns while d
 time correctly against local Docker Redis (not production, thanks to the earlier `.env` fix), so a
 local `FLUSHDB` was the safe, correct fix, not a symptom of anything wrong with the code itself.
 `apps/api`: 137 unit / 18 e2e, both green after both fixes.
+
+---
+
+## 2026-08-30 (still later same day, correction) — The `@UsePipes` fix above never actually worked
+
+The user hit the *exact same* `VALIDATION_ERROR` again after the fix above was committed. Restarted
+the local dev server clean (it turned out to be running a 7-hour-old process — worth checking first
+whenever "I fixed it" and "it's still broken" coexist) and re-curled the callback with Google's real
+extra params directly: still 400'd, confirming the fix itself was broken, not stale process state.
+
+Root cause of the broken fix: NestJS **composes** pipes, it does not let a more specific one replace
+a less specific one. A method-level `@UsePipes(...)` runs *in addition to* the global
+`ValidationPipe`, not instead of it — the global pipe (registered in `main.ts` via
+`app.useGlobalPipes()`) still validates `@Query()` against `GoogleCallbackDto` first, with its own
+unmodified `forbidNonWhitelisted: true`, and throws before the route-level pipe is ever relevant.
+This is a genuine NestJS gotcha, not specific to this codebase.
+
+The e2e suite's 18/18 green after that first fix was passing for the wrong reason: none of the three
+Google callback tests actually sent an unrecognized query param (`google_not_configured`,
+`access_denied`, and "nothing at all" — none exercise the one case that broke in production). Green
+tests were never proof the fix worked; they just weren't testing the failure mode at all.
+
+Actual fix: stopped validating the whole query object against a class entirely for this route.
+`GoogleCallbackDto` is deleted; `googleCallback()` now takes three separate
+`@Query('code') code: string | undefined` / `@Query('state')` / `@Query('error')` params. Nest's
+`ValidationPipe.toValidate()` skips any parameter whose reflected metatype is a primitive
+(`String`/`Boolean`/`Number`/`Array`/`Object`) — a per-field primitive-typed `@Query(key)` never
+goes through class-validator at all, global pipe included, so `forbidNonWhitelisted` has nothing to
+whitelist against. Confirmed against a real curl carrying `iss`/`scope`/`authuser`/`prompt`: now
+302s to the dashboard instead of 400ing. Added a new e2e test that actually sends those extra params
+(the gap the first fix's green suite missed) — `apps/api`: 137 unit / **19** e2e, both green.
+
+Lesson for this codebase: a method-level `@UsePipes` cannot be used to loosen a global
+`ValidationPipe` for one route — the only way to opt a field out of whole-object class-validation is
+to not give it a class type at all.
