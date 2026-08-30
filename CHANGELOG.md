@@ -7,6 +7,16 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.2.1] - 2026-08-30
+
+### Fixed
+- The new `/` landing page immediately bounced every logged-out visitor to `/login` instead of
+  showing the page. Root cause: `api-client.ts`'s response interceptor force-redirected on *any*
+  401, including the expected 401 from `/auth/me` when checking auth state on a public page. The
+  same bug had applied to `/status` the whole time, just never exercised by a genuinely fresh,
+  cookie-free visit before now. 401s from `/auth/me` no longer trigger the redirect; other 401s
+  (an actually-expired session) still do.
+
 ## [1.2.0] - 2026-08-30
 
 ### Added
