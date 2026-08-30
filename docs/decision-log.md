@@ -1091,3 +1091,26 @@ fix, no behavior changed, nothing to bump.
 Also, per a standing instruction to check every doc for staleness after any change, however small:
 `security-audit.md`'s finding #13 quoted the old `getHttpAdapter().getInstance().set(...)` call
 verbatim — updated to the new syntax. Nothing else in the docs referenced the exact old code.
+
+---
+
+## 2026-08-30 — First real Render deploy attempt failed: `nest: not found`
+
+Root cause: `NODE_ENV=production` — set as a Render env var per `docs/deployment.md`'s own
+instructions — is read during the *build* step too, not just by the running app, and `npm ci`
+treats that value as a signal to skip every `devDependency`. `@nestjs/cli` (the package providing
+the `nest` command `nest build` depends on) is a devDependency, since it's build-time-only. So
+`npm ci` reported success while quietly not installing it, and the very next line, `npm run build`,
+failed with `sh: 1: nest: not found` — an error that reads like a missing binary or broken PATH,
+not "your dependency install silently skipped half your deps."
+
+Reproduced locally before trusting the diagnosis: a scratch project with `NODE_ENV=production npm
+ci` genuinely installed 0 of its 1 devDependency; the same command with `--include=dev` added
+installed it correctly. `ci.yml` never hits this because it sets `NODE_ENV: test`, not
+`"production"` — the behavior is keyed on that exact string.
+
+Fixed both build-adjacent commands in `docs/deployment.md`, not just Render's: Vercel sets
+`NODE_ENV=production` during its own build step too, and `apps/dashboard`'s `typescript`/`vite` are
+also devDependencies — same failure mode was waiting there, just not yet hit. Both now specify
+`npm ci --include=dev` explicitly rather than relying on the default. No code changed — this was a
+deployment-config bug, not an application bug, so nothing to version-bump.

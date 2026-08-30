@@ -55,8 +55,14 @@ example — swap all three if you're closer to one of the others.
    the build needs `npm` workspace commands that only work from there.
 2. **Build Command:**
    ```bash
-   npm ci && npm run build --workspace=@notifyre/types --workspace=@notifyre/database && npm run build --workspace=@notifyre/api
+   npm ci --include=dev && npm run build --workspace=@notifyre/types --workspace=@notifyre/database && npm run build --workspace=@notifyre/api
    ```
+   `--include=dev` is not optional here — `NODE_ENV=production` (set as an env var below, read by
+   the build step too, not just the running app) makes `npm ci` silently skip every
+   `devDependency`, including `@nestjs/cli` (which provides the `nest` command `nest build` needs)
+   and `typescript`. Without the flag, `npm ci` succeeds, `npm run build` fails with
+   `sh: 1: nest: not found`, and it's easy to miss why since the install step itself reported no
+   error.
 3. **Start Command:**
    ```bash
    npm run start:prod --workspace=@notifyre/api
@@ -100,19 +106,23 @@ example — swap all three if you're closer to one of the others.
 2. New Vercel project → import this repo, **Root Directory** set to `apps/dashboard` (Vercel's root
    directory setting works fine here, unlike Render, since Vercel's own build step runs `npm install`
    scoped to that directory correctly for this project layout).
-3. **Build Command:** `npm run build` (resolves to `tsc -b && vite build` from `apps/dashboard`'s own
+3. **Install Command (override the default):** `npm ci --include=dev` — Vercel sets `NODE_ENV=production`
+   during builds too, and `vite`/`typescript` are both `devDependencies` here; without the flag
+   the install step silently skips them, and the build fails on "TypeScript... not installed" or
+   similar (same class of bug as Render's, see step 3 above).
+4. **Build Command:** `npm run build` (resolves to `tsc -b && vite build` from `apps/dashboard`'s own
    `package.json`).
-4. **Output Directory:** `dist`.
-5. **Environment variable** (set at build time, in Vercel's project settings — this gets baked into
+5. **Output Directory:** `dist`.
+6. **Environment variable** (set at build time, in Vercel's project settings — this gets baked into
    the JS bundle, not read at runtime):
    - `VITE_API_BASE_URL` = `https://your-service.onrender.com/v1`
 
    Without this, the deployed dashboard falls back to `/api/v1` (only works locally, via Vite's dev
    proxy) and every API call 404s in production.
-6. Deploy. Note the resulting `https://your-project.vercel.app` URL — go back and set it as
+7. Deploy. Note the resulting `https://your-project.vercel.app` URL — go back and set it as
    `CORS_ORIGINS`/`DASHBOARD_URL` on Render (step 3) if you haven't already, then redeploy the api
    so CORS actually allows it.
-7. The widget bundle is now live at `https://your-project.vercel.app/notifyre-widget.js`.
+8. The widget bundle is now live at `https://your-project.vercel.app/notifyre-widget.js`.
 
 ## 5. Run migrations (once)
 
@@ -137,6 +147,15 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 
 ## Gotchas, so you don't rediscover them the hard way
 
+- **`NODE_ENV=production` silently strips devDependencies during install.** Both Render and Vercel
+  set/read `NODE_ENV=production` for the build step, not just the running app — and `npm ci`/
+  `npm install` treats that as a signal to skip every `devDependency`. `@nestjs/cli` (`nest build`)
+  and `typescript`/`vite` (the dashboard build) are all devDependencies, so the install step
+  reports success while quietly leaving the actual build tools out, and the build fails right
+  after with `nest: not found` or a TypeScript-not-installed error that looks unrelated to the real
+  cause. CI never catches this — `ci.yml` uses `NODE_ENV: test`, and only the literal string
+  `"production"` triggers the behavior. Both build commands above already include `--include=dev`
+  for exactly this reason — don't drop it if you ever simplify these commands.
 - **Cross-domain cookie.** No custom domain means `apps/dashboard` (Vercel) and `apps/api` (Render)
   are unrelated domains. The session cookie is `SameSite=None`/`Secure` in production specifically
   because of this — see `auth.controller.ts`'s `sessionCookieAttributes()` and
