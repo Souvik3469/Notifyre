@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 import { getErrorMessage } from '@/lib/error-message'
 import { Button, Card, Input } from '@/components/ui'
@@ -57,7 +57,7 @@ function tabClass(active: boolean): string {
 }
 
 export function LoginPage() {
-  const { login, signup } = useAuth()
+  const { user, isLoading, login, signup } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
@@ -100,6 +100,10 @@ export function LoginPage() {
       setIsPending(false)
     }
   }
+
+  // A session can already exist here (back button after logging in, a stale bookmark, a second
+  // tab) — showing the login form again would look like the earlier login didn't take effect.
+  if (!isLoading && user) return <Navigate to="/notifications" replace />
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background">
