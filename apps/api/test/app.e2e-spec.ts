@@ -146,6 +146,28 @@ describe('Notifyre API (e2e)', () => {
         .expect(302);
       expect(res.headers.location).toContain('/login?error=google_cancelled');
     });
+
+    // Regression test: Google's real callback carries more query params than the OAuth2 spec
+    // alone suggests (iss, scope, authuser, prompt — discovered against a real account). A first
+    // fix attempt (a method-level @UsePipes override) still 400'd here, because Nest composes
+    // pipes rather than letting a route-level one replace the global ValidationPipe — only
+    // per-field @Query(key) extraction with a primitive type actually sidesteps it. This case is
+    // what the earlier "not configured"/"missing"/"access_denied" tests never exercised.
+    it('does not 400 when the callback carries extra query params Google actually sends', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/auth/google/callback')
+        .query({
+          code: 'fake',
+          state: 'fake',
+          iss: 'https://accounts.google.com',
+          scope: 'email',
+          authuser: '0',
+          prompt: 'none',
+        })
+        .expect(302);
+      expect(res.headers.location).not.toContain('VALIDATION_ERROR');
+      expect(res.headers.location).toContain('/login?error=');
+    });
   });
 
   describe('multi-project switching', () => {
