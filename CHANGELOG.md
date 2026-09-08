@@ -7,6 +7,16 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.4.4] - 2026-08-31
+
+### Fixed
+- Clicking "New" in the nav's project switcher overflowed the header off the right edge of the
+  screen. The create form rendered inline, as a sibling of the project `<select>`, so opening it
+  grew the nav's utility group by a full-width input plus two buttons (plus an error message, on
+  failure) — more than the header row had room for. It's an anchored popover now (same pattern as
+  the profile menu), so the header's own width no longer changes with this component's state.
+  Closes on Escape or an outside click, and clears any previous error when reopened.
+
 ## [1.4.3] - 2026-08-31
 
 ### Added
