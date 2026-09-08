@@ -7,7 +7,7 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.4.3**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.4.4**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
@@ -152,6 +152,13 @@ failures log Google's own `{error, error_description}` body plus the configured 
 `GOOGLE_CLIENT_SECRET` (the actual root cause, found by the user checking Render's env vars)
 apart from a redirect-URI mismatch or an expired code. New test coverage for the userinfo-failure
 path, which had none before.
+
+**v1.4.4, same day** — found while actually using the deployed product: clicking "New" in the nav's
+project switcher pushed the header off the right edge of the screen. The create form rendered
+inline next to the project `<select>`, so opening it added an input plus two buttons to a row that
+had no room for them. Rebuilt as an anchored popover (the pattern the profile menu already used),
+so the header's width no longer depends on this component's state; closes on Escape or an outside
+click. First test coverage for the switcher, including the open/create/close flow.
 
 Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
 [`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
@@ -372,7 +379,7 @@ jobs:
       6. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
       7. npm run typecheck --workspace=@notifyre/widget
       8. npm run build --workspace=@notifyre/widget
-      9. npm test --workspace=@notifyre/dashboard      # 31 tests, Vitest + jsdom
+      9. npm test --workspace=@notifyre/dashboard      # 34 tests, Vitest + jsdom
       10. npm run build --workspace=@notifyre/dashboard
 ```
 `api`'s step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw
@@ -425,7 +432,7 @@ the socket's own echo. Pushed the gzipped bundle from 14.8KB to 15.5KB, a touch 
 glyphs instead of SVG icons for the in-panel toggle, no push/sms rows) and why the remaining
 overage was accepted rather than chased further.
 
-From `apps/dashboard`: `npm test` — 31 Vitest tests (jsdom) covering the pure logic
+From `apps/dashboard`: `npm test` — 34 Vitest tests (jsdom) covering the pure logic
 (`template-variables`, `error-message`) and five component tests, all via the same
 `render-with-providers` helper (`QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mocking
 `GET /v1/auth/me`): `protected-route.spec.tsx` (redirect-when-logged-out), `profile-menu.spec.tsx`

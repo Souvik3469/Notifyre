@@ -1498,3 +1498,38 @@ OAuth failure otherwise. Added:
   (only the token-exchange failure was tested). `apps/api`: 145 unit (was 144) / 19 e2e, both green.
 
 Bumped to v1.4.3 (patch) — API-only change, no dashboard code touched.
+
+---
+
+## 2026-08-31 (later same day) — Project-switcher create form overflowed the nav header
+
+Found by the user while actually using the product: clicking "New" in the nav's project switcher
+pushed the header's contents off the right edge of the screen.
+
+The cause was structural, not a missing `overflow` rule. `project-switcher.tsx` rendered the create
+form *inline*, as a sibling of the project `<select>` inside the header's right-hand utility group:
+opening it swapped a compact "New" button for a `w-40` input plus Create and Cancel buttons — and,
+on a failed create, an error message too. That's roughly 250px of extra inline width appearing in a
+row that was already sized to fit (nav links + Status + switcher + theme toggle + profile menu)
+inside `max-w-5xl`. The v1.4.2 `gap-8`/`ml-auto` change guaranteed a *minimum* gap between the nav
+and the utility group, but nothing could absorb a group that grows this much at runtime.
+
+Fixed by making the create form an anchored popover (`absolute right-0 top-full`) inside a
+`relative` wrapper around the "New" button, rather than an inline sibling — the same pattern
+`profile-menu.tsx` already established, including the outside-click/Escape close via a
+`useEffect` + `document` listener. The header's own width is now completely independent of this
+component's state, which is the actual invariant that was missing; a purely cosmetic fix
+(narrower input, icon-only buttons) would have made the same bug rarer rather than impossible.
+The error message moved inside the popover too — it was a second, less obvious source of the same
+overflow — and closing now calls the mutation's `reset()` so a previous failure doesn't reappear
+when the popover is opened again.
+
+Added `project-switcher.spec.tsx`, the switcher's first test coverage: default state renders no
+form, clicking "New" reveals it and Escape closes it, and the full create → switch-project → close
+flow. `apps/dashboard`: 34 tests (was 31). Bumped to v1.4.4 (patch) — dashboard-only change.
+
+Also noted while here, deliberately *not* fixed as out of scope: `npm run lint` in `apps/dashboard`
+reports 8 pre-existing errors (`react-refresh/only-export-components` in `render-with-providers.tsx`
+and `ui/button.tsx`, `react-hooks/incompatible-library` in `template-form-page.tsx`). CI only lints
+`apps/api`, so these have never blocked a build — worth a dedicated pass rather than folding into
+an unrelated UI fix.
