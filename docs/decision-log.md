@@ -1501,7 +1501,7 @@ Bumped to v1.4.3 (patch) — API-only change, no dashboard code touched.
 
 ---
 
-## 2026-08-31 (later same day) — Project-switcher create form overflowed the nav header
+## 2026-09-08 — Project-switcher create form overflowed the nav header
 
 Found by the user while actually using the product: clicking "New" in the nav's project switcher
 pushed the header's contents off the right edge of the screen.
@@ -1533,3 +1533,45 @@ reports 8 pre-existing errors (`react-refresh/only-export-components` in `render
 and `ui/button.tsx`, `react-hooks/incompatible-library` in `template-form-page.tsx`). CI only lints
 `apps/api`, so these have never blocked a build — worth a dedicated pass rather than folding into
 an unrelated UI fix.
+
+---
+
+## 2026-09-09 — Full doc audit: deployment status promoted to live, and a dating error corrected
+
+A requested sweep of every doc against the actual current state, rather than against what was true
+when each was last touched. Ground truth was re-measured rather than assumed: every suite re-run
+(`apps/api` 145 unit / 19 e2e, `apps/dashboard` 34, `packages/sdk` 24, `apps/widget` 48), and the
+live deployment probed directly with `curl`.
+
+**Deployment status: "in progress" → live.** `deployment.md` had carried a ⚠️ "in progress" note
+since 2026-08-30 listing four unconfirmed items, and `system-design.md`, `CLAUDE.md`, and the
+README all echoed "not yet executed" — while the README's own intro simultaneously said "Live at
+Render + Vercel". A direct contradiction, and the "not yet executed" half was simply stale. Each
+outstanding item was verified against the running deployment before promoting the status, not
+waved through:
+- `GET /v1/status` → `operational`, `database` up (2ms), `redis` up (1ms).
+- `Origin: https://notifyre.vercel.app` → echoed back in `access-control-allow-origin` with
+  `access-control-allow-credentials: true`, so `CORS_ORIGINS` is genuinely right.
+- The deployed dashboard bundle contains `https://notifyre-api.onrender.com/v1` — `VITE_API_BASE_URL`
+  is right.
+- `/notifyre-widget.js` → 200 from Vercel.
+- `DASHBOARD_URL` was already proven correct by the Google-callback redirects landing on
+  `notifyre.vercel.app` during the 2026-08-31 debugging.
+
+The one item deliberately left unconfirmed is section 6's send-a-notification leg, because running
+it writes rows to the production database — the standing rule from the 2026-08-30 prod-pollution
+incident says that needs a deliberate, cleaned-up run, not a casual one folded into a docs pass.
+The status note now says exactly that, rather than rounding "mostly verified" up to "done".
+
+**A dating error, self-inflicted and corrected.** Every v1.4.4 doc entry (CHANGELOG, README,
+this log, `deep-dive.html`, `hld.md`, `features.md`) had been written as 2026-08-31 with "same
+day" phrasing, carried over from the v1.4.3 entries above it. The commits are actually dated
+2026-09-08. Corrected everywhere. Worth naming rather than quietly fixing: this log is a
+chronological record, so a wrong date isn't cosmetic — it silently misorders the narrative.
+
+**Other staleness found and fixed:** the README claimed the dashboard suite was "now 24" tests
+(34), described the project switcher's create form as inline (a popover since v1.4.4), listed only
+four of its five component specs (`project-switcher.spec.tsx` was missing), still labelled Phase 1
+as the "current phase" with Phases 2–3 also complete below it, and — along with `hld.md` and
+`features.md` — claimed "all four planned screens" while enumerating six. `deep-dive.html` still
+described the create form as inline in two places.
