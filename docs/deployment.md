@@ -1,9 +1,9 @@
 # Production Deployment — Notifyre
 
 Decided 2026-08-26 (see `docs/decision-log.md`'s entry that day for the full reasoning behind each
-choice). In progress as of 2026-08-30 — Render (`https://notifyre-api.onrender.com`) and Vercel
-(`https://notifyre.vercel.app`) are both provisioned; migrations and the full smoke test (section 6)
-haven't been confirmed yet. Update the ⚠️ note at the bottom once they have.
+choice). **Executed and live** — Render (`https://notifyre-api.onrender.com`) and Vercel
+(`https://notifyre.vercel.app`) are both serving real traffic. See the status note at the bottom
+for exactly what's been confirmed and the one item that hasn't.
 
 **No custom domain.** Every piece below runs on its platform's free subdomain. That's what forced
 the `SameSite=None` session-cookie change already shipped in `auth.controller.ts` — see the gotcha
@@ -216,9 +216,29 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 
 ---
 
-⚠️ **Status: in progress** (as of 2026-08-30). Render and Vercel URLs above are real and live;
-one real build failure already hit and fixed (`NODE_ENV=production` stripping devDependencies —
-see the Gotchas entry and `decision-log.md`'s 2026-08-30 entry). Still unconfirmed: `CORS_ORIGINS`/
-`DASHBOARD_URL`/`VITE_API_BASE_URL` actually set to the real URLs above, migrations run against
-Neon, and the full smoke test (section 6) passing end to end. Update this line to "live" once all
-of those are actually confirmed, not just deployed.
+✅ **Status: live** (confirmed 2026-09-09). Everything that was outstanding on 2026-08-30 has since
+been verified against the running deployment, not just assumed:
+
+- `GET /v1/status` returns `operational` with **both** `database` and `redis` reporting `up` — so
+  Neon and Upstash are reachable from Render and the migrations ran.
+- `CORS_ORIGINS` is right: a request carrying `Origin: https://notifyre.vercel.app` comes back with
+  `access-control-allow-origin: https://notifyre.vercel.app` and `access-control-allow-credentials:
+  true` (both needed for the session cookie).
+- `VITE_API_BASE_URL` is right: the deployed dashboard bundle contains
+  `https://notifyre-api.onrender.com/v1`.
+- `DASHBOARD_URL` is right: Google's callback redirects land back on `notifyre.vercel.app`.
+- The widget bundle serves from Vercel (`/notifyre-widget.js` → 200).
+- Both login paths have been driven end to end in production: email+password, and Google OAuth
+  (which surfaced two real prod-only bugs along the way — see `decision-log.md`'s 2026-08-31
+  entries for the callback redirect target and the wrong `GOOGLE_CLIENT_SECRET`).
+
+⚠️ The one thing still **not** formally re-run against production is section 6's full smoke test —
+specifically the send-a-notification-and-confirm-delivery leg, which writes rows to the production
+database. Everything it depends on (auth, project creation, API-key issuance) is exercised by the
+live login flows above; the send leg is deliberately left for a deliberate, cleaned-up run rather
+than casually seeding prod (see `decision-log.md`'s 2026-08-30 entry on the earlier accidental
+prod-data pollution and the standing rule it produced).
+
+Earlier note, kept for the record: one real build failure was hit and fixed during the initial
+deploy (`NODE_ENV=production` stripping devDependencies — see the Gotchas entry and
+`decision-log.md`'s 2026-08-30 entry).

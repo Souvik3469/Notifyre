@@ -7,7 +7,7 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
-## [1.4.4] - 2026-08-31
+## [1.4.4] - 2026-09-08
 
 ### Fixed
 - Clicking "New" in the nav's project switcher overflowed the header off the right edge of the

@@ -304,8 +304,9 @@ Local Dev:
   ├── redis:7
   └── (apps run locally via turbo dev)
 
-Production — finalized 2026-08-26, not yet executed (see decision-log.md's entries that day —
-the plan changed twice the same day, this is the final one; full runbook: docs/deployment.md):
+Production — finalized 2026-08-26, executed and live since 2026-08-30 (see decision-log.md's
+entries that day — the plan changed twice the same day, this is the final one; full runbook and
+current status: docs/deployment.md):
   ├── apps/api          → Render, on a dedicated Render account used for nothing else (single web
   │                          service — see the NODE_ROLE note below for why there's no separate
   │                          worker service), kept awake via an external ping (UptimeRobot hitting
