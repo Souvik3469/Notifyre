@@ -9,7 +9,11 @@ diverged from those original designs — and when — see
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
 **v1.4.4**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
-**Current phase:** Phase 1 — Foundation & Core Engine, **complete**. Notifications,
+**Status:** Phases 0–3 are complete and the app is deployed and live (Render + Vercel + Neon +
+Upstash — see the deployment note below). Phase 4 (Launch & Positioning) isn't planned; see the
+roadmap notes in `docs/decision-log.md` for what's deliberately parked.
+
+**Phase 1 — Foundation & Core Engine, complete.** Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
 Analytics are all implemented and tested (145 unit tests + a real 19-test e2e suite + a
 30-request/51-assertion Postman/Newman run, CI on every push). See `docs/api-contract.md` for the
@@ -23,7 +27,7 @@ The embeddable widget (`apps/widget`) is built and tested — a single `<script>
 see `docs/decision-log.md`'s 2026-08-15 entry) exposing
 `window.NotifyreWidget.initNotifyre({ userId, token })`: a real-time notification bell plus an
 embedded preference center (email/in-app channel toggles) over the same WebSocket connection. The
-dashboard (`apps/dashboard`) has all four planned screens built and verified against the real API
+dashboard (`apps/dashboard`) has every planned screen built and verified against the real API
 in a real browser: login/create-project, notifications (list + detail), analytics (stat cards +
 a delivery-over-time chart), templates (list + create/edit/delete, with a live `{{variable}}`
 substitution preview), preferences (look up a userId, edit/add/remove per-type-per-channel rules),
@@ -33,8 +37,8 @@ and settings (list/create/revoke API keys).
 serves a deployable demo, not full feature completeness — see `docs/decision-log.md`'s 2026-08-17
 entries for the reasoning and the full list of what got cut (push, SMS, webhooks, team roles)
 versus what got built:
-- `apps/dashboard` has a real Vitest test suite (29 tests at the time — now 24, see the auth note
-  above) — before this it had none.
+- `apps/dashboard` has a real Vitest test suite (29 tests at the time — now 34, see the testing
+  section below) — before this it had none.
 - **Scheduled/delayed sends**: `POST /v1/notifications` takes an optional `scheduledAt` (ISO 8601);
   `Notification.scheduledAt` had existed in the schema since Phase 0 but was never wired up until
   now. Delivery is delayed via BullMQ's own `delay` job option — no separate scheduler needed.
@@ -92,9 +96,10 @@ bind to. See [`CHANGELOG.md`](CHANGELOG.md) for the full entries and `docs/decis
 2026-08-24 and 2026-08-26 entries for the reasoning.
 
 **v1.2.0 (2026-08-30)** added a public marketing landing page at `/` — previously the root URL
-redirected straight to `/login` with no public-facing page at all. Logged-in visitors still land
-on `/notifications` as before; only a logged-out visit to `/` now sees the new page (hero, code
-snippet, feature grid, how-it-works, final CTA), built on the existing `components/ui/` kit and
+redirected straight to `/login` with no public-facing page at all. Logged-in visitors still landed
+on `/notifications` at this point, and only a logged-out visit to `/` saw the new page (⚠️ that half
+was reversed in v1.4.0 below — `/` renders the landing page unconditionally now). Hero, code
+snippet, feature grid, how-it-works, final CTA, built on the existing `components/ui/` kit and
 `index.css` tokens with no new design system and no fabricated social proof. **v1.2.1, same day**,
 fixed a real regression the first verification pass missed: `api-client.ts`'s 401 interceptor was
 force-redirecting *any* 401 (including the expected one from `/auth/me` on a public page) to
@@ -153,16 +158,22 @@ failures log Google's own `{error, error_description}` body plus the configured 
 apart from a redirect-URI mismatch or an expired code. New test coverage for the userinfo-failure
 path, which had none before.
 
-**v1.4.4, same day** — found while actually using the deployed product: clicking "New" in the nav's
+**v1.4.4 (2026-09-08)** — found while actually using the deployed product: clicking "New" in the nav's
 project switcher pushed the header off the right edge of the screen. The create form rendered
 inline next to the project `<select>`, so opening it added an input plus two buttons to a row that
 had no room for them. Rebuilt as an anchored popover (the pattern the profile menu already used),
 so the header's width no longer depends on this component's state; closes on Escape or an outside
 click. First test coverage for the switcher, including the open/create/close flow.
 
-Live at Render (`apps/api`) + Vercel (`apps/dashboard`) + Neon (Postgres) + Upstash (Redis) — see
-[`docs/deployment.md`](docs/deployment.md) for the runbook, still marked "in progress" until the
-full smoke test is confirmed end to end. See the roadmap notes in `docs/decision-log.md` for what's
+**Live** at [`notifyre.vercel.app`](https://notifyre.vercel.app) (`apps/dashboard` + the widget
+bundle) against [`notifyre-api.onrender.com`](https://notifyre-api.onrender.com) (`apps/api`), with
+Neon (Postgres) and Upstash (Redis) behind it — see [`docs/deployment.md`](docs/deployment.md) for
+the runbook. Verified 2026-09-09: `/v1/status` reports `operational` with both database and Redis
+`up`, CORS allows the Vercel origin, the deployed dashboard bundle points at the Render API, and
+the widget bundle serves from Vercel. Real email+password *and* Google logins have both been driven
+end to end against it. The one thing still not formally re-run there is the full
+send-a-notification-and-confirm-delivery smoke test (`deployment.md`'s section 6), which would write
+to the production database. See the roadmap notes in `docs/decision-log.md` for what's
 deliberately parked for later
 (push/SMS/webhooks/team roles, email verification, forgot-password, the dependency security audit).
 
@@ -339,9 +350,9 @@ report "running" before they can actually accept connections:
 ```
 No app containers — `apps/api` runs on the host via `npm run dev`, not in Docker. That's a
 deliberate scope choice (this is dev infra, not a prod deployment setup) — `docs/system-design.md`'s
-deployment section (and the full runbook, `docs/deployment.md`) describes the actual planned
-production target (Render for `apps/api`, finalized 2026-08-26, not yet executed — Railway was the
-initial pick, reconsidered the same day), separate from this local compose file.
+deployment section (and the full runbook, `docs/deployment.md`) describes the actual production
+target (Render for `apps/api`, finalized 2026-08-26 — Railway was the initial pick, reconsidered
+the same day — and live since 2026-08-30), separate from this local compose file.
 
 **Why local Postgres is on 5433, not 5432:** a native (non-Docker) Postgres was already running on
 this Mac on 5432 for something unrelated. `docker-compose.yml` remaps `5433:5432` so the container
@@ -436,11 +447,13 @@ From `apps/dashboard`: `npm test` — 34 Vitest tests (jsdom) covering the pure 
 (`template-variables`, `error-message`) and five component tests, all via the same
 `render-with-providers` helper (`QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mocking
 `GET /v1/auth/me`): `protected-route.spec.tsx` (redirect-when-logged-out), `profile-menu.spec.tsx`
-(open/reveal/logout), and `landing-page.spec.tsx`/`login-page.spec.tsx` (added 2026-08-31 —
-CTAs and redirect behavior actually reflect real auth state, not just the logged-out case).
+(open/reveal/logout), `landing-page.spec.tsx`/`login-page.spec.tsx` (added 2026-08-31 — CTAs and
+redirect behavior actually reflect real auth state, not just the logged-out case), and
+`project-switcher.spec.tsx` (added 2026-09-08 with the create-form popover fix — default state,
+open/Escape-close, and the full create → switch-project → close flow).
 `npm run test:watch` for local dev. Added Phase 3 (2026-08-17) — before this, `apps/dashboard` had
-no automated tests at all. ⚠️ Down from 29 (2026-08-18) — `auth-storage.spec.ts` was deleted along
-with `auth-storage.ts` itself when the dashboard moved to real session-cookie auth.
+no automated tests at all. It briefly dropped to 24 on 2026-08-18, when `auth-storage.spec.ts` was
+deleted along with `auth-storage.ts` itself as the dashboard moved to real session-cookie auth.
 
 It was also verified with a real browser (Phase 2, pre-auth-rewrite — see the note above for what
 "connect" and "paste an existing key" became on 2026-08-18): `npm run dev` (port 3000) alongside a
@@ -567,7 +580,7 @@ lookup table.
 apps/
   api/          NestJS backend — the notification engine (Phase 1, complete)
   dashboard/    Customer control plane — Vite + React (not Next.js — the original plan changed;
-                CLAUDE.md/hld.md/system-design.md are reconciled). All four planned screens built
+                CLAUDE.md/hld.md/system-design.md are reconciled). Every planned screen built
                 and verified: login (real email+password session, not the old connect-with-a-key
                 flow), notifications, analytics, templates, preferences, settings
                 (Phase 2, complete)
