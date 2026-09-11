@@ -1,4 +1,5 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { WORKER_OPTIONS } from './worker-tuning';
 import { Logger } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import type { Job, Queue } from 'bullmq';
@@ -10,7 +11,7 @@ import {
   type SendNotificationJobPayload,
 } from '@notifyre/types';
 
-@Processor(QUEUE_NAMES.DIGEST)
+@Processor(QUEUE_NAMES.DIGEST, WORKER_OPTIONS)
 export class DigestWorker extends WorkerHost {
   private readonly logger = new Logger(DigestWorker.name);
 
