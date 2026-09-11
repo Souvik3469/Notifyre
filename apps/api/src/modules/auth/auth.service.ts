@@ -159,7 +159,9 @@ export class AuthService {
       // contains our client_secret or a real access token. redirect_uri is logged too since a
       // mismatch between this and what's registered in Google Cloud Console is the single most
       // common cause of a token-exchange failure in a freshly deployed environment.
-      const errorBody = await tokenResponse.text().catch(() => '<unreadable body>');
+      const errorBody = await tokenResponse
+        .text()
+        .catch(() => '<unreadable body>');
       this.logger.error(
         `Google OAuth token exchange failed: HTTP ${tokenResponse.status}, redirect_uri=${callbackUrl}, body=${errorBody}`,
       );
@@ -171,7 +173,9 @@ export class AuthService {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     });
     if (!profileResponse.ok) {
-      const errorBody = await profileResponse.text().catch(() => '<unreadable body>');
+      const errorBody = await profileResponse
+        .text()
+        .catch(() => '<unreadable body>');
       this.logger.error(
         `Google userinfo fetch failed: HTTP ${profileResponse.status}, body=${errorBody}`,
       );
