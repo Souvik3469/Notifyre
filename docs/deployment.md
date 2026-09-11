@@ -41,6 +41,9 @@ room left for a second always-on free service in the same account.
 3. Free-tier note: Upstash archives a database after 30 days of *total inactivity* (with warning
    emails first — not a hard delete like Render Postgres). Not a concern once this is actually
    deployed and pinged, since it'll have real ongoing traffic.
+4. ⚠️ **The free tier's 500,000 commands/month is the real constraint, and idle BullMQ workers
+   will eat it long before users do** — this app blew straight through it with two users and no
+   traffic. See the Gotchas entry below before you assume low traffic means low Redis usage.
 
 **Region: pick one and use it everywhere.** Render only offers 4 regions (Oregon, Ohio, Frankfurt,
 Singapore) — pick whichever is geographically closest to you/your users, then match Neon and
@@ -169,6 +172,27 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 ---
 
 ## Gotchas, so you don't rediscover them the hard way
+
+- **Idle BullMQ workers, not users, are what consume Upstash's free tier.** With BullMQ's stock
+  settings an idle worker re-issues a blocking poll every 5 seconds (`drainDelay: 5`) and runs a
+  stalled-job scan every 30 (`stalledInterval: 30000`). Each idle poll cycle costs ~8.5 Redis
+  commands, and this app runs *two* workers (notification + digest) in the one always-on web
+  service. Measured at complete idle, zero HTTP traffic: **220 commands/minute ≈ 9.5M/month**,
+  against a 500k/month free tier. It hit the cap in under two days of uptime with two users.
+  Fixed in v1.4.5 by raising both knobs in `apps/api/src/workers/worker-tuning.ts`
+  (`drainDelay: 120`, `stalledInterval: 300_000`) — re-measured at **8.0 commands/minute**
+  (~346k/month). Raising `drainDelay` does **not** delay job pickup: enqueueing writes the queue's
+  marker key, which wakes the blocked worker immediately (measured: 0.20s / 0.32s end-to-end while
+  the worker sat in a 120s block). If you add a third queue/worker, budget for it — every extra
+  always-on worker is another ~4 commands/minute at these settings, ~170k/month.
+- **UptimeRobot's keep-alive ping is free in Redis terms but expensive in consequence.** The
+  `GET /v1/status` check runs one `redis.ping()`, and Upstash doesn't bill `PING` at all — so its
+  direct cost is zero. What it actually does is keep the Render instance awake 24/7, which is
+  precisely what lets the worker polling above run continuously instead of pausing whenever the
+  service idles out. It also spends ~720 of Render's 750 free instance-hours/month. If Redis
+  commands (or instance-hours) ever get tight again, dropping or slowing this ping is the biggest
+  single lever — paid for in ~50s cold starts and a digest scheduler that stops ticking while the
+  service sleeps.
 
 - **A duplicate `DATABASE_URL`/`REDIS_URL` line in your local `.env` silently wins over the local
   one, with no error at all.** dotenv keeps the *last* declaration when a key repeats within one
