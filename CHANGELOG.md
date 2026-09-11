@@ -7,6 +7,20 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.4.5] - 2026-09-11
+
+### Fixed
+- Idle BullMQ workers were burning ~9.5M Redis commands/month against Upstash's 500k free tier —
+  with two users and no real traffic. BullMQ's stock `drainDelay: 5` makes an idle worker re-poll
+  every 5 seconds (~8.5 Redis commands per cycle), `stalledInterval: 30000` adds a scan twice a
+  minute, and this app runs two workers (notification + digest) in one always-on service:
+  **220 commands/minute measured at complete idle**. Raised both knobs in the new
+  `apps/api/src/workers/worker-tuning.ts` (`drainDelay: 120`, `stalledInterval: 300_000`),
+  re-measured at **8.0 commands/minute** (~346k/month) — a 27× reduction.
+- No job-latency cost, verified rather than assumed: enqueueing writes the queue's marker key,
+  which wakes a blocked worker immediately. Measured end-to-end (enqueue → `delivered`) with the
+  worker deliberately idle-blocked for 120s: 0.20s and 0.32s.
+
 ## [1.4.4] - 2026-09-08
 
 ### Fixed
