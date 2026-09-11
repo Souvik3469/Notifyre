@@ -7,7 +7,7 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.4.4**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.4.5**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Status:** Phases 0–3 are complete and the app is deployed and live (Render + Vercel + Neon +
 Upstash — see the deployment note below). Phase 4 (Launch & Positioning) isn't planned; see the
@@ -164,6 +164,16 @@ inline next to the project `<select>`, so opening it added an input plus two but
 had no room for them. Rebuilt as an anchored popover (the pattern the profile menu already used),
 so the header's width no longer depends on this component's state; closes on Escape or an outside
 click. First test coverage for the switcher, including the open/create/close flow.
+
+**v1.4.5 (2026-09-11)** — Upstash emailed that Redis had hit its 500,000-command monthly free
+tier, with two users and essentially no traffic. It wasn't users: BullMQ's stock settings make an
+idle worker re-poll every 5 seconds, and this app runs two of them (notification + digest) in one
+always-on service — **220 Redis commands/minute measured at complete idle, ~9.5M/month**. Tuned
+`drainDelay`/`stalledInterval` (`apps/api/src/workers/worker-tuning.ts`) and re-measured at 8.0/min,
+~346k/month. Raising the idle poll interval costs nothing in job latency — enqueueing wakes a
+blocked worker via the queue's marker key (measured 0.20s end-to-end against a worker sitting in a
+120s block). UptimeRobot's keep-alive turns out to be free in Redis terms (Upstash doesn't bill
+`PING`) but is what keeps the polling running 24/7. See `docs/decision-log.md`'s 2026-09-11 entry.
 
 **Live** at [`notifyre.vercel.app`](https://notifyre.vercel.app) (`apps/dashboard` + the widget
 bundle) against [`notifyre-api.onrender.com`](https://notifyre-api.onrender.com) (`apps/api`), with

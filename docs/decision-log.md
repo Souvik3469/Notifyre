@@ -1575,3 +1575,68 @@ four of its five component specs (`project-switcher.spec.tsx` was missing), stil
 as the "current phase" with Phases 2–3 also complete below it, and — along with `hld.md` and
 `features.md` — claimed "all four planned screens" while enumerating six. `deep-dive.html` still
 described the create form as inline in two places.
+
+---
+
+## 2026-09-11 — Upstash blew its 500k/month free tier with 2 users: idle BullMQ polling, not traffic
+
+Upstash emailed that the Redis database had hit the free tier's 500,000 monthly command limit. The
+database has two users in it, both the developer's own, and effectively zero real traffic. So the
+commands weren't coming from users — something was polling.
+
+**Measured rather than guessed.** Ran the API locally against the Docker Redis, issued **zero** HTTP
+requests for 60 seconds, and read `INFO commandstats`:
+
+```
+bzpopmin 24   zrangebyscore 24   zrange 24   zpopmin 24   rpoplpush 24
+hmget 24      del 24             evalsha 28  (+ xtrim/smembers/set/lrange/hget/exists 4 each)
+→ 220 commands/minute, at complete idle
+```
+
+One red herring worth recording: the same dump showed `ping 12`. That is **not** the app — it's
+`docker-compose.yml`'s own Redis healthcheck (`test: redis-cli ping`, `interval: 5s`), which doesn't
+exist in production. Attributing it to the app would have inflated the estimate by ~518k/month all
+on its own. Confirmed via `CLIENT LIST` — the ioredis connection that last ran `ping` showed
+`idle=204s`, so it plainly wasn't pinging on a timer.
+
+**Root cause: BullMQ's default worker polling, doubled.** This app runs two `@Processor` workers
+(notification + digest) in the same always-on web service — `NODE_ROLE` exists in config but has
+never actually gated anything, so a single Render instance runs both. BullMQ 5's defaults are
+`drainDelay: 5` (an idle worker re-issues its blocking `BZPOPMIN` every 5 seconds) and
+`stalledInterval: 30000` (a Lua stalled-job scan every 30s). Each idle poll cycle costs ~8.5 Redis
+commands, so: 2 workers × 12 cycles/min × 8.5 ≈ 220/min ≈ **9.5M commands/month** against a 500k
+budget — ~19× over, reached in under two days of uptime.
+
+**What UptimeRobot has to do with it.** The 10-minute `GET /v1/status` ping is *not* the direct
+cost: it does one `redis.ping()`, and Upstash's pricing docs explicitly exclude `PING` from billed
+commands, so its direct Redis cost is **zero**. Its real contribution is indirect and much larger —
+by keeping the Render instance from idling out, it guarantees the two workers poll 24/7 and never
+pause. The keep-alive strategy is what converts idle polling into a continuous monthly bill. (It
+also consumes ~720 of Render's 750 free instance-hours/month, which is worth knowing separately.)
+
+**Fix: tune the two polling knobs** (`workers/worker-tuning.ts`, applied to both `@Processor`s).
+`drainDelay: 120`, `stalledInterval: 300_000`. Re-measured the same way: **8.0 commands/minute**, a
+27× reduction, projecting ~346k/month — under the free tier with headroom for actual usage.
+
+**Raising `drainDelay` costs nothing in job latency, and that was verified, not assumed.** The
+obvious objection is that a worker blocked for 120s would sit on a newly-enqueued job for up to two
+minutes. It doesn't: enqueueing writes the queue's marker key, which returns the blocked `BZPOPMIN`
+immediately. Measured end-to-end (enqueue → `delivered`) with the worker deliberately left sitting
+in a 120s block: **0.20s and 0.32s**; at the earlier 60s setting, 0.06s/0.29s/0.30s. `drainDelay`
+only bounds how long an *idle* worker waits before asking again when nothing arrived.
+
+**One honest caveat on the projection.** Upstash's docs don't say whether a Lua script counts as one
+billed command or as each command it executes internally. 346k/month is the pessimistic reading
+(every command counted). If they bill per request, the real figure is closer to ~86k/month. Either
+way the direction and magnitude hold; the tuned config is under budget under *both* readings, which
+is why 120s was chosen over 60s (60s projects ~734k — still over, under the pessimistic reading).
+
+**Not done, deliberately — these are product calls, not engineering ones:**
+- Dropping or slowing UptimeRobot would let Render sleep and cut idle Redis usage roughly in
+  proportion to downtime, at the cost of ~50s cold starts and a digest scheduler that doesn't tick
+  while asleep.
+- Removing the digest worker entirely would halve what remains, but that's deleting a feature.
+- `drainDelay` could go to 300s (~147k/month). Not taken: BullMQ's own code caps its *other*
+  blocking path at 10s "to avoid blocking the connection for too long in the case of reconnections",
+  and Upstash documents no maximum blocking timeout either way, so 120s keeps a margin against a
+  proxy silently dropping a very long block.
