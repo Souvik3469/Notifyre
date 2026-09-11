@@ -1,4 +1,5 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { WORKER_OPTIONS } from './worker-tuning';
 import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { prisma, Prisma } from '@notifyre/database';
@@ -13,7 +14,7 @@ import { RoutingService } from '../modules/routing/routing.service';
 import { DeliveryService } from '../modules/delivery/delivery.service';
 import { ProviderFactory } from '../providers/provider.factory';
 
-@Processor(QUEUE_NAMES.NOTIFICATION)
+@Processor(QUEUE_NAMES.NOTIFICATION, WORKER_OPTIONS)
 export class NotificationWorker extends WorkerHost {
   private readonly logger = new Logger(NotificationWorker.name);
 
