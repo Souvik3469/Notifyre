@@ -8,7 +8,10 @@ import { UnauthorizedError } from '../../common/errors';
 // here already shipped once (redirecting to "/" instead of "/notifications" on success, which
 // landed a freshly-logged-in user back on the public landing page's own "Log in" CTA).
 describe('AuthController (Google OAuth redirects)', () => {
-  let authService: { handleGoogleCallback: jest.Mock; getGoogleAuthUrl: jest.Mock };
+  let authService: {
+    handleGoogleCallback: jest.Mock;
+    getGoogleAuthUrl: jest.Mock;
+  };
   let configService: { get: jest.Mock };
   let controller: AuthController;
   let res: { redirect: jest.Mock; cookie: jest.Mock };
@@ -23,22 +26,28 @@ describe('AuthController (Google OAuth redirects)', () => {
         key === 'dashboardUrl' ? 'http://localhost:3000' : undefined,
       ),
     };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     controller = new AuthController(authService as any, configService as any);
     res = { redirect: jest.fn(), cookie: jest.fn() };
   });
 
   describe('googleLogin', () => {
     it('redirects to the Google-provided URL when configured', async () => {
-      authService.getGoogleAuthUrl.mockResolvedValue('https://accounts.google.com/o/oauth2/v2/auth?x=1');
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      authService.getGoogleAuthUrl.mockResolvedValue(
+        'https://accounts.google.com/o/oauth2/v2/auth?x=1',
+      );
+
       await controller.googleLogin(res as any);
-      expect(res.redirect).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/v2/auth?x=1');
+      expect(res.redirect).toHaveBeenCalledWith(
+        'https://accounts.google.com/o/oauth2/v2/auth?x=1',
+      );
     });
 
     it('redirects to the dashboard login with an error when not configured', async () => {
-      authService.getGoogleAuthUrl.mockRejectedValue(new Error('not configured'));
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      authService.getGoogleAuthUrl.mockRejectedValue(
+        new Error('not configured'),
+      );
+
       await controller.googleLogin(res as any);
       expect(res.redirect).toHaveBeenCalledWith(
         'http://localhost:3000/login?error=google_not_configured',
@@ -48,15 +57,19 @@ describe('AuthController (Google OAuth redirects)', () => {
 
   describe('googleCallback', () => {
     it('redirects into the app (/notifications), not the bare dashboard root, on success', async () => {
-      authService.handleGoogleCallback.mockResolvedValue({ token: 'session-token' });
+      authService.handleGoogleCallback.mockResolvedValue({
+        token: 'session-token',
+      });
       await controller.googleCallback(
         'auth-code',
         'state-token',
         undefined,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
         res as any,
       );
-      expect(res.redirect).toHaveBeenCalledWith('http://localhost:3000/notifications');
+      expect(res.redirect).toHaveBeenCalledWith(
+        'http://localhost:3000/notifications',
+      );
       expect(res.redirect).not.toHaveBeenCalledWith('http://localhost:3000');
       expect(res.redirect).not.toHaveBeenCalledWith('http://localhost:3000/');
     });
@@ -66,7 +79,7 @@ describe('AuthController (Google OAuth redirects)', () => {
         undefined,
         undefined,
         undefined,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
         res as any,
       );
       expect(res.redirect).toHaveBeenCalledWith(
@@ -80,7 +93,7 @@ describe('AuthController (Google OAuth redirects)', () => {
         undefined,
         undefined,
         'access_denied',
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
         res as any,
       );
       expect(res.redirect).toHaveBeenCalledWith(
@@ -96,7 +109,7 @@ describe('AuthController (Google OAuth redirects)', () => {
         'auth-code',
         'state-token',
         undefined,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
         res as any,
       );
       expect(res.redirect).toHaveBeenCalledWith(
@@ -110,7 +123,7 @@ describe('AuthController (Google OAuth redirects)', () => {
         'auth-code',
         'state-token',
         undefined,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
         res as any,
       );
       expect(res.redirect).toHaveBeenCalledWith(
