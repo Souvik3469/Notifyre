@@ -170,7 +170,9 @@ tier, with two users and essentially no traffic. It wasn't users: BullMQ's stock
 idle worker re-poll every 5 seconds, and this app runs two of them (notification + digest) in one
 always-on service — **220 Redis commands/minute measured at complete idle, ~9.5M/month**. Tuned
 `drainDelay`/`stalledInterval` (`apps/api/src/workers/worker-tuning.ts`) and re-measured at 8.0/min,
-~346k/month. Raising the idle poll interval costs nothing in job latency — enqueueing wakes a
+~346k/month (⚠️ that figure was wrong — the window was too short to catch the stalled scan; the real
+cost at those settings was ~487k/month, corrected in v1.4.6 below). Raising the idle poll interval
+costs nothing in job latency — enqueueing wakes a
 blocked worker via the queue's marker key (measured 0.20s end-to-end against a worker sitting in a
 120s block). UptimeRobot's keep-alive turns out to be free in Redis terms (Upstash doesn't bill
 `PING`) but is what keeps the polling running 24/7. See `docs/decision-log.md`'s 2026-09-11 entry.
