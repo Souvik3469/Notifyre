@@ -1,5 +1,6 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
 import { WORKER_OPTIONS } from './worker-tuning';
+import { WorkerCircuitBreaker } from './worker-circuit-breaker';
 import { Logger } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import type { Job, Queue } from 'bullmq';
@@ -14,6 +15,9 @@ import {
 @Processor(QUEUE_NAMES.DIGEST, WORKER_OPTIONS)
 export class DigestWorker extends WorkerHost {
   private readonly logger = new Logger(DigestWorker.name);
+  private readonly circuitBreaker = new WorkerCircuitBreaker(
+    QUEUE_NAMES.DIGEST,
+  );
 
   constructor(
     @InjectQueue(QUEUE_NAMES.NOTIFICATION)
@@ -110,5 +114,19 @@ export class DigestWorker extends WorkerHost {
       inappTitle: label,
       inappBody: body,
     };
+  }
+
+  /**
+   * Bounds retries when Redis keeps rejecting commands. BullMQ retries a non-connection error
+   * (e.g. a quota `ReplyError`) with no delay at all, which spun at ~768 errors/second in a real
+   * incident — see worker-circuit-breaker.ts and decision-log.md's 2026-09-20 entry.
+   */
+  @OnWorkerEvent('error')
+  onWorkerError(error: Error): void {
+    this.circuitBreaker.recordError(error, this.worker);
+  }
+
+  onModuleDestroy(): void {
+    this.circuitBreaker.dispose();
   }
 }
