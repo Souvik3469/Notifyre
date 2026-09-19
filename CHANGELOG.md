@@ -7,6 +7,31 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.4.6] - 2026-09-20
+
+### Fixed
+- **Production outage (service suspended 2026-09-18).** When Upstash hit its command quota and
+  began replying `ERR max requests limit exceeded`, the BullMQ workers retried **with no delay at
+  all**, spinning at ~768 errors/second and pushing ~900 MB/hour of outbound traffic. That burned
+  Render's entire 5 GB monthly bandwidth allowance (36.75 GB used) and got `notifyre-api`
+  suspended — with zero user traffic involved. Root cause: BullMQ's `retryIfFailed` applies its
+  15s backoff only to *connection* errors; a quota `ReplyError` arrives on a perfectly healthy
+  socket and takes the no-delay path instead.
+- New `workers/worker-circuit-breaker.ts` bounds it: 20+ worker errors in 10s pauses that worker
+  (locally — `pause(true)` issues no Redis commands), resuming on an exponential backoff (30s →
+  5 min cap) and resetting after 60s of quiet. Verified against a reproduction (a Redis ACL user
+  denied `evalsha`, which fails exactly the same way): **768 errors/sec → 0.03/sec, ~23,000×**.
+  Healthy operation is untouched — jobs still deliver in 0.04-0.33s and the breaker never trips.
+- Worker polling tightened further: `drainDelay` 120s → **300s**, `stalledInterval` 5min →
+  **15min**. Measured idle cost **3.9 commands/min ≈ 167k/month** (was ~487k at the v1.4.5
+  settings, i.e. 97% of the free tier — too close to the line, and exceeding it is what started
+  this incident).
+
+### Changed
+- ⚠️ Corrects a figure published in v1.4.5: idle cost at those settings was **~487k/month**, not
+  the ~346k claimed. The original measurement window was too short to include the 5-minute
+  stalled-job scan.
+
 ## [1.4.5] - 2026-09-11
 
 ### Fixed

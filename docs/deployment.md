@@ -173,6 +173,19 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 
 ## Gotchas, so you don't rediscover them the hard way
 
+- 🔥 **A Redis quota breach can suspend the whole service via Render's bandwidth bill — this
+  actually happened (2026-09-18).** When Upstash exceeds its command limit it does not refuse
+  connections; it accepts them and replies `ERR max requests limit exceeded`. That is a
+  `ReplyError` on a healthy socket, and BullMQ only applies its retry backoff to *connection*
+  errors — so the workers retried with **no delay at all**, ~768 errors/second, ~900 MB/hour
+  outbound. 36.75 GB against a 5 GB allowance in ~44 hours, and Render suspended `notifyre-api`.
+  Mitigated in v1.4.6 by `workers/worker-circuit-breaker.ts`. **If you ever see Render bandwidth
+  climbing on a flat line with `HTTP Responses: 0 MB`, it is a background loop, not users** —
+  check `Service-Initiated` in the bandwidth breakdown, then the logs for repeated Redis errors.
+- **Render's free bandwidth is 5 GB/month and it is workspace-wide, not per service.** Sustained
+  background egress eats it fast: 900 MB/hr exhausts it in under six hours. Upgrading tiers does
+  not fix a loop — Pro's 25 GB would last about a day at that rate.
+
 - **Idle BullMQ workers, not users, are what consume Upstash's free tier.** With BullMQ's stock
   settings an idle worker re-issues a blocking poll every 5 seconds (`drainDelay: 5`) and runs a
   stalled-job scan every 30 (`stalledInterval: 30000`). Each idle poll cycle costs ~8.5 Redis
@@ -266,3 +279,27 @@ prod-data pollution and the standing rule it produced).
 Earlier note, kept for the record: one real build failure was hit and fixed during the initial
 deploy (`NODE_ENV=production` stripping devDependencies — see the Gotchas entry and
 `decision-log.md`'s 2026-08-30 entry).
+
+---
+
+## Runbook: the service got suspended / a provider quota blew
+
+Written after the 2026-09-18 outage. Work top to bottom.
+
+1. **Identify which quota.** Render suspension → check *Bandwidth*. Upstash email → check
+   *commands*. Neon → compute hours.
+2. **Rule out users immediately.** In Render's bandwidth breakdown, `HTTP Responses` and
+   `Websocket Responses` are user-facing traffic; `Service-Initiated` is your app calling out.
+   If the first two are ~0 and the third is large, **it is a background loop, not traffic** —
+   don't go looking for a DDoS.
+3. **Read the shape of the graph.** A vertical step to a dead-flat plateau is a machine in a
+   loop. Humans produce ragged, diurnal curves.
+4. **Find the loop in the logs.** Look for the same error repeating at high frequency. Since
+   v1.4.6 the circuit breaker announces itself: `Circuit breaker OPEN for queue "..."`.
+5. **Fix before restoring.** Restoring the service with the loop still running just burns the
+   next allowance — at 900 MB/hr even a paid 25 GB tier lasts about a day. Deploy the fix first,
+   confirm the dependency is healthy, then lift the suspension.
+6. **Check the *other* providers.** These failures cascade: the Redis quota caused the Render
+   bandwidth breach. After any incident, check Upstash commands, Render bandwidth *and*
+   instance-hours, and Neon compute before declaring it over.
+
