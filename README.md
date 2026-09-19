@@ -7,7 +7,7 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.4.5**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.4.6**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Status:** Phases 0–3 are complete and the app is deployed and live (Render + Vercel + Neon +
 Upstash — see the deployment note below). Phase 4 (Launch & Positioning) isn't planned; see the
@@ -15,7 +15,7 @@ roadmap notes in `docs/decision-log.md` for what's deliberately parked.
 
 **Phase 1 — Foundation & Core Engine, complete.** Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (145 unit tests + a real 19-test e2e suite + a
+Analytics are all implemented and tested (155 unit tests + a real 19-test e2e suite + a
 30-request/51-assertion Postman/Newman run, CI on every push). See `docs/api-contract.md` for the
 full picture.
 
@@ -174,6 +174,18 @@ always-on service — **220 Redis commands/minute measured at complete idle, ~9.
 blocked worker via the queue's marker key (measured 0.20s end-to-end against a worker sitting in a
 120s block). UptimeRobot's keep-alive turns out to be free in Redis terms (Upstash doesn't bill
 `PING`) but is what keeps the polling running 24/7. See `docs/decision-log.md`'s 2026-09-11 entry.
+
+**v1.4.6 (2026-09-20)** — a real production outage, worth reading as a case study. Upstash hit
+the Redis quota above and started *rejecting commands* (not refusing connections — the socket
+stayed healthy). BullMQ only applies its retry backoff to connection errors, so a quota
+`ReplyError` took the no-delay path and the workers spun at **~768 errors/second**, pushing
+~900 MB/hour outbound. That exhausted Render's 5 GB bandwidth allowance in ~44 hours and got the
+API **suspended** — one provider's quota taking the service down via a second provider's billing,
+with no user traffic involved at all. Fixed with a circuit breaker on the worker error event
+(768/sec → 0.03/sec, verified against a reproduction using a Redis ACL user denied `evalsha`),
+plus tighter polling (idle cost now **3.9 commands/min ≈ 167k/month**, a third of the tier). Also
+corrects the v1.4.5 figure: that config was ~487k/month, not the ~346k originally published. Full
+write-up in `docs/decision-log.md`'s 2026-09-20 entry.
 
 **Live** at [`notifyre.vercel.app`](https://notifyre.vercel.app) (`apps/dashboard` + the widget
 bundle) against [`notifyre-api.onrender.com`](https://notifyre-api.onrender.com) (`apps/api`), with
@@ -389,7 +401,7 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 145 unit tests, mocked prisma
+      7. npm test --workspace=@notifyre/api           # 155 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 19 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
@@ -417,7 +429,7 @@ Phase 3, 2026-08-17).
 
 ### Automated
 From `apps/api`:
-- `npm test` — 145 unit tests (services, guards, providers, the validation-error formatter, one
+- `npm test` — 155 unit tests (services, guards, providers, the validation-error formatter, one
   controller (`auth.controller.ts`, the only one with real branching logic) — mocked DB/Redis)
 - `npm run test:e2e` — 19 e2e tests against **real** Postgres + Redis (signup → create-project →
   send-notification flow, signup/login/session/logout, multi-project switching, Google OAuth
