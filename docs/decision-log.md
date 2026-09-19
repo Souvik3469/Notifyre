@@ -1640,3 +1640,100 @@ is why 120s was chosen over 60s (60s projects ~734k — still over, under the pe
   blocking path at 10s "to avoid blocking the connection for too long in the case of reconnections",
   and Upstash documents no maximum blocking timeout either way, so 120s keeps a margin against a
   proxy silently dropping a very long block.
+
+⚠️ **Two corrections to the above, both found later — see the 2026-09-20 entry.** The 346k/month
+figure was wrong (the measurement window was too short to include the 5-minute stalled scan; the
+real figure at 120s/5min was ~487k, i.e. ~97% of the quota). And 120s was *not* enough: leaving
+the app at 97% of its quota is what let it exhaust the tier again, which then caused a production
+outage. `drainDelay` is now 300s and `stalledInterval` 900s.
+
+---
+
+## 2026-09-20 — PRODUCTION OUTAGE: Redis quota exhaustion cascaded into a Render suspension
+
+**Impact:** `notifyre-api` on Render was **suspended 2026-09-18 18:07** after burning 36.75 GB of
+outbound bandwidth against a 5 GB/month free allowance. The API was fully down. No user data was
+lost or exposed; there was no user traffic involved at any point.
+
+### Timeline
+
+| when | what |
+|---|---|
+| 2026-09-11 | Upstash emails that the 500k/month Redis command limit is exhausted. Root-caused that day to idle BullMQ polling (~220 commands/min). Fix committed as v1.4.5 — **but never pushed**, so production kept running the old settings. |
+| ~2026-09-16 evening | Upstash begins rejecting commands: `ERR max requests limit exceeded. Limit: 500000, Usage: 500005`. Outbound bandwidth jumps from ~0 to a flat ~900 MB/hour. |
+| 2026-09-16 → 09-18 | ~44 hours of sustained ~900 MB/hr. No deploy happened in this window (HEAD on Render was `7be9329` from 09-11), confirming the trigger was external, not a code change. |
+| 2026-09-18 18:07 | Render suspends the service: "Suspended by Monthly Quota Exceeded". |
+
+### Root cause — a two-stage failure, and the second stage is the real bug
+
+**Stage 1 (known):** two BullMQ workers polling an idle queue every 5 seconds exhausted Upstash's
+500k/month command budget. Already diagnosed on 09-11.
+
+**Stage 2 (new, and much worse):** once Upstash started *rejecting* commands, the app melted down.
+Crucially, Upstash did **not** refuse connections — it accepted them and replied with a
+`ReplyError`. The socket stayed healthy; individual commands failed. That distinction is the whole
+incident, because of this in BullMQ's `worker.js` (`retryIfFailed`, v5.81.3):
+
+```js
+catch (err) {
+  if (isNotConnectionError(err)) {
+    this.emit('error', err);
+    if (opts.onlyEmitError) return;   // ← returns immediately. NO delay.
+  } else {
+    await this.delay(opts.delayInMs);  // ← the 15s runRetryDelay lives only here
+  }
+}
+```
+
+`isNotConnectionError()` returns `false` only for `ConnectionClosedError` and `ECONNREFUSED`. A
+quota `ReplyError` is neither, so it takes the top branch, and the main loop calls this with
+`onlyEmitError: true`. The worker therefore re-issued the rejected `evalsha` **as fast as the
+network allowed**, forever. BullMQ's 15-second backoff exists but is applied only to connection
+errors — precisely the case that wasn't happening.
+
+Render and Upstash are both in Singapore (~2ms RTT), so each rejected round-trip — an `evalsha`
+carrying a SHA plus 11 `bull:notification:*` key names (~500 bytes out, ~150 back) — completed
+almost instantly. That is the ~900 MB/hour plateau.
+
+**Reproduced locally to confirm rather than infer:** a Redis ACL user that connects normally but is
+denied `evalsha`/`eval` produces the same class of failure (a `ReplyError`, not a disconnect).
+Measured **768 errors/second**. Notably this was measured *with* v1.4.5's `drainDelay: 120` already
+applied, proving the two problems are independent: tuning stops you reaching the quota, but does
+nothing to bound the loop once any persistent command error occurs — an erroring worker never
+reaches the blocking wait at all.
+
+### Fixes
+
+**1. `workers/worker-circuit-breaker.ts` (new) — bounds the retry loop.** Each worker feeds its
+BullMQ `'error'` events to a breaker: 20+ errors within 10s pauses that worker (`pause(true)` —
+local state only, issues no Redis commands, which matters when Redis is the broken thing), then
+resumes on an exponential backoff (30s, doubling, capped at 5 min), resetting after 60s of quiet.
+Measured against the same reproduction: **768 errors/sec → 0.03/sec, a ~23,000× reduction**, with
+the escalation visible in the logs. Healthy operation is unaffected — jobs still deliver in
+0.04-0.33s and the breaker never trips.
+
+**2. Worker tuning tightened** (`worker-tuning.ts`): `drainDelay` 120s → **300s**,
+`stalledInterval` 5min → **15min**. Removes the trigger with real headroom instead of sitting at
+97% of the quota.
+
+**3. Loud logging.** The breaker logs `Circuit breaker OPEN for queue "..."` with the failing
+error. During the actual incident nothing in the logs said "I am in a retry storm" — the same
+observability gap as the 2026-08-31 Google-login incident, now closed for this failure mode.
+
+### Why it wasn't caught earlier
+
+- **The v1.4.5 fix was committed but never pushed.** Production ran the old settings for nine more
+  days. A fix that isn't deployed isn't a fix.
+- **No monitoring.** Both stages were discovered only because a third party sent an email. There is
+  still no alerting on Redis command rate, bandwidth, or worker error rate.
+- **The failure mode is invisible by construction** — no user-facing errors, no slow requests, no
+  crash. Just a quiet machine loop.
+
+### Generalised lesson
+
+Logged as a standing rule in `.claude/guidelines/coding.md`: any retry against an external service
+needs a bounded backoff, and "the connection is fine but every command fails" must be handled as
+its own case. Most retry logic (BullMQ's included) only backs off on *connection* failure, which
+silently omits quota exhaustion, permission errors, and server-side rejection — exactly the cases
+that persist rather than resolve. On a metered free tier, an unbounded retry loop isn't a
+performance nuisance; it's a billing event that can take the service down via an unrelated provider.
