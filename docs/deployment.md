@@ -192,12 +192,15 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
   commands, and this app runs *two* workers (notification + digest) in the one always-on web
   service. Measured at complete idle, zero HTTP traffic: **220 commands/minute ≈ 9.5M/month**,
   against a 500k/month free tier. It hit the cap in under two days of uptime with two users.
-  Fixed in v1.4.5 by raising both knobs in `apps/api/src/workers/worker-tuning.ts`
-  (`drainDelay: 120`, `stalledInterval: 300_000`) — re-measured at **8.0 commands/minute**
-  (~346k/month). Raising `drainDelay` does **not** delay job pickup: enqueueing writes the queue's
-  marker key, which wakes the blocked worker immediately (measured: 0.20s / 0.32s end-to-end while
-  the worker sat in a 120s block). If you add a third queue/worker, budget for it — every extra
-  always-on worker is another ~4 commands/minute at these settings, ~170k/month.
+  Fixed in `apps/api/src/workers/worker-tuning.ts` — currently `drainDelay: 300` /
+  `stalledInterval: 900_000`, measured at **3.9 commands/minute ≈ 167k/month**, about a third of
+  the tier. (⚠️ v1.4.5 first set 120s/5min and published "~346k/month"; that measurement window was
+  too short to include the 5-minute stalled scan — the real cost there was ~487k/month, i.e. 97%
+  of the quota, which is why it was tightened again in v1.4.6.) Raising `drainDelay` does **not**
+  delay job pickup: enqueueing writes the queue's marker key, which wakes the blocked worker
+  immediately (measured 0.20-0.33s end-to-end against a worker parked mid-block). If you add a
+  third queue/worker, budget for it — every extra always-on worker is roughly another
+  2 commands/minute at these settings, ~85k/month.
 - **UptimeRobot's keep-alive ping is free in Redis terms but expensive in consequence.** The
   `GET /v1/status` check runs one `redis.ping()`, and Upstash doesn't bill `PING` at all — so its
   direct cost is zero. What it actually does is keep the Render instance awake 24/7, which is
