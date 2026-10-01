@@ -189,6 +189,14 @@ plus tighter polling (idle cost now **3.9 commands/min ≈ 167k/month**, a third
 corrects the v1.4.5 figure: that config was ~487k/month, not the ~346k originally published. Full
 write-up in `docs/decision-log.md`'s 2026-09-20 entry.
 
+**Resolved 2026-10-01** after ~12.5 days of downtime — the quotas reset on the UTC month boundary
+and the fixes were verified against the live deployment: version `1.4.6` serving, billable Redis
+reads/writes working (checked with a real operation, not `PING` — Upstash doesn't bill `PING`, so
+a healthy ping proves nothing), and idle cost down to **1.7 commands/min, ~6.8% of the daily
+allowance**, versus the old code's pace of burning the entire monthly quota in 1.6 days. See
+`decision-log.md`'s 2026-10-01 entry for the verification and what's still open (chiefly: there is
+still no monitoring — both incidents were found via a provider's email).
+
 **Live** at [`notifyre.vercel.app`](https://notifyre.vercel.app) (`apps/dashboard` + the widget
 bundle) against [`notifyre-api.onrender.com`](https://notifyre-api.onrender.com) (`apps/api`), with
 Neon (Postgres) and Upstash (Redis) behind it — see [`docs/deployment.md`](docs/deployment.md) for
