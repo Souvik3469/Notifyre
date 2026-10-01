@@ -1737,3 +1737,73 @@ its own case. Most retry logic (BullMQ's included) only backs off on *connection
 silently omits quota exhaustion, permission errors, and server-side rejection — exactly the cases
 that persist rather than resolve. On a metered free tier, an unbounded retry loop isn't a
 performance nuisance; it's a billing event that can take the service down via an unrelated provider.
+
+---
+
+## 2026-10-01 — Outage RESOLVED: quotas reset, both fixes verified against production
+
+Closing the loop on the entry above. **Total downtime: ~12.5 days** (suspended 2026-09-18 18:07,
+restored 2026-10-01).
+
+### How it was contained while suspended
+
+Nothing could be deployed to a suspended service, so the only lever available was removing the
+thing that keeps the service awake: **the UptimeRobot monitor was paused.** That matters because a
+Render free instance spins down after ~15 minutes with no *inbound* request, and a spun-down
+service runs no workers at all. Had the service resumed on the old code, the retry storm could
+only have run for ~15 minutes at a time instead of indefinitely — the same lever that caused the
+incident, used in reverse to contain it.
+
+(Render offers no manual-suspend control on a service that is already quota-suspended, so holding
+it down deliberately wasn't an option. A kill switch does exist if ever needed: deleting
+`API_KEY_SECRET` crashes the app at boot — it's required by `config.validation.ts` but, uniquely
+among the required vars, its value is read into config and used nowhere else, so it can be
+restored to any string. `ConfigModule.forRoot({ validate })` is the first import in
+`app.module.ts`, so the process dies before a single Redis connection is opened.)
+
+### Timing detail worth remembering
+
+The quota reset on the **UTC** month boundary, not local time. At 02:34 IST on Oct 1 the service
+was still suspended because UTC was still 21:04 on Sep 30 — a ~3.5 hour gap for anyone in IST.
+
+### Verification (2026-10-01)
+
+Checked rather than assumed, and deliberately not via `PING` — Upstash doesn't bill `PING`, so a
+successful ping proves nothing about whether *billable* commands work. That mistake was made
+earlier in this incident and wasn't repeated:
+
+| check | result |
+|---|---|
+| `GET /v1/status` | HTTP 200 |
+| Postgres / Redis | up, 3ms / 2ms |
+| **Deployed version** (`/docs-json`) | **1.4.6** — both fixes live |
+| Failed-login probe (real `cache.get` + `cache.set`) | 401 — billable Redis reads *and* writes working |
+| CORS from the Vercel origin | correct origin + credentials |
+
+**The deployed-version check is the important one** and is now in the runbook: a resumed service
+can come back on the last *built image* rather than the latest commit, so "it's up" does not mean
+"the fix is live." The Swagger version distinguishes them (1.4.4 = pre-fix, 1.4.6 = fixed).
+
+### The fixes, confirmed against real production data
+
+Upstash's own dashboard for Oct 1:
+
+```
+Sun-Wed (Sep 27-30):      0 commands      ← suspended; a sleeping service costs nothing
+Thu (Oct 1, 10.5 hrs in): 1,093 commands  ← 1.7/min, 6.8% of the 16,129/day allowance
+Daily Redis bandwidth:    ~195 KB         ← was ~900 MB/hour during the incident
+```
+
+Production is running *below* the 3.9/min measured locally, because with UptimeRobot paused the
+service sleeps between requests rather than idling continuously. Projected October: **~77k/month
+asleep, ~174k/month if UptimeRobot is re-enabled** — against a 500k limit. The old code would have
+consumed the entire allowance in 1.6 days.
+
+### Still open
+
+- **No monitoring.** Both incidents were found via a provider's email. Nothing watches Redis
+  command rate, outbound bandwidth, or worker error rate. This remains the largest gap: the fixes
+  prevent these two specific failures, not the next unknown one.
+- **Neon compute hours have never been checked.** The same always-on pattern that metered Redis
+  commands also meters Neon compute, and that quota has had no eyes on it.
+- **Section 6's send-a-notification smoke test** still hasn't been run against production.
