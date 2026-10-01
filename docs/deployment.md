@@ -182,6 +182,9 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
   Mitigated in v1.4.6 by `workers/worker-circuit-breaker.ts`. **If you ever see Render bandwidth
   climbing on a flat line with `HTTP Responses: 0 MB`, it is a background loop, not users** —
   check `Service-Initiated` in the bandwidth breakdown, then the logs for repeated Redis errors.
+- **Quotas reset on the UTC month boundary, not your local one.** At 02:34 IST on Oct 1 the
+  service was still suspended because UTC was still 21:04 on Sep 30 — if you're in IST that's a
+  ~3.5 hour gap where it looks like the reset failed.
 - **Render's free bandwidth is 5 GB/month and it is workspace-wide, not per service.** Sustained
   background egress eats it fast: 900 MB/hr exhausts it in under six hours. Upgrading tiers does
   not fix a loop — Pro's 25 GB would last about a day at that rate.
@@ -256,7 +259,15 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 
 ---
 
-✅ **Status: live** (confirmed 2026-09-09). Everything that was outstanding on 2026-08-30 has since
+✅ **Status: live** (re-confirmed 2026-10-01, running v1.4.6).
+
+⚠️ **This service was suspended 2026-09-18 → 2026-10-01 (~12.5 days)** by Render's bandwidth quota,
+caused by a Redis-quota retry storm — see the Gotchas entry below, the Runbook at the bottom, and
+`decision-log.md`'s 2026-09-20 and 2026-10-01 entries. Restored when the quotas reset on the UTC
+month boundary; both fixes verified live (version `1.4.6`, billable Redis reads/writes working,
+idle cost down to ~1.7 commands/min).
+
+Earlier verification (2026-09-09). Everything that was outstanding on 2026-08-30 has since
 been verified against the running deployment, not just assumed:
 
 - `GET /v1/status` returns `operational` with **both** `database` and `redis` reporting `up` — so
@@ -299,10 +310,29 @@ Written after the 2026-09-18 outage. Work top to bottom.
    loop. Humans produce ragged, diurnal curves.
 4. **Find the loop in the logs.** Look for the same error repeating at high frequency. Since
    v1.4.6 the circuit breaker announces itself: `Circuit breaker OPEN for queue "..."`.
-5. **Fix before restoring.** Restoring the service with the loop still running just burns the
+5. **Contain it while you can't deploy.** You cannot deploy to a suspended service, so the
+   lever available is **pausing the UptimeRobot monitor**. A free Render instance spins down after
+   ~15 min with no *inbound* request, and a spun-down service runs no workers — so even if it
+   resumes on bad code, a loop can only run in ~15-minute bursts instead of indefinitely. If you
+   need a harder stop, deleting `API_KEY_SECRET` crashes the app at boot (required by
+   `config.validation.ts`, but its value is used nowhere else, so restore it to any string);
+   `ConfigModule` validates before the first Redis connection is opened.
+6. **Fix before restoring.** Restoring the service with the loop still running just burns the
    next allowance — at 900 MB/hr even a paid 25 GB tier lasts about a day. Deploy the fix first,
    confirm the dependency is healthy, then lift the suspension.
-6. **Check the *other* providers.** These failures cascade: the Redis quota caused the Render
+7. **"It's up" ≠ "the fix is live."** A resumed service can come back on the last *built image*,
+   not your latest commit. Check which code is actually running before trusting it:
+   ```bash
+   curl -s https://notifyre-api.onrender.com/docs-json | grep -o '"version":"[^"]*"' | head -1
+   ```
+   If it isn't the version you expect, trigger a **Manual Deploy → latest commit**. (Saving any
+   env-var change also forces a fresh build from the latest commit.) Re-enable UptimeRobot only
+   **after** that check passes.
+8. **Verify with a billable operation, not a health check.** `GET /v1/status` only runs
+   `redis.ping()`, and Upstash doesn't bill `PING` — it can answer fine while every real command
+   is rejected. Hit something that does a genuine read/write (a failed login exercises
+   `cache.get` + `cache.set`; a 401 means Redis is really working, a 500 means it isn't).
+9. **Check the *other* providers.** These failures cascade: the Redis quota caused the Render
    bandwidth breach. After any incident, check Upstash commands, Render bandwidth *and*
    instance-hours, and Neon compute before declaring it over.
 
