@@ -52,7 +52,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function tabClass(active: boolean): string {
   return cn(
     'flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-    active ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+    active ? 'bg-surface text-foreground' : 'text-muted-foreground hover:text-foreground',
   )
 }
 
@@ -111,7 +111,7 @@ export function LoginPage() {
         <h1 className="mb-1 text-xl font-semibold text-foreground">Notifyre</h1>
         <p className="mb-6 text-sm text-muted-foreground">Log in or create an account to continue.</p>
 
-        {googleError && <p className="mb-4 text-sm text-red-600">{googleError}</p>}
+        {googleError && <p className="mb-4 text-sm text-state-failed">{googleError}</p>}
 
         <a
           href={GOOGLE_LOGIN_URL}
@@ -159,7 +159,7 @@ export function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Field>
-            {error && <p className="text-sm text-red-600">{error}</p>}
+            {error && <p className="text-sm text-state-failed">{error}</p>}
             <Button type="submit" disabled={isPending} className="mt-2">
               {isPending ? 'Logging in…' : 'Log in'}
             </Button>
@@ -187,7 +187,7 @@ export function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Field>
-            {error && <p className="text-sm text-red-600">{error}</p>}
+            {error && <p className="text-sm text-state-failed">{error}</p>}
             <Button type="submit" disabled={isPending} className="mt-2">
               {isPending ? 'Creating account…' : 'Sign up'}
             </Button>
