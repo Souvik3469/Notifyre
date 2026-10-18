@@ -26,7 +26,9 @@ describe('Schematic', () => {
   it('paints from CSS custom properties, never literal hex', () => {
     const { container } = render(<Schematic />)
     const offenders: string[] = []
-    container.querySelectorAll('svg *').forEach((node) => {
+    const svgs = Array.from(container.querySelectorAll('svg'))
+    const nodes = svgs.flatMap((el) => [el, ...Array.from(el.querySelectorAll('*'))])
+    nodes.forEach((node) => {
       for (const attr of ['fill', 'stroke', 'stop-color']) {
         const value = node.getAttribute(attr)
         if (value && /#[0-9a-fA-F]{3,8}\b/.test(value)) {
@@ -43,5 +45,17 @@ describe('Schematic', () => {
     const { container } = render(<Schematic />)
     expect(container.querySelector('[data-schematic="stacked"]')).not.toBeNull()
     expect(container.querySelector('[data-schematic="drawing"]')).not.toBeNull()
+  })
+})
+
+describe('Schematic accessibility', () => {
+  // Below md the drawing is display:none and therefore out of the accessibility
+  // tree, so the stacked list is the ONLY form a screen-reader user on a phone
+  // can reach. Hiding it too leaves them with the heading and nothing else.
+  it('leaves the stacked form reachable by assistive technology', () => {
+    const { container } = render(<Schematic />)
+    const stacked = container.querySelector('[data-schematic="stacked"]')
+    expect(stacked).not.toBeNull()
+    expect(stacked!.getAttribute('aria-hidden')).toBeNull()
   })
 })

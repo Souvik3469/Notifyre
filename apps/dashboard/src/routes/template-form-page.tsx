@@ -40,9 +40,9 @@ const EMPTY_VALUES: TemplateFormValues = {
   inappActionUrl: '',
 }
 
-const PREVIEW_COLORS = {
-  light: { background: '#ffffff', foreground: '#0f172a' },
-  dark: { background: '#1e293b', foreground: '#f1f5f9' },
+export const PREVIEW_COLORS = {
+  light: { background: '#ffffff', foreground: '#10131a' },
+  dark: { background: '#0b0e13', foreground: '#f2f5f8' },
 }
 
 function buildPreviewDoc(html: string | undefined, sampleValues: Record<string, string>, resolvedTheme: 'light' | 'dark'): string {
