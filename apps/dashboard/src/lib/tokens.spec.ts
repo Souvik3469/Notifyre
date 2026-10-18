@@ -58,9 +58,16 @@ describe.each(THEMES)('%s theme contrast', (_name, t) => {
   // Two border tokens, two bars. `border` is a decorative hairline separating
   // panels — WCAG sets no ratio for that, it only has to be visible. `borderStrong`
   // bounds form controls, which WCAG 1.4.11 does require to reach 3:1.
-  it('the decorative hairline is visible against background', () => {
-    expect(contrastRatio(t.border, t.background)).toBeGreaterThanOrEqual(1.25)
-  })
+  // The hairline is the system's ONLY separation device — shadows were removed
+  // deliberately. Almost every rule is drawn on a panel (Card/Table are
+  // bg-surface, TableHead and the proof-band strip are bg-muted), so checking it
+  // against the canvas alone measures the one pair that rarely occurs.
+  it.each(['background', 'surface', 'muted'] as const)(
+    'the decorative hairline is visible against %s',
+    (against) => {
+      expect(contrastRatio(t.border, t[against])).toBeGreaterThanOrEqual(1.25)
+    },
+  )
 
   it('control borders reach 3:1 against background', () => {
     expect(contrastRatio(t.borderStrong, t.background)).toBeGreaterThanOrEqual(3)
@@ -70,14 +77,19 @@ describe.each(THEMES)('%s theme contrast', (_name, t) => {
     expect(contrastRatio(t.borderStrong, t.surface)).toBeGreaterThanOrEqual(3)
   })
 
-  it.each(STATE_TOKENS)('%s reaches 3:1 on background and surface', (token) => {
-    expect(contrastRatio(t[token], t.background)).toBeGreaterThanOrEqual(3)
-    expect(contrastRatio(t[token], t.surface)).toBeGreaterThanOrEqual(3)
+  // These are rendered as small text, not as graphical objects: StatusChip is
+  // text-xs, ChannelRow's counts are text-xs, every error message uses
+  // text-state-failed. Body text owes 4.5:1.
+  it.each(STATE_TOKENS)('%s reaches 4.5:1 on every surface it sits on', (token) => {
+    for (const against of ['background', 'surface', 'muted'] as const) {
+      expect(contrastRatio(t[token], t[against])).toBeGreaterThanOrEqual(4.5)
+    }
   })
 
-  it.each(CHANNEL_TOKENS)('%s reaches 3:1 on background and surface', (token) => {
-    expect(contrastRatio(t[token], t.background)).toBeGreaterThanOrEqual(3)
-    expect(contrastRatio(t[token], t.surface)).toBeGreaterThanOrEqual(3)
+  it.each(CHANNEL_TOKENS)('%s reaches 4.5:1 on every surface it sits on', (token) => {
+    for (const against of ['background', 'surface', 'muted'] as const) {
+      expect(contrastRatio(t[token], t[against])).toBeGreaterThanOrEqual(4.5)
+    }
   })
 
   // Channel colours are told apart by hue, not luminance — cyan and amber sit at

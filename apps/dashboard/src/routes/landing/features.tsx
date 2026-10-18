@@ -56,7 +56,7 @@ export function Features() {
           {FEATURES.map((feature) => (
             <div
               key={feature.title}
-              className="border-b border-border px-5 py-6 last:border-b-0 sm:border-r sm:[&:nth-child(2n)]:border-r-0 lg:border-r lg:[&:nth-child(2n)]:border-r lg:[&:nth-child(3n)]:border-r-0 lg:[&:nth-last-child(-n+3)]:border-b-0"
+              className="border-b border-border px-5 py-6 last:border-b-0 sm:border-r sm:max-lg:[&:nth-child(2n)]:border-r-0 sm:max-lg:[&:nth-last-child(-n+2)]:border-b-0 lg:[&:nth-child(3n)]:border-r-0 lg:[&:nth-last-child(-n+3)]:border-b-0"
             >
               <feature.icon className="h-5 w-5 text-accent" aria-hidden />
               <h3 className="mt-4 text-[15px] font-semibold tracking-tight text-foreground">

@@ -44,7 +44,7 @@ export function PipelineBand() {
           {STAGES.map((stage) => (
             <div
               key={stage.key}
-              className="border-b border-border px-5 py-6 last:border-b-0 sm:[&:nth-child(-n+2)]:border-b sm:[&:nth-child(n+3)]:border-b-0 sm:[&:nth-child(odd)]:border-r lg:border-r lg:border-b-0 lg:last:border-r-0 lg:[&:nth-child(n+3)]:border-b-0"
+              className="border-b border-border px-5 py-6 last:border-b-0 sm:[&:nth-child(-n+2)]:border-b sm:[&:nth-child(n+3)]:border-b-0 sm:[&:nth-child(odd)]:border-r lg:border-r lg:border-b-0 lg:last:border-r-0 lg:[&:nth-child(-n+2)]:border-b-0 lg:[&:nth-child(n+3)]:border-b-0"
             >
               <p className="mb-3 font-mono text-xs text-accent">{stage.key}</p>
               <h3 className="text-[15px] font-semibold tracking-tight text-foreground">{stage.title}</h3>

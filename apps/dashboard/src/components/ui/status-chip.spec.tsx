@@ -8,7 +8,7 @@ describe('StatusChip', () => {
   })
 
   it('renders each of the known states without falling back', () => {
-    const known = ['queued', 'sending', 'delivered', 'failed', 'partially_delivered']
+    const known = ['queued', 'sending', 'delivered', 'failed', 'partially_delivered', 'retrying']
     for (const status of known) {
       const { unmount } = render(<StatusChip status={status} />)
       expect(screen.getByText(status)).toBeInTheDocument()
@@ -26,6 +26,13 @@ describe('StatusChip', () => {
 
   it('does not throw on an empty status', () => {
     expect(() => render(<StatusChip status="" />)).not.toThrow()
+  })
+
+  // 'retrying' is used by the landing proof band. Falling back to neutral would
+  // paint an in-flight retry the same grey as a suppressed duplicate.
+  it('gives a retry in flight the in-progress colour, not neutral', () => {
+    render(<StatusChip status="retrying" />)
+    expect(screen.getByText('retrying').className).toContain('state-sending')
   })
 
   it('passes through an extra className', () => {

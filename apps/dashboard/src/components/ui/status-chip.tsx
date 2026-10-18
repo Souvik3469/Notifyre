@@ -14,6 +14,7 @@ const STATE_CLASSES: Record<string, string> = {
   batched: 'text-state-queued border-state-queued/35',
   suppressed: 'text-state-queued border-state-queued/35',
   sending: 'text-state-sending border-state-sending/35',
+  retrying: 'text-state-sending border-state-sending/35',
   delivered: 'text-state-delivered border-state-delivered/35',
   partially_delivered: 'text-state-sending border-state-sending/35',
   failed: 'text-state-failed border-state-failed/35',

@@ -35,7 +35,8 @@ describe('Hero', () => {
     expect(svg).not.toBeNull()
 
     const offenders: string[] = []
-    svg!.querySelectorAll('*').forEach((node) => {
+    const nodes = [svg!, ...Array.from(svg!.querySelectorAll('*'))]
+    nodes.forEach((node) => {
       for (const attr of ['fill', 'stroke', 'stop-color']) {
         const value = node.getAttribute(attr)
         if (value && /#[0-9a-fA-F]{3,8}\b/.test(value)) {

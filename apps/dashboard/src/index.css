@@ -17,7 +17,7 @@
   --surface: #f7f8fa;
   --muted: #eef1f4;
   --muted-foreground: #525a68;
-  --border: #d2d8e0;
+  --border: #c7ced8;
   --border-strong: #767e8b;
   --accent: #0b5fbe;
   --accent-hover: #094c98;
@@ -42,7 +42,7 @@
   --surface: #0b0e13;
   --muted: #141922;
   --muted-foreground: #8a94a3;
-  --border: #1c212b;
+  --border: #2a3240;
   --border-strong: #6e7887;
   --accent: #3be0ff;
   --accent-hover: #7cebff;
@@ -124,7 +124,39 @@ body {
   *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
+    /* Delay must be zeroed too: the hero's endpoints start at opacity 0 with a
+       delay of up to 1.85s, so zeroing only the duration would still leave them
+       blank for nearly two seconds before popping in. */
+    animation-delay: 0s !important;
     transition-duration: 0.001ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Hero fan-out: the page's one non-user-triggered motion moment. */
+@keyframes notifyre-travel {
+  to {
+    stroke-dashoffset: 8;
+  }
+}
+
+@keyframes notifyre-land {
+  to {
+    opacity: 1;
+  }
+}
+
+.nf-pulse {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 8 100;
+  stroke-dashoffset: 116;
+  animation: notifyre-travel 1.1s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.nf-land {
+  opacity: 0;
+  animation: notifyre-land 0.4s ease forwards;
 }

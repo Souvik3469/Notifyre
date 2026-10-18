@@ -4,8 +4,10 @@
  *
  * Two renderings of the same content. The drawing is the desktop form; below the
  * md breakpoint it would be unreadable, so a stacked list carries the identical
- * stages and annotations. Only one is visible at a time, so the text is not
- * announced twice: the hidden one is aria-hidden.
+ * stages and annotations. `display:none` already keeps the inactive one out of
+ * the accessibility tree, so neither needs aria-hidden — and marking the stacked
+ * list hidden would leave a screen-reader user on a phone with nothing at all,
+ * since the drawing is the form that is display:none there.
  */
 
 const STAGES = [
@@ -134,7 +136,7 @@ function Drawing() {
 
 function Stacked() {
   return (
-    <ol data-schematic="stacked" className="md:hidden" aria-hidden>
+    <ol data-schematic="stacked" className="md:hidden">
       {STAGES.concat(ENDPOINTS.map((e) => ({ key: e.title, title: e.title, sub: e.sub }))).map((stage) => {
         const annotation = ANNOTATIONS.find((a) => a.stage === stage.title)
         return (
