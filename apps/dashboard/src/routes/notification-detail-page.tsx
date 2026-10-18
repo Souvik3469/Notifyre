@@ -2,14 +2,14 @@ import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { useNotification } from '@/hooks/use-notifications'
 import { getErrorMessage } from '@/lib/error-message'
-import { Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
+import { PageHeader, SkeletonRows, StatusChip, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 export function NotificationDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { data, isLoading, isError, error } = useNotification(id)
 
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>
-  if (isError) return <p className="text-sm text-red-600">{getErrorMessage(error)}</p>
+  if (isLoading) return <SkeletonRows rows={5} />
+  if (isError) return <p className="text-sm text-state-failed">{getErrorMessage(error)}</p>
   if (!data) return null
 
   const failedEntries = data.deliveryTimeline.filter((entry) => entry.errorMessage)
@@ -23,17 +23,16 @@ export function NotificationDetailPage() {
         <ArrowLeft className="h-4 w-4" />
         Back to notifications
       </Link>
-      <h1 className="mb-1 text-lg font-semibold text-foreground">{data.type}</h1>
-      <div className="mb-6">
-        <p className="text-sm text-muted-foreground">
-          {data.userId} · {new Date(data.createdAt).toLocaleString()} · status: {data.status}
+      <PageHeader
+        title={data.type}
+        description={`Sent to ${data.userId} on ${new Date(data.createdAt).toLocaleString()}`}
+        action={<StatusChip status={data.status} />}
+      />
+      {data.scheduledAt && (
+        <p className="mb-6 text-sm text-accent">
+          Scheduled for {new Date(data.scheduledAt).toLocaleString()}
         </p>
-        {data.scheduledAt && (
-          <p className="text-sm text-accent">
-            Scheduled for {new Date(data.scheduledAt).toLocaleString()}
-          </p>
-        )}
-      </div>
+      )}
 
       <h2 className="mb-2 text-sm font-semibold text-foreground">Delivery timeline</h2>
       <Table>
@@ -66,7 +65,7 @@ export function NotificationDetailPage() {
           {failedEntries.map((entry, index) => (
             <p
               key={index}
-              className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-400"
+              className="rounded-[var(--radius-control)] border border-state-failed/35 px-3 py-2 text-sm text-state-failed"
             >
               {entry.channel}: {entry.errorMessage}
             </p>
