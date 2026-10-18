@@ -20,7 +20,7 @@ const STAGES = [
 const ENDPOINTS = [
   { title: 'Email', sub: 'delivered', colour: 'var(--channel-email)' },
   { title: 'In-app bell', sub: 'websocket, live', colour: 'var(--channel-inapp)' },
-  { title: 'Digest', sub: 'batched for the next summary', colour: 'var(--channel-digest)' },
+  { title: 'Digest', sub: 'batched for the digest', colour: 'var(--channel-digest)' },
 ]
 
 const ANNOTATIONS = [
@@ -61,7 +61,7 @@ function Drawing() {
             <rect
               x={i * 196}
               y="150"
-              width="150"
+              width="172"
               height="62"
               rx="10"
               fill="var(--surface)"
@@ -75,7 +75,7 @@ function Drawing() {
             </text>
             {i < STAGES.length - 1 && (
               <path
-                d={`M${i * 196 + 150} 181 L${(i + 1) * 196 - 5} 181`}
+                d={`M${i * 196 + 172} 181 L${(i + 1) * 196 - 5} 181`}
                 fill="none"
                 stroke="var(--accent)"
                 strokeWidth="1.4"
@@ -90,7 +90,7 @@ function Drawing() {
           return (
             <g key={endpoint.title}>
               <path
-                d={`M738 181 C 810 181, 810 ${y + 31}, 875 ${y + 31}`}
+                d={`M760 181 C 820 181, 820 ${y + 31}, 875 ${y + 31}`}
                 fill="none"
                 stroke="var(--accent)"
                 strokeWidth="1.4"
