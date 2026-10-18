@@ -46,10 +46,10 @@ export function PreferencesPage() {
 
   return (
     <div>
-      <PageHeader title="Preferences" description="Look up a user and set which channels they receive each notification type on." />
-      <p className="mb-6 text-sm text-muted-foreground">
-        Look up a user's channel opt-outs by their <code>userId</code>.
-      </p>
+      <PageHeader
+        title="Preferences"
+        description="Look up a user by their userId and set which channels they receive each notification type on."
+      />
 
       <form onSubmit={handleLoad} className="mb-6 flex gap-2">
         <Input

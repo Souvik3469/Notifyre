@@ -56,4 +56,33 @@ describe('Layout', () => {
     await user.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
+
+  // A transform does not remove anything from the tab order. Hidden purely with
+  // -translate-x-full, the closed drawer leaves six links focusable off-screen:
+  // a keyboard user tabs into them with the focus ring invisible.
+  it('takes the closed drawer out of the tab order', async () => {
+    renderLayout()
+    const nav = await screen.findByRole('navigation', { name: /sections/i })
+    expect(nav).toHaveAttribute('inert')
+  })
+
+  it('puts the drawer back in the tab order when open', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+    await user.click(await screen.findByRole('button', { name: /menu|navigation/i }))
+    expect(screen.getByRole('navigation', { name: /sections/i })).not.toHaveAttribute('inert')
+  })
+
+  it('closes on Escape and returns focus to the toggle', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+
+    const toggle = await screen.findByRole('button', { name: /menu|navigation/i })
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+    await user.keyboard('{Escape}')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
+  })
 })

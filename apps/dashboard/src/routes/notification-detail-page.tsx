@@ -28,13 +28,11 @@ export function NotificationDetailPage() {
         description={`Sent to ${data.userId} on ${new Date(data.createdAt).toLocaleString()}`}
         action={<StatusChip status={data.status} />}
       />
-      <div className="mb-6">
-        {data.scheduledAt && (
-          <p className="text-sm text-accent">
-            Scheduled for {new Date(data.scheduledAt).toLocaleString()}
-          </p>
-        )}
-      </div>
+      {data.scheduledAt && (
+        <p className="mb-6 text-sm text-accent">
+          Scheduled for {new Date(data.scheduledAt).toLocaleString()}
+        </p>
+      )}
 
       <h2 className="mb-2 text-sm font-semibold text-foreground">Delivery timeline</h2>
       <Table>

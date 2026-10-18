@@ -12,9 +12,11 @@ export function TemplatesPage() {
         title="Templates"
         description="Reusable message bodies, with {{variable}} placeholders filled in at send time."
         action={
-          <Link to="/templates/new" className={buttonVariants()}>
-            New template
-          </Link>
+          data && data.length > 0 ? (
+            <Link to="/templates/new" className={buttonVariants()}>
+              New template
+            </Link>
+          ) : undefined
         }
       />
 
