@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { Moon, Sun, Menu, X, Bell, FileText, SlidersHorizontal, BarChart3, Settings, Activity } from 'lucide-react'
 import { useTheme } from '@/hooks/use-theme'
@@ -41,11 +41,57 @@ function ThemeToggle() {
 
 export function Layout() {
   const [navOpen, setNavOpen] = useState(false)
+  // Below lg the drawer is a modal surface: it must not be reachable while
+  // closed, and Escape must dismiss it.
+  const [isDesktop, setIsDesktop] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches,
+  )
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  const navRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)')
+    const onChange = () => setIsDesktop(query.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
 
   // Navigating on a phone closes the drawer, or the new page sits behind it.
   // Done on the click rather than in an effect on the location: the click is
-  // the event, and an effect here would just re-render on every navigation.
+  // the event, and an effect there would re-render on every navigation.
   const closeNav = () => setNavOpen(false)
+
+  // Escape dismisses, and focus returns to the control that opened it — without
+  // this the only way back out is to tab through the whole drawer.
+  useEffect(() => {
+    if (!navOpen) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setNavOpen(false)
+      toggleRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [navOpen])
+
+  // Move focus into the drawer on open, so the next Tab is a nav link rather
+  // than the header controls sitting above the scrim.
+  useEffect(() => {
+    if (!navOpen) return
+    navRef.current?.querySelector<HTMLAnchorElement>('a')?.focus()
+  }, [navOpen])
+
+  // Stop the page behind the scrim scrolling under a touch.
+  useEffect(() => {
+    if (!navOpen || isDesktop) return
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previous
+    }
+  }, [navOpen, isDesktop])
+
+  const navHidden = !isDesktop && !navOpen
 
   return (
     <div className="min-h-screen bg-background">
@@ -54,6 +100,7 @@ export function Layout() {
         <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
           <Button
             type="button"
+            ref={toggleRef}
             variant="ghost"
             size="sm"
             className="lg:hidden"
@@ -89,10 +136,12 @@ export function Layout() {
         )}
 
         <nav
+          ref={navRef}
           id="app-sections"
           aria-label="Sections"
+          inert={navHidden || undefined}
           className={cn(
-            'fixed top-14 bottom-0 left-0 z-20 w-60 shrink-0 border-r border-border bg-background px-3 py-5',
+            'fixed top-14 bottom-0 left-0 z-20 w-60 shrink-0 overflow-y-auto border-r border-border bg-background px-3 py-5',
             'transition-transform lg:sticky lg:top-14 lg:h-[calc(100svh-3.5rem)] lg:translate-x-0',
             navOpen ? 'translate-x-0' : '-translate-x-full',
           )}
