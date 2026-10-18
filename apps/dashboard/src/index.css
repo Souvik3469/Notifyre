@@ -1,30 +1,61 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * Colour values are mirrored from src/lib/tokens.ts, which the contrast gate in
+ * tokens.spec.ts asserts against. Change them there first, then here.
+ *
+ * System rule: separation comes from borders, never drop shadows.
+ *   --border         decorative hairline between panels
+ *   --border-strong  form-control boundaries (WCAG 1.4.11, 3:1)
+ */
+
 :root {
   color-scheme: light;
-  --background: #f8fafc;
-  --foreground: #0f172a;
-  --surface: #ffffff;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --border: #e2e8f0;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
+  --background: #ffffff;
+  --foreground: #10131a;
+  --surface: #f7f8fa;
+  --muted: #eef1f4;
+  --muted-foreground: #525a68;
+  --border: #d2d8e0;
+  --border-strong: #767e8b;
+  --accent: #0b5fbe;
+  --accent-hover: #094c98;
   --accent-foreground: #ffffff;
+
+  --channel-email: #0b5fbe;
+  --channel-inapp: #7a3ea8;
+  --channel-digest: #8a5a00;
+
+  --state-queued: #5c6473;
+  --state-sending: #8a5a00;
+  --state-delivered: #0b6b4c;
+  --state-failed: #b5302a;
+
+  --tracking-display: -0.035em;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0f172a;
-  --foreground: #f1f5f9;
-  --surface: #1e293b;
-  --muted: #334155;
-  --muted-foreground: #94a3b8;
-  --border: #334155;
-  --accent: #6366f1;
-  --accent-hover: #818cf8;
-  --accent-foreground: #ffffff;
+  --background: #000000;
+  --foreground: #f2f5f8;
+  --surface: #0b0e13;
+  --muted: #141922;
+  --muted-foreground: #8a94a3;
+  --border: #1c212b;
+  --border-strong: #6e7887;
+  --accent: #3be0ff;
+  --accent-hover: #7cebff;
+  --accent-foreground: #001018;
+
+  --channel-email: #3be0ff;
+  --channel-inapp: #c77dff;
+  --channel-digest: #ffd166;
+
+  --state-queued: #8b93a1;
+  --state-sending: #ffc24d;
+  --state-delivered: #5be49b;
+  --state-failed: #ff6b5e;
 }
 
 @theme inline {
@@ -34,9 +65,37 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-foreground: var(--accent-foreground);
+
+  --color-channel-email: var(--channel-email);
+  --color-channel-inapp: var(--channel-inapp);
+  --color-channel-digest: var(--channel-digest);
+
+  --color-state-queued: var(--state-queued);
+  --color-state-sending: var(--state-sending);
+  --color-state-delivered: var(--state-delivered);
+  --color-state-failed: var(--state-failed);
+
+  --font-sans: 'Inter Tight', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Type scale — display steps take --tracking-display. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+  --text-4xl: 3rem;
+  --text-5xl: 4rem;
+
+  --radius-chip: 4px;
+  --radius-control: 7px;
+  --radius-panel: 12px;
 }
 
 * {
@@ -45,7 +104,7 @@
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   background-color: var(--background);
   color: var(--foreground);
@@ -53,4 +112,19 @@ body {
 
 #root {
   min-height: 100svh;
+}
+
+/*
+ * The landing page spends its one non-user-triggered motion moment on the hero
+ * fan-out. Anyone who asked for less motion gets the final state immediately.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }
