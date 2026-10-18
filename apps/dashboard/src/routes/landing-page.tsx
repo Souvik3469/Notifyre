@@ -1,20 +1,9 @@
 import { Link } from 'react-router-dom'
-import {
-  Bell,
-  BarChart3,
-  Layers,
-  ShieldCheck,
-  SlidersHorizontal,
-  FolderKanban,
-  Moon,
-  Sun,
-  ArrowRight,
-  Check,
-} from 'lucide-react'
+import { Bell, BarChart3, Layers, ShieldCheck, SlidersHorizontal, FolderKanban, ArrowRight, Check } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
-import { useTheme } from '@/hooks/use-theme'
-import { Button, Card, buttonVariants } from '@/components/ui'
-import { cn } from '@/lib/cn'
+import { LandingNav } from './landing/nav'
+import { Hero } from './landing/hero'
+import { Card, buttonVariants } from '@/components/ui'
 
 const FEATURES = [
   {
@@ -73,143 +62,10 @@ await notifyre.notifications.send({
   data: { orderNumber: '#1234' },
 })`
 
-function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme()
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-      onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-    >
-      {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-    </Button>
-  )
-}
 
-function Nav() {
-  const { user, isLoading } = useAuth()
 
-  return (
-    <header className="border-b border-border bg-surface/80 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-        <span className="text-lg font-semibold text-foreground">Notifyre</span>
-        <nav className="hidden items-center gap-8 md:flex">
-          <a href="#features" className="text-sm text-muted-foreground hover:text-foreground">
-            Features
-          </a>
-          <a href="#how-it-works" className="text-sm text-muted-foreground hover:text-foreground">
-            How it works
-          </a>
-          <Link to="/status" className="text-sm text-muted-foreground hover:text-foreground">
-            Status
-          </Link>
-        </nav>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
-          {isLoading ? null : user ? (
-            <Link to="/notifications" className={buttonVariants({ size: 'sm' })}>
-              Go to dashboard
-            </Link>
-          ) : (
-            <>
-              <Link
-                to="/login"
-                className="text-sm font-medium text-muted-foreground hover:text-foreground"
-              >
-                Log in
-              </Link>
-              <Link to="/login" className={buttonVariants({ size: 'sm' })}>
-                Get started
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
-    </header>
-  )
-}
 
-function MockNotification({ title, time, unread }: { title: string; time: string; unread?: boolean }) {
-  return (
-    <div className="flex items-start gap-3 border-b border-border px-4 py-3 last:border-b-0">
-      <span
-        className={cn(
-          'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-          unread ? 'bg-accent' : 'bg-transparent',
-        )}
-      />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-foreground">{title}</p>
-        <p className="text-xs text-muted-foreground">{time}</p>
-      </div>
-    </div>
-  )
-}
 
-function HeroBellMockup() {
-  return (
-    <Card className="w-full max-w-sm overflow-hidden py-0 shadow-lg">
-      <div className="flex items-center justify-between border-b border-border bg-muted/50 px-4 py-3">
-        <span className="text-sm font-semibold text-foreground">Notifications</span>
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent text-xs font-medium text-accent-foreground">
-          3
-        </span>
-      </div>
-      <div>
-        <MockNotification title="Your order #1234 has shipped" time="Just now" unread />
-        <MockNotification title="New comment on your ticket" time="2 min ago" unread />
-        <MockNotification title="Weekly digest: 12 updates" time="1 hour ago" unread />
-        <MockNotification title="Payment received — $49.00" time="Yesterday" />
-      </div>
-    </Card>
-  )
-}
-
-function Hero() {
-  const { user } = useAuth()
-
-  return (
-    <section className="relative overflow-hidden">
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[480px] bg-[radial-gradient(ellipse_at_top,_var(--accent)_0%,_transparent_60%)] opacity-[0.08]"
-        aria-hidden
-      />
-      <div className="mx-auto grid max-w-6xl gap-12 px-6 py-20 md:grid-cols-2 md:items-center md:py-28">
-        <div>
-          <span className="inline-flex items-center rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-muted-foreground">
-            Notification infrastructure, as a service
-          </span>
-          <h1 className="mt-6 text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
-            One API call.
-            <br />
-            Every channel. Delivered instantly.
-          </h1>
-          <p className="mt-6 max-w-md text-lg text-muted-foreground">
-            Notifyre routes your notifications to email and in-app — with queuing, retries,
-            deduplication, and preference-aware delivery built in. No infrastructure to run.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-4">
-            <Link to={user ? '/notifications' : '/login'} className={buttonVariants({ size: 'md' })}>
-              {user ? 'Go to dashboard' : 'Get started free'}
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <a
-              href="#how-it-works"
-              className="text-sm font-medium text-muted-foreground hover:text-foreground"
-            >
-              See how it works
-            </a>
-          </div>
-        </div>
-        <div className="flex justify-center md:justify-end">
-          <HeroBellMockup />
-        </div>
-      </div>
-    </section>
-  )
-}
 
 function CodeSection() {
   return (
@@ -327,7 +183,7 @@ function Footer() {
 export function LandingPage() {
   return (
     <div className="min-h-screen bg-background">
-      <Nav />
+      <LandingNav />
       <Hero />
       <CodeSection />
       <Features />
