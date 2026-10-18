@@ -67,7 +67,7 @@ export function PreferencesPage() {
         <>
           {preferencesQuery.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
           {preferencesQuery.isError && (
-            <p className="text-sm text-red-600">{getErrorMessage(preferencesQuery.error)}</p>
+            <p className="text-sm text-state-failed">{getErrorMessage(preferencesQuery.error)}</p>
           )}
 
           {preferencesQuery.isSuccess && (
@@ -144,7 +144,7 @@ export function PreferencesPage() {
                             <button
                               type="button"
                               onClick={() => removeRow(index)}
-                              className="text-sm text-red-600 hover:underline dark:text-red-400"
+                              className="text-sm text-state-failed hover:underline"
                             >
                               Remove
                             </button>
@@ -164,11 +164,11 @@ export function PreferencesPage() {
                   {setPreferences.isPending ? 'Saving…' : 'Save changes'}
                 </Button>
                 {setPreferences.isSuccess && (
-                  <span className="text-sm text-green-600 dark:text-green-400">Saved.</span>
+                  <span className="text-sm text-state-delivered">Saved.</span>
                 )}
               </div>
               {setPreferences.isError && (
-                <p className="mt-2 text-sm text-red-600">{getErrorMessage(setPreferences.error)}</p>
+                <p className="mt-2 text-sm text-state-failed">{getErrorMessage(setPreferences.error)}</p>
               )}
             </div>
           )}
