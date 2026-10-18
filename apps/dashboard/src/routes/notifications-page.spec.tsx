@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
 import { renderWithProviders, screen } from '@/test/render-with-providers'
 import { NotificationsPage } from './notifications-page'
 
@@ -54,5 +55,32 @@ describe('NotificationsPage', () => {
     renderWithProviders(<NotificationsPage />)
 
     expect(await screen.findByText('teleported')).toBeInTheDocument()
+  })
+
+  // The empty branch also fires when a userId filter matches nothing. Telling
+  // someone to go send one from their backend is wrong there — the project has
+  // notifications, just none for that user.
+  it('distinguishes an empty filter result from an empty project', async () => {
+    const user = userEvent.setup()
+    mockList([])
+    renderWithProviders(<NotificationsPage />)
+
+    expect(await screen.findByText(/no notifications yet/i)).toBeInTheDocument()
+
+    await user.type(screen.getByPlaceholderText(/filter by userid/i), 'usr_nope')
+
+    expect(await screen.findByText(/no notifications for/i)).toBeInTheDocument()
+    expect(screen.queryByText(/no notifications yet/i)).not.toBeInTheDocument()
+  })
+
+  it('offers a way out of an empty filter result', async () => {
+    const user = userEvent.setup()
+    mockList([])
+    renderWithProviders(<NotificationsPage />)
+
+    await user.type(await screen.findByPlaceholderText(/filter by userid/i), 'usr_nope')
+    await user.click(await screen.findByRole('button', { name: /clear filter/i }))
+
+    expect(await screen.findByText(/no notifications yet/i)).toBeInTheDocument()
   })
 })

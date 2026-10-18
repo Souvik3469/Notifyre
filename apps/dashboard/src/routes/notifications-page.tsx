@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useNotifications } from '@/hooks/use-notifications'
 import { getErrorMessage } from '@/lib/error-message'
-import { EmptyState, Input, PageHeader, SkeletonRows, StatusChip, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
+import { Button, EmptyState, Input, PageHeader, SkeletonRows, StatusChip, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 
 export function NotificationsPage() {
@@ -27,10 +27,22 @@ export function NotificationsPage() {
       {isLoading && <SkeletonRows rows={6} />}
       {isError && <p className="text-sm text-state-failed">{getErrorMessage(error)}</p>}
       {data && data.data.length === 0 && (
-        <EmptyState
-          title="No notifications yet"
-          description="Send one from your backend with the SDK or the REST API and it will appear here within seconds."
-        />
+        userId ? (
+          <EmptyState
+            title={`No notifications for ${userId}`}
+            description="This project has sent notifications, just none to that user. Check the id, or clear the filter to see everything."
+            action={
+              <Button variant="secondary" onClick={() => setUserId('')}>
+                Clear filter
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            title="No notifications yet"
+            description="Send one from your backend with the SDK or the REST API and it will appear here within seconds."
+          />
+        )
       )}
 
       {data && data.data.length > 0 && (
