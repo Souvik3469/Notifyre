@@ -6,92 +6,115 @@ import { buttonVariants } from '@/components/ui'
 /**
  * The page's one non-user-triggered motion moment: a notification leaves the API
  * node and pulses out along three wires, each endpoint lighting as its pulse
- * lands. Every colour is a CSS custom property so the drawing re-themes with the
- * page — `hero.spec.tsx` fails the build if a literal hex creeps back in.
+ * arrives.
  *
- * Reduced motion is handled globally in index.css, which collapses the animation
- * to its final frame.
+ * Every colour is a CSS custom property so the drawing re-themes with the page —
+ * `hero.spec.tsx` fails if a literal hex creeps back in. The keyframes live in
+ * index.css beside the reduced-motion rule that governs them.
+ *
+ * Each pulse path carries `pathLength="100"`, which normalises the dash maths
+ * regardless of the path's real length: with `stroke-dasharray: 8 100`, a
+ * dashoffset of 116 parks the dash just before the start and 8 parks it on the
+ * endpoint, so every pulse arrives together however long its wire is.
  */
-function FanOut() {
+
+const WIRES = [
+  {
+    d: 'M152 200 C 250 200, 250 70, 370 70',
+    colour: 'var(--channel-email)',
+    pulseDelay: '0.3s',
+    landDelay: '1.35s',
+  },
+  {
+    d: 'M152 200 L 370 200',
+    colour: 'var(--channel-inapp)',
+    pulseDelay: '0.45s',
+    landDelay: '1.5s',
+  },
+  {
+    d: 'M152 200 C 250 200, 250 330, 370 330',
+    colour: 'var(--channel-digest)',
+    pulseDelay: '0.6s',
+    landDelay: '1.65s',
+  },
+]
+
+const ENDPOINTS = [
+  { y: 38, title: 'Email', sub: 'delivered' },
+  { y: 168, title: 'In-app bell', sub: 'live' },
+  { y: 298, title: 'Digest', sub: 'batched' },
+]
+
+function FanOutDrawing() {
   return (
-    <div className="w-full">
-      <style>{`
-        @keyframes notifyre-travel { to { stroke-dashoffset: 0; } }
-        @keyframes notifyre-land { to { opacity: 1; } }
-        .nf-pulse {
-          fill: none;
-          stroke-width: 2;
-          stroke-linecap: round;
-          stroke-dasharray: 26 460;
-          stroke-dashoffset: 486;
-          animation: notifyre-travel 1.5s cubic-bezier(.4,0,.2,1) forwards;
-        }
-        .nf-land { opacity: 0; animation: notifyre-land .4s ease forwards; }
-      `}</style>
-      <svg
-        viewBox="0 0 560 400"
-        className="h-auto w-full overflow-visible"
-        role="img"
-        aria-label="One API call fanning out to three channels: email, the in-app bell, and a batched digest"
-      >
-        <rect
-          x="0"
-          y="168"
-          width="152"
-          height="64"
-          rx="10"
-          fill="var(--surface)"
-          stroke="var(--border)"
-        />
-        <text x="18" y="194" className="font-mono text-[11px]" fill="var(--muted-foreground)">
-          notifications.send
-        </text>
-        <text x="18" y="215" className="text-[13px] font-medium" fill="var(--foreground)">
-          order.shipped
-        </text>
-        <circle cx="152" cy="200" r="4" fill="var(--accent)" />
+    <svg
+      viewBox="0 0 560 400"
+      className="hidden h-auto w-full overflow-visible md:block"
+      role="img"
+      aria-label="One API call fanning out to three channels: email, the in-app bell, and a batched digest"
+    >
+      <rect x="0" y="168" width="152" height="64" rx="10" fill="var(--surface)" stroke="var(--border)" />
+      <text x="18" y="194" className="font-mono text-[11px]" fill="var(--muted-foreground)">
+        notifications.send
+      </text>
+      <text x="18" y="215" className="text-[13px] font-medium" fill="var(--foreground)">
+        order.shipped
+      </text>
+      <circle cx="152" cy="200" r="4" fill="var(--accent)" />
 
-        {[
-          { d: 'M152 200 C 250 200, 250 70, 370 70', colour: 'var(--channel-email)', delay: '.35s' },
-          { d: 'M152 200 L 370 200', colour: 'var(--channel-inapp)', delay: '.5s' },
-          { d: 'M152 200 C 250 200, 250 330, 370 330', colour: 'var(--channel-digest)', delay: '.65s' },
-        ].map((wire) => (
-          <g key={wire.d}>
-            <path d={wire.d} fill="none" stroke="var(--border)" strokeWidth="1.5" />
-            <path
-              d={wire.d}
-              className="nf-pulse"
-              stroke={wire.colour}
-              style={{ animationDelay: wire.delay }}
-            />
-          </g>
-        ))}
+      {WIRES.map((wire) => (
+        <g key={wire.d}>
+          <path d={wire.d} fill="none" stroke="var(--border)" strokeWidth="1.5" />
+          <path
+            d={wire.d}
+            pathLength="100"
+            className="nf-pulse"
+            stroke={wire.colour}
+            style={{ animationDelay: wire.pulseDelay }}
+          />
+        </g>
+      ))}
 
-        {[
-          { y: 38, colour: 'var(--channel-email)', title: 'Email', sub: 'delivered', delay: '1.55s' },
-          { y: 168, colour: 'var(--channel-inapp)', title: 'In-app bell', sub: 'live', delay: '1.7s' },
-          { y: 298, colour: 'var(--channel-digest)', title: 'Digest', sub: 'batched', delay: '1.85s' },
-        ].map((node) => (
-          <g key={node.title} className="nf-land" style={{ animationDelay: node.delay }}>
-            <rect
-              x="370"
-              y={node.y}
-              width="190"
-              height="64"
-              rx="10"
-              fill="var(--surface)"
-              stroke="var(--border)"
+      {ENDPOINTS.map((endpoint, i) => (
+        <g key={endpoint.title} className="nf-land" style={{ animationDelay: WIRES[i].landDelay }}>
+          <rect x="370" y={endpoint.y} width="190" height="64" rx="10" fill="var(--surface)" stroke="var(--border)" />
+          <circle cx="392" cy={endpoint.y + 32} r="3.5" fill={WIRES[i].colour} />
+          <text x="408" y={endpoint.y + 28} className="text-[13px] font-medium" fill="var(--foreground)">
+            {endpoint.title}
+          </text>
+          <text x="408" y={endpoint.y + 46} className="font-mono text-[11px]" fill="var(--muted-foreground)">
+            {endpoint.sub}
+          </text>
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+/**
+ * Below md the drawing would render its labels at roughly 7px. The same content
+ * as a list instead — one API call at the top, the three destinations under it.
+ */
+function FanOutList() {
+  return (
+    <div className="md:hidden">
+      <div className="rounded-[var(--radius-panel)] border border-border bg-surface px-4 py-3">
+        <p className="font-mono text-xs text-muted-foreground">notifications.send</p>
+        <p className="text-sm font-medium text-foreground">order.shipped</p>
+      </div>
+      <ul className="mt-2 border-l border-border pl-4">
+        {ENDPOINTS.map((endpoint, i) => (
+          <li key={endpoint.title} className="flex items-center gap-2.5 py-2">
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: WIRES[i].colour }}
+              aria-hidden
             />
-            <circle cx="392" cy={node.y + 32} r="3.5" fill={node.colour} />
-            <text x="408" y={node.y + 28} className="text-[13px] font-medium" fill="var(--foreground)">
-              {node.title}
-            </text>
-            <text x="408" y={node.y + 46} className="font-mono text-[11px]" fill="var(--muted-foreground)">
-              {node.sub}
-            </text>
-          </g>
+            <span className="text-sm font-medium text-foreground">{endpoint.title}</span>
+            <span className="font-mono text-xs text-muted-foreground">{endpoint.sub}</span>
+          </li>
         ))}
-      </svg>
+      </ul>
     </div>
   )
 }
@@ -124,7 +147,10 @@ export function Hero() {
         </p>
       </div>
 
-      <FanOut />
+      <div className="w-full">
+        <FanOutDrawing />
+        <FanOutList />
+      </div>
     </section>
   )
 }
