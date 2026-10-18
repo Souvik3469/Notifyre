@@ -1,23 +1,36 @@
 import { Link } from 'react-router-dom'
 import { useTemplates } from '@/hooks/use-templates'
 import { getErrorMessage } from '@/lib/error-message'
-import { Table, TableBody, TableHead, TableRow, Td, Th, buttonVariants } from '@/components/ui'
+import { buttonVariants, EmptyState, PageHeader, SkeletonRows, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 export function TemplatesPage() {
   const { data, isLoading, isError, error } = useTemplates()
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-foreground">Templates</h1>
-        <Link to="/templates/new" className={buttonVariants()}>
-          New template
-        </Link>
-      </div>
+      <PageHeader
+        title="Templates"
+        description="Reusable message bodies, with {{variable}} placeholders filled in at send time."
+        action={
+          <Link to="/templates/new" className={buttonVariants()}>
+            New template
+          </Link>
+        }
+      />
 
-      {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {isLoading && <SkeletonRows rows={4} />}
       {isError && <p className="text-sm text-state-failed">{getErrorMessage(error)}</p>}
-      {data && data.length === 0 && <p className="text-sm text-muted-foreground">No templates yet.</p>}
+      {data && data.length === 0 && (
+        <EmptyState
+          title="No templates yet"
+          description="A template holds the message body for one notification type, so your backend sends data instead of copy."
+          action={
+            <Link to="/templates/new" className={buttonVariants()}>
+              New template
+            </Link>
+          }
+        />
+      )}
 
       {data && data.length > 0 && (
         <Table>
