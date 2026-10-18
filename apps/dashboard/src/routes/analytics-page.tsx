@@ -1,7 +1,7 @@
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { useAnalyticsOverview, useAnalyticsTimeseries } from '@/hooks/use-analytics'
 import { getErrorMessage } from '@/lib/error-message'
-import { Card } from '@/components/ui'
+import { Card, PageHeader, Skeleton } from '@/components/ui'
 import type { ChannelTotals } from '@/lib/api-types'
 
 /** Channel colours are semantic: the same hue identifies a channel everywhere. */
@@ -51,7 +51,10 @@ export function AnalyticsPage() {
 
   return (
     <div>
-      <h1 className="mb-6 text-lg font-semibold tracking-tight text-foreground">Analytics</h1>
+      <PageHeader
+        title="Analytics"
+        description="Delivery volume and outcomes for this project, broken down by channel."
+      />
 
       {overview.isError && (
         <p className="text-sm text-state-failed">{getErrorMessage(overview.error)}</p>
@@ -87,7 +90,7 @@ export function AnalyticsPage() {
       )}
 
       <h2 className="mb-3 text-sm font-semibold text-foreground">Delivery over time</h2>
-      {timeseries.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {timeseries.isLoading && <Skeleton className="h-64" />}
       {timeseries.data && timeseries.data.series.length === 0 && (
         <p className="text-sm text-muted-foreground">No data in this period yet.</p>
       )}

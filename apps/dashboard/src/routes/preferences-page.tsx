@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { usePreferences, useSetPreferences } from '@/hooks/use-preferences'
 import { getErrorMessage } from '@/lib/error-message'
 import type { ChannelType, NotificationFrequency, PreferenceEntry } from '@/lib/api-types'
-import { Button, Input, Select, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
+import { Button, Input, PageHeader, Select, SkeletonRows, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 const CHANNELS: ChannelType[] = ['email', 'inapp', 'push', 'sms']
 const FREQUENCIES: NotificationFrequency[] = ['INSTANT', 'DIGEST']
@@ -46,10 +46,10 @@ export function PreferencesPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-lg font-semibold text-foreground">Preferences</h1>
-      <p className="mb-6 text-sm text-muted-foreground">
-        Look up a user's channel opt-outs by their <code>userId</code>.
-      </p>
+      <PageHeader
+        title="Preferences"
+        description="Look up a user by their userId and set which channels they receive each notification type on."
+      />
 
       <form onSubmit={handleLoad} className="mb-6 flex gap-2">
         <Input
@@ -65,7 +65,7 @@ export function PreferencesPage() {
 
       {activeUserId && (
         <>
-          {preferencesQuery.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {preferencesQuery.isLoading && <SkeletonRows rows={3} />}
           {preferencesQuery.isError && (
             <p className="text-sm text-state-failed">{getErrorMessage(preferencesQuery.error)}</p>
           )}
