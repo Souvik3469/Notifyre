@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { findOverflowingMonoLabels } from '@/test/svg-text-fit'
 import { Schematic } from './schematic'
 
 describe('Schematic', () => {
@@ -57,5 +58,14 @@ describe('Schematic accessibility', () => {
     const stacked = container.querySelector('[data-schematic="stacked"]')
     expect(stacked).not.toBeNull()
     expect(stacked!.getAttribute('aria-hidden')).toBeNull()
+  })
+})
+
+// Guards SVG labels against silently overflowing their boxes — see the helper.
+describe('Schematic text fits inside its boxes', () => {
+  it('keeps every mono label inside its box', () => {
+    const { container } = render(<Schematic />)
+    const svg = container.querySelector('[data-schematic="drawing"] svg')!
+    expect(findOverflowingMonoLabels(svg)).toEqual([])
   })
 })

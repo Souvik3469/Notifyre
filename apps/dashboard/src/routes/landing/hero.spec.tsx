@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 import { renderWithProviders, screen } from '@/test/render-with-providers'
+import { findOverflowingMonoLabels } from '@/test/svg-text-fit'
 import { Hero } from './hero'
 
 vi.mock('@/lib/api-client', () => ({
@@ -52,5 +53,10 @@ describe('Hero', () => {
   it('states no measured figures', () => {
     const { container } = renderHero()
     expect(container.textContent ?? '').not.toMatch(/\d+\s*(ms|%)/i)
+  })
+
+  it('keeps every mono label inside its box', () => {
+    const { container } = renderHero()
+    expect(findOverflowingMonoLabels(container.querySelector('svg')!)).toEqual([])
   })
 })
