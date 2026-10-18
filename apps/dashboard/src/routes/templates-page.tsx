@@ -16,7 +16,7 @@ export function TemplatesPage() {
       </div>
 
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
-      {isError && <p className="text-sm text-red-600">{getErrorMessage(error)}</p>}
+      {isError && <p className="text-sm text-state-failed">{getErrorMessage(error)}</p>}
       {data && data.length === 0 && <p className="text-sm text-muted-foreground">No templates yet.</p>}
 
       {data && data.length > 0 && (

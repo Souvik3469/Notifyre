@@ -69,10 +69,10 @@ export function SettingsPage() {
         <Button type="submit" disabled={updateProject.isPending || projectNameInput.trim() === projectName}>
           {updateProject.isPending ? 'Saving…' : 'Save'}
         </Button>
-        {updateProject.isSuccess && <span className="self-center text-sm text-green-600 dark:text-green-400">Saved.</span>}
+        {updateProject.isSuccess && <span className="self-center text-sm text-state-delivered">Saved.</span>}
       </form>
       {updateProject.isError && (
-        <p className="mb-4 text-sm text-red-600">{getErrorMessage(updateProject.error)}</p>
+        <p className="mb-4 text-sm text-state-failed">{getErrorMessage(updateProject.error)}</p>
       )}
 
       <h2 className="mb-2 mt-8 text-sm font-semibold text-foreground">API keys</h2>
@@ -107,13 +107,13 @@ export function SettingsPage() {
         </Button>
       </form>
       {createApiKey.isError && (
-        <p className="mb-4 text-sm text-red-600">{getErrorMessage(createApiKey.error)}</p>
+        <p className="mb-4 text-sm text-state-failed">{getErrorMessage(createApiKey.error)}</p>
       )}
 
       <div className="mt-4">
         {apiKeysQuery.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
         {apiKeysQuery.isError && (
-          <p className="text-sm text-red-600">{getErrorMessage(apiKeysQuery.error)}</p>
+          <p className="text-sm text-state-failed">{getErrorMessage(apiKeysQuery.error)}</p>
         )}
 
         {apiKeysQuery.data && (
@@ -146,7 +146,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => handleRevoke(key.id)}
                         disabled={revokeApiKey.isPending}
-                        className="text-sm text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                        className="text-sm text-state-failed hover:underline disabled:opacity-50"
                       >
                         Revoke
                       </button>
