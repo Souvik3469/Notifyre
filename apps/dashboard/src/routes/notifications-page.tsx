@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useNotifications } from '@/hooks/use-notifications'
 import { getErrorMessage } from '@/lib/error-message'
-import { Input, StatusChip, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
+import { Button, EmptyState, Input, PageHeader, SkeletonRows, StatusChip, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 
 export function NotificationsPage() {
@@ -11,19 +11,39 @@ export function NotificationsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold tracking-tight text-foreground">Notifications</h1>
-        <Input
-          value={userId}
-          onChange={(e) => setUserId(e.target.value)}
-          placeholder="Filter by userId…"
-          className="w-64"
-        />
-      </div>
+      <PageHeader
+        title="Notifications"
+        description="Every notification this project has sent, and what happened to it."
+        action={
+          <Input
+            value={userId}
+            onChange={(e) => setUserId(e.target.value)}
+            placeholder="Filter by userId…"
+            className="w-64"
+          />
+        }
+      />
 
-      {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {isLoading && <SkeletonRows rows={6} />}
       {isError && <p className="text-sm text-state-failed">{getErrorMessage(error)}</p>}
-      {data && data.data.length === 0 && <p className="text-sm text-muted-foreground">No notifications yet.</p>}
+      {data && data.data.length === 0 && (
+        userId ? (
+          <EmptyState
+            title={`No notifications for ${userId}`}
+            description="This project has sent notifications, just none to that user. Check the id, or clear the filter to see everything."
+            action={
+              <Button variant="secondary" onClick={() => setUserId('')}>
+                Clear filter
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            title="No notifications yet"
+            description="Send one from your backend with the SDK or the REST API and it will appear here within seconds."
+          />
+        )
+      )}
 
       {data && data.data.length > 0 && (
         <Table>
