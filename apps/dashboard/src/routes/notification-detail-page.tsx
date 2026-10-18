@@ -2,13 +2,13 @@ import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { useNotification } from '@/hooks/use-notifications'
 import { getErrorMessage } from '@/lib/error-message'
-import { Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
+import { PageHeader, SkeletonRows, StatusChip, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 export function NotificationDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { data, isLoading, isError, error } = useNotification(id)
 
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>
+  if (isLoading) return <SkeletonRows rows={5} />
   if (isError) return <p className="text-sm text-state-failed">{getErrorMessage(error)}</p>
   if (!data) return null
 
@@ -23,11 +23,12 @@ export function NotificationDetailPage() {
         <ArrowLeft className="h-4 w-4" />
         Back to notifications
       </Link>
-      <h1 className="mb-1 text-lg font-semibold text-foreground">{data.type}</h1>
+      <PageHeader
+        title={data.type}
+        description={`Sent to ${data.userId} on ${new Date(data.createdAt).toLocaleString()}`}
+        action={<StatusChip status={data.status} />}
+      />
       <div className="mb-6">
-        <p className="text-sm text-muted-foreground">
-          {data.userId} · {new Date(data.createdAt).toLocaleString()} · status: {data.status}
-        </p>
         {data.scheduledAt && (
           <p className="text-sm text-accent">
             Scheduled for {new Date(data.scheduledAt).toLocaleString()}

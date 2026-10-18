@@ -5,7 +5,7 @@ import { ME_QUERY_KEY } from '@/hooks/use-me'
 import { useUpdateProject } from '@/hooks/use-update-project'
 import { useApiKeys, useCreateApiKey, useRevokeApiKey } from '@/hooks/use-api-keys'
 import { getErrorMessage } from '@/lib/error-message'
-import { Badge, Button, Input, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
+import { Badge, Button, Input, PageHeader, SkeletonRows, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 export function SettingsPage() {
   const { project } = useAuth()
@@ -56,7 +56,10 @@ export function SettingsPage() {
 
   return (
     <div>
-      <h1 className="mb-6 text-lg font-semibold text-foreground">Settings</h1>
+      <PageHeader
+        title="Settings"
+        description="Rename this project and manage the API keys that can send on its behalf."
+      />
 
       <h2 className="mb-2 text-sm font-semibold text-foreground">Project name</h2>
       <form onSubmit={handleRename} className="mb-2 flex gap-2">
@@ -111,7 +114,7 @@ export function SettingsPage() {
       )}
 
       <div className="mt-4">
-        {apiKeysQuery.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {apiKeysQuery.isLoading && <SkeletonRows rows={3} />}
         {apiKeysQuery.isError && (
           <p className="text-sm text-state-failed">{getErrorMessage(apiKeysQuery.error)}</p>
         )}
