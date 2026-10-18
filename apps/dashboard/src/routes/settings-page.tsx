@@ -5,7 +5,7 @@ import { ME_QUERY_KEY } from '@/hooks/use-me'
 import { useUpdateProject } from '@/hooks/use-update-project'
 import { useApiKeys, useCreateApiKey, useRevokeApiKey } from '@/hooks/use-api-keys'
 import { getErrorMessage } from '@/lib/error-message'
-import { Badge, Button, Input, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
+import { Badge, Button, Input, PageHeader, SkeletonRows, Table, TableBody, TableHead, TableRow, Td, Th } from '@/components/ui'
 
 export function SettingsPage() {
   const { project } = useAuth()
@@ -56,7 +56,10 @@ export function SettingsPage() {
 
   return (
     <div>
-      <h1 className="mb-6 text-lg font-semibold text-foreground">Settings</h1>
+      <PageHeader
+        title="Settings"
+        description="Rename this project and manage the API keys that can send on its behalf."
+      />
 
       <h2 className="mb-2 text-sm font-semibold text-foreground">Project name</h2>
       <form onSubmit={handleRename} className="mb-2 flex gap-2">
@@ -69,10 +72,10 @@ export function SettingsPage() {
         <Button type="submit" disabled={updateProject.isPending || projectNameInput.trim() === projectName}>
           {updateProject.isPending ? 'Saving…' : 'Save'}
         </Button>
-        {updateProject.isSuccess && <span className="self-center text-sm text-green-600 dark:text-green-400">Saved.</span>}
+        {updateProject.isSuccess && <span className="self-center text-sm text-state-delivered">Saved.</span>}
       </form>
       {updateProject.isError && (
-        <p className="mb-4 text-sm text-red-600">{getErrorMessage(updateProject.error)}</p>
+        <p className="mb-4 text-sm text-state-failed">{getErrorMessage(updateProject.error)}</p>
       )}
 
       <h2 className="mb-2 mt-8 text-sm font-semibold text-foreground">API keys</h2>
@@ -107,13 +110,13 @@ export function SettingsPage() {
         </Button>
       </form>
       {createApiKey.isError && (
-        <p className="mb-4 text-sm text-red-600">{getErrorMessage(createApiKey.error)}</p>
+        <p className="mb-4 text-sm text-state-failed">{getErrorMessage(createApiKey.error)}</p>
       )}
 
       <div className="mt-4">
-        {apiKeysQuery.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {apiKeysQuery.isLoading && <SkeletonRows rows={3} />}
         {apiKeysQuery.isError && (
-          <p className="text-sm text-red-600">{getErrorMessage(apiKeysQuery.error)}</p>
+          <p className="text-sm text-state-failed">{getErrorMessage(apiKeysQuery.error)}</p>
         )}
 
         {apiKeysQuery.data && (
@@ -146,7 +149,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => handleRevoke(key.id)}
                         disabled={revokeApiKey.isPending}
-                        className="text-sm text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                        className="text-sm text-state-failed hover:underline disabled:opacity-50"
                       >
                         Revoke
                       </button>
