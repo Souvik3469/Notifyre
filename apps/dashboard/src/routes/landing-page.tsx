@@ -3,6 +3,8 @@ import { Bell, BarChart3, Layers, ShieldCheck, SlidersHorizontal, FolderKanban, 
 import { useAuth } from '@/hooks/use-auth'
 import { LandingNav } from './landing/nav'
 import { Hero } from './landing/hero'
+import { PipelineBand } from './landing/pipeline-band'
+import { Schematic } from './landing/schematic'
 import { Card, buttonVariants } from '@/components/ui'
 
 const FEATURES = [
@@ -44,12 +46,6 @@ const FEATURES = [
   },
 ]
 
-const STEPS = [
-  { title: 'Get an API key', description: 'Sign up and create a project — a key is issued immediately.' },
-  { title: 'Send a notification', description: 'One call to the SDK or REST API, from any backend.' },
-  { title: 'We route it', description: 'Preferences, dedup, and rate limits are checked before anything sends.' },
-  { title: 'It arrives', description: 'Live in the in-app bell, or delivered by email — tracked either way.' },
-]
 
 const CODE_SNIPPET = `import { Notifyre } from '@notifyre/sdk'
 
@@ -112,24 +108,6 @@ function Features() {
   )
 }
 
-function HowItWorks() {
-  return (
-    <section id="how-it-works" className="mx-auto max-w-6xl px-6 py-20">
-      <h2 className="text-3xl font-semibold tracking-tight text-foreground">How it works</h2>
-      <div className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-        {STEPS.map((step, index) => (
-          <div key={step.title}>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-sm font-semibold text-accent-foreground">
-              {index + 1}
-            </span>
-            <h3 className="mt-4 text-base font-semibold text-foreground">{step.title}</h3>
-            <p className="mt-2 text-sm text-muted-foreground">{step.description}</p>
-          </div>
-        ))}
-      </div>
-    </section>
-  )
-}
 
 function FinalCta() {
   const { user } = useAuth()
@@ -185,9 +163,10 @@ export function LandingPage() {
     <div className="min-h-screen bg-background">
       <LandingNav />
       <Hero />
-      <CodeSection />
+      <PipelineBand />
+      <Schematic />
       <Features />
-      <HowItWorks />
+      <CodeSection />
       <FinalCta />
       <Footer />
     </div>
