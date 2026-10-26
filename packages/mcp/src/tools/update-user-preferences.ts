@@ -5,11 +5,11 @@ import { toolError } from '../errors'
 
 const TOOL = 'update_user_preferences'
 
-export const inputSchema = z.object({
+export const inputSchema = z.strictObject({
   userId: z.string().min(1).describe('The end-user id whose preferences to change.'),
   preferences: z
     .array(
-      z.object({
+      z.strictObject({
         notificationType: z
           .string()
           .min(1)
@@ -66,7 +66,9 @@ export function registerUpdateUserPreferences(server: McpServer, client: Notifyr
         'with the old value for up to 5 minutes.',
       inputSchema,
       outputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      // destructiveHint: an upsert overwrites a rule the end user already recorded, which MCP does not
+      // count as an "additive" update. Writing the same rules twice is a no-op, hence idempotentHint.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     async ({ userId, preferences }): Promise<CallToolResult> => {
       try {

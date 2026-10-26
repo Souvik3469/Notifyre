@@ -27,6 +27,17 @@ describe('createServer', () => {
     }
   })
 
+  test('every tool input schema forbids unlisted fields', async () => {
+    const tools = await listRegisteredTools(createServer(config))
+    expect(tools).toHaveLength(8)
+    for (const tool of tools) {
+      expect({ name: tool.name, additionalProperties: tool.inputSchema.additionalProperties }).toEqual({
+        name: tool.name,
+        additionalProperties: false,
+      })
+    }
+  })
+
   test('every tool declares an input and output schema', async () => {
     const tools = await listRegisteredTools(createServer(config))
     for (const tool of tools) {

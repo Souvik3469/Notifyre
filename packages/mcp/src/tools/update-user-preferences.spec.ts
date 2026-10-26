@@ -81,6 +81,22 @@ describe('update_user_preferences', () => {
     expect(d).toMatch(/untouched/i)
   })
 
+  test('annotations: destructive (an upsert overwrites a recorded choice) and idempotent', async () => {
+    const tools = await listRegisteredTools(setup(jest.fn()))
+    const a = tools.find((t) => t.name === 'update_user_preferences')?.annotations
+    expect(a).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true })
+  })
+
+  test('rejects an unlisted field inside a rule', async () => {
+    const set = jest.fn()
+    const out = await callTool(setup(set), 'update_user_preferences', {
+      userId: 'u1', preferences: [{ ...rule, priority: 'high' }],
+    })
+    expect(out.isError).toBe(true)
+    expect(out.text).toContain('priority')
+    expect(set).not.toHaveBeenCalled()
+  })
+
   test('an SDK rejection returns isError', async () => {
     const set = jest.fn().mockRejectedValue(new NotifyreApiError(400, 'VALIDATION_ERROR', 'bad'))
     const out = await callTool(setup(set), 'update_user_preferences', { userId: 'u1', preferences: [rule] })

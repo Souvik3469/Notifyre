@@ -45,6 +45,36 @@ describe('deriveIdempotencyKey', () => {
     expect(deriveIdempotencyKey(absent, NOW)).toBe(deriveIdempotencyKey(undef, NOW))
   })
 
+  test('differs when templateId differs', () => {
+    expect(deriveIdempotencyKey({ userId: 'u', type: 't', data: {}, templateId: 'a' }, NOW)).not.toBe(
+      deriveIdempotencyKey({ userId: 'u', type: 't', data: {}, templateId: 'b' }, NOW),
+    )
+    expect(deriveIdempotencyKey({ userId: 'u', type: 't', data: {}, templateId: 'a' }, NOW)).not.toBe(
+      deriveIdempotencyKey({ userId: 'u', type: 't', data: {} }, NOW),
+    )
+  })
+
+  test('differs when scheduledAt differs', () => {
+    expect(
+      deriveIdempotencyKey({ userId: 'u', type: 't', data: {}, scheduledAt: '2030-01-01T00:00:00Z' }, NOW),
+    ).not.toBe(deriveIdempotencyKey({ userId: 'u', type: 't', data: {}, scheduledAt: '2030-01-02T00:00:00Z' }, NOW))
+    expect(
+      deriveIdempotencyKey({ userId: 'u', type: 't', data: {}, scheduledAt: '2030-01-01T00:00:00Z' }, NOW),
+    ).not.toBe(deriveIdempotencyKey({ userId: 'u', type: 't', data: {} }, NOW))
+  })
+
+  // Pinned on purpose. Changing this digest means the derivation changed, which changes every derived
+  // key: after a deploy, a same-day retry of a send made before the deploy would no longer match its
+  // original key and would go out as a duplicate notification. Do not update it casually.
+  test('pins the derivation for a fixed input and date', () => {
+    expect(
+      deriveIdempotencyKey(
+        { userId: 'usr_123', type: 'order.shipped', templateId: 'tpl_1', data: { orderId: 42, email: 'a@example.com' } },
+        NOW,
+      ),
+    ).toBe('mcp-37012357784f2851830a30f6d6805061cffe18f3d20067a4e807ff231b8fc338')
+  })
+
   test('returns mcp- prefixed lowercase hex SHA-256 digest', () => {
     expect(deriveIdempotencyKey({ userId: 'u', type: 't', data: {} }, NOW)).toMatch(/^mcp-[0-9a-f]{64}$/)
   })

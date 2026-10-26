@@ -5,7 +5,7 @@ import { toolError } from '../errors'
 
 const TOOL = 'get_template'
 
-export const inputSchema = z.object({
+export const inputSchema = z.strictObject({
   templateId: z.string().min(1).describe('The template id, as returned by list_templates (id).'),
 })
 

@@ -5,7 +5,7 @@ import { toolError } from '../errors'
 
 const TOOL = 'list_templates'
 
-export const inputSchema = z.object({})
+export const inputSchema = z.strictObject({})
 
 export const outputSchema = z.object({
   templates: z

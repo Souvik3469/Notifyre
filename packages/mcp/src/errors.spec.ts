@@ -34,9 +34,26 @@ describe('describeError', () => {
     expect(describeError(e, ctx)).toMatch(/fail again/i)
   })
 
-  test('404 on notification tools suggests list_notifications', () => {
+  test('404 on get_notification suggests list_notifications only', () => {
     const e = new NotifyreApiError(404, 'NOT_FOUND', 'Not found')
-    expect(describeError(e, ctx)).toContain('list_notifications')
+    const text = describeError(e, ctx)
+    expect(text).toContain('Call list_notifications to find valid notification ids.')
+    expect(text).not.toContain('list_templates')
+  })
+
+  test('404 on get_template suggests list_templates only', () => {
+    const e = new NotifyreApiError(404, 'NOT_FOUND', 'Not found')
+    const text = describeError(e, { tool: 'get_template' })
+    expect(text).toContain('Call list_templates to find valid template ids.')
+    expect(text).not.toContain('list_notifications')
+  })
+
+  test('404 on send_notification carries no list hint', () => {
+    const e = new NotifyreApiError(404, 'NOT_FOUND', 'Not found')
+    const text = describeError(e, send)
+    expect(text).not.toContain('list_notifications')
+    expect(text).not.toContain('list_templates')
+    expect(text).toMatch(/another project/i)
   })
 
   test('no-channels 422 forbids re-enabling preferences', () => {
@@ -86,6 +103,8 @@ describe('describeError', () => {
     const text = describeError(e, send)
     expect(text).toMatch(/may or may not have been accepted/i)
     expect(text).toMatch(/idempotency key/i)
+    expect(text).not.toMatch(/outcome is unknown/i)
+    expect(text).toMatch(/^The Notifyre API returned an error that could not be interpreted\. The outcome of this attempt is uncertain/)
   })
 
   test('413 UNKNOWN_ERROR on a send is a definite rejection, not an uncertain outcome', () => {
@@ -109,10 +128,17 @@ describe('describeError', () => {
     expect(text).toMatch(/do not retry it unchanged/i)
   })
 
-  test('status 0 UNKNOWN_ERROR on a send keeps the uncertain-outcome caveat', () => {
+  test('status 0 UNKNOWN_ERROR on a send keeps the uncertain-outcome caveat, stated once', () => {
     const text = describeError(new NotifyreApiError(0, 'UNKNOWN_ERROR', 'x'), send)
-    expect(text).toMatch(/outcome is unknown/i)
+    expect(text).not.toMatch(/outcome is unknown/i)
+    expect(text).toMatch(/outcome of this attempt is uncertain/i)
     expect(text).toMatch(/may or may not have been accepted/i)
+  })
+
+  test('status 0 UNKNOWN_ERROR on a read still says the outcome is unknown', () => {
+    expect(describeError(new NotifyreApiError(0, 'UNKNOWN_ERROR', 'x'), ctx)).toBe(
+      'The Notifyre API returned an error that could not be interpreted, so the outcome is unknown. Retrying may succeed.',
+    )
   })
 
   test('send INTERNAL_ERROR without an explicit key: uncertain outcome, identical retry safe, no 24h caveat', () => {
@@ -144,7 +170,8 @@ describe('describeError', () => {
       ...send,
       explicitIdempotencyKey: true,
     })
-    expect(text).toMatch(/outcome is unknown/i)
+    expect(text).toMatch(/outcome of this attempt is uncertain/i)
+    expect(text).not.toMatch(/outcome is unknown/i)
     expect(text).toMatch(/retry at most once/i)
     expect(text).toMatch(/24 hours/)
   })
@@ -157,12 +184,16 @@ describe('describeError', () => {
     )
   })
 
-  test('network error on send may or may not have been delivered; retry is safe', () => {
+  test('network error on send: an identical same-day retry is safe, and nothing overclaims', () => {
     const text = describeError(new TypeError('fetch failed'), send)
     expect(text).toMatch(/unreachable/i)
     expect(text).toMatch(/may or may not have been delivered/i)
-    expect(text).toMatch(/safe to retry/i)
+    expect(text).toMatch(/exactly the same arguments/i)
+    expect(text).toMatch(/same UTC day/i)
+    expect(text).toMatch(/is safe/i)
     expect(text).toMatch(/idempotency key/i)
+    expect(text).toMatch(/different arguments|reworded/i)
+    expect(text).not.toMatch(/cannot send it twice/i)
   })
 
   test('network error on a non-send tool omits the delivery caveat', () => {

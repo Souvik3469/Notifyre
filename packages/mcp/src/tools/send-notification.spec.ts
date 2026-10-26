@@ -34,12 +34,19 @@ describe('send_notification', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'order_42' }))
   })
 
-  test('never passes channels to the SDK, even if a caller supplies them', async () => {
+  test('rejects a caller-supplied channels field, naming it, without calling the SDK', async () => {
     const send = ok()
     const out = await callTool(setup(send), 'send_notification', { userId: 'u1', type: 'x', data: {}, channels: ['sms'] })
-    expect(out.isError).toBe(false)
-    expect(send).toHaveBeenCalledTimes(1)
-    for (const call of send.mock.calls) expect(call[0]).not.toHaveProperty('channels')
+    expect(out.isError).toBe(true)
+    expect(out.text).toMatch(/^Input validation error: Invalid arguments for tool send_notification/)
+    expect(out.text).toContain('channels')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  test('the listed input schema forbids additional properties', async () => {
+    const tools = await listRegisteredTools(setup(ok()))
+    const tool = tools.find((t) => t.name === 'send_notification')
+    expect(tool?.inputSchema.additionalProperties).toBe(false)
   })
 
   test('the listed input schema has no channels property', async () => {
@@ -91,6 +98,32 @@ describe('send_notification', () => {
     expect(out.text).toContain('orig')
     expect(out.text).toContain('the original notification\'s current status is "delivered"')
     expect(out.text).not.toMatch(/accepted for delivery/i)
+    expect(out.text).toMatch(/different notification.*distinct (idempotency )?key/i)
+  })
+
+  test('a duplicate of a FAILED original points at get_notification instead of forbidding a resend', async () => {
+    const out = await callTool(
+      setup(ok({ ...accepted, notificationId: 'orig', status: 'failed', duplicate: true })),
+      'send_notification',
+      { userId: 'u1', type: 'x', data: {} },
+    )
+    expect(out.isError).toBe(false)
+    expect(out.text).toMatch(/nothing new was sent/i)
+    expect(out.text).not.toMatch(/do not send it again/i)
+    expect(out.text).toMatch(/get_notification/)
+    expect(out.text).toMatch(/opt-out/i)
+    expect(out.text).toMatch(/do not resend/i)
+    expect(out.text).toMatch(/new explicit idempotencyKey/i)
+    expect(out.text).toMatch(/different notification.*distinct (idempotency )?key/i)
+  })
+
+  test('a duplicate of a non-failed original still says do not send it again', async () => {
+    const out = await callTool(
+      setup(ok({ ...accepted, notificationId: 'orig', status: 'queued', duplicate: true })),
+      'send_notification',
+      { userId: 'u1', type: 'x', data: {} },
+    )
+    expect(out.text).toMatch(/do not send it again/i)
   })
 
   test('mirrors API limits in the schema', async () => {
@@ -125,6 +158,14 @@ describe('send_notification', () => {
     expect(d).toMatch(/never change their preferences or resend/i)
     expect(d).toMatch(/UTC date/)
     expect(d).toMatch(/never be reused/i)
+    expect(d).toMatch(/choose the `type` that genuinely describes the notification/i)
+    expect(d).toMatch(/never use a different `type` or `userId` to get around a recipient's preference rule/i)
+  })
+
+  test('annotations: not destructive, idempotent', async () => {
+    const tools = await listRegisteredTools(setup(ok()))
+    const a = tools.find((t) => t.name === 'send_notification')?.annotations
+    expect(a).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true })
   })
 
   test('the data field describes data.email', async () => {
@@ -139,6 +180,8 @@ describe('send_notification', () => {
     const out = await callTool(setup(send), 'send_notification', { userId: 'u1', type: 'x', data: {} })
     expect(out.isError).toBe(true)
     expect(out.text).toMatch(/idempotency key deduplicates/i)
+    expect(out.text).toMatch(/exactly the same arguments/i)
+    expect(out.text).not.toMatch(/cannot send it twice/i)
   })
 
   test('a 500 on a send with an explicit key carries the at-most-once / 24-hour caveat through the protocol', async () => {
