@@ -76,8 +76,10 @@ jobs:
 
   sdk-widget-dashboard:
     runs-on: ubuntu-latest
-    # No Postgres/Redis needed — all three suites are fully mocked (fetch, socket.io-client,
-    # jsdom), so this runs in parallel with the `api` job instead of waiting on it.
+    # No Postgres/Redis needed — all four suites (SDK, MCP, widget, dashboard) are fully mocked
+    # (fetch, socket.io-client, jsdom, an in-memory MCP transport), so this runs in parallel with
+    # the `api` job instead of waiting on it. MCP runs after the SDK build because its tests
+    # resolve @notifyre/sdk through the SDK's built dist/.
 
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +97,12 @@ jobs:
 
       - name: SDK build
         run: npm run build --workspace=@notifyre/sdk
+
+      - name: MCP tests
+        run: npm test --workspace=@notifyre/mcp
+
+      - name: MCP build
+        run: npm run build --workspace=@notifyre/mcp
 
       - name: Widget tests
         run: npm test --workspace=@notifyre/widget
