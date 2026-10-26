@@ -1807,3 +1807,144 @@ consumed the entire allowance in 1.6 days.
 - **Neon compute hours have never been checked.** The same always-on pattern that metered Redis
   commands also meters Neon compute, and that quota has had no eyes on it.
 - **Section 6's send-a-notification smoke test** still hasn't been run against production.
+
+---
+
+## 2026-10-27 — An MCP server (`packages/mcp`): eight agent tools, and seven places the design was wrong
+
+New workspace package, `packages/mcp`: a stdio Model Context Protocol server over `@notifyre/sdk`,
+so an LLM agent can drive Notifyre. Design: `docs/superpowers/specs/2026-10-26-notifyre-mcp-server-design.md`.
+Reference written for a machine reader: `docs/mcp.md`. Branch `feat/mcp-server`, 12 suites / 92
+tests, no changes to `apps/api`, `packages/sdk` or the database.
+
+### Why build one
+
+The API surface already reads like agent tool calls — "tell this user their build finished", "did
+that land?", "what has this user opted out of?", "how many sends failed yesterday?". Notification
+sending is close to a canonical agent tool: an agent doing work for someone routinely needs to tell
+a human about it. The other reason is that an MCP server forces questions a human-facing REST API
+never does: which endpoints must *not* become tools, error text read by a model rather than a person,
+idempotency when the caller retries blind, and docs with no implied context. Those answers are the
+deliverable; eight thin wrappers would not be.
+
+### Audience decision
+
+Three parties, deliberately not conflated: the **author** (validates it), the **agent** (uses it —
+tool names, schemas, descriptions and every error string are written for it), and a **reviewer**
+(judges it in a few minutes, probably without running it — code, docs, exclusion rationale, a
+quickstart). Building for the stranger rather than the author is what bought the strict schemas,
+typed `outputSchema` on every tool, the error contract, and the local quickstart.
+
+### Surface
+
+Eight tools: `send_notification`, `get_notification`, `list_notifications`, `get_user_preferences`,
+`update_user_preferences`, `list_templates`, `get_template`, `get_analytics_overview`.
+`get_template` exists because `list_templates` returns no body, so without it an agent can find a
+template but not learn which `{{variables}}` to fill.
+
+Exclusions, each with a reason in `docs/mcp.md` §8: API-key CRUD and project creation (already
+unreachable — removed from the SDK on 2026-08-18 when those routes became session-only), widget
+token minting (credential issuance), template writes (project configuration, not the agent's task),
+analytics timeseries (charting data), `/v1/auth` (session auth), `projects.getCurrent` (a human
+debugging question — moved to the troubleshooting section), and `send_notification`'s `channels`
+field (see below).
+
+### Error contract
+
+`src/errors.ts` turns every `NotifyreApiError` into "what happened, why, what next", with
+retryable-vs-terminal stated in prose (deliberately not a second structured field that could
+disagree with it). 401 says stop and fix `NOTIFYRE_API_KEY`; 404 says "does not exist *or* belongs to
+another project"; 422 splits on the message (template not found → recoverable, call
+`list_templates`; anything else → terminal + do not re-enable preferences); unknown errors split on
+status (4xx → rejected, don't retry unchanged; 0/5xx → outcome unknown); network errors and
+uncertain errors on a *send* say the notification may or may not have gone out and that retrying
+with the same arguments is safe. API keys are redacted from any server message.
+
+### Derived idempotency key
+
+The API requires `idempotencyKey`; a model will not reliably invent a stable one, and a fresh random
+key on retry notifies a human twice. So the tool makes it optional and derives
+`mcp-sha256(canonical JSON of {userId, type, templateId, data, scheduledAt, utcDay})` — keys sorted
+recursively, so `data` key order doesn't matter. The UTC day is there because of the 24h dedup bug
+below: identical same-day retries dedup, an identical send on a later day goes out, and a derived
+key can never outlive its dedup cache entry. Known cost: a retry straddling UTC midnight can send
+twice.
+
+### What the spec got wrong, and how each was caught
+
+Every one of these was a claim in the design doc that turned out false when the code it described
+was read. None was found by a test.
+
+1. **The preference merge** (caught before implementation, spec review 2026-10-26). The first draft
+   specified read-merge-write for `update_user_preferences` on the premise that `PUT
+   /v1/preferences/:userId` replaces the whole list. Reading `PreferencesService.upsertMany()`
+   showed one `upsert` per submitted row in a transaction and no deletes — the API is already a
+   patch. The merge was removed rather than shipped as defensive code justified by a false claim;
+   the tool's description now states the patch semantics explicitly. Re-verified live: writing a
+   second rule left the first intact.
+2. **422 for "no channels enabled"** (caught in the pre-execution plan scan). The spec's most
+   important error string was keyed to a status code the API never returns for this case: the only
+   422 on send is `Template not found` (`notifications.service.ts`), and channel resolution happens
+   in `NotificationWorker` *after* the 202, marking the notification `FAILED` with no delivery logs.
+   The do-not-re-enable policy moved to `get_notification` (status `failed` + empty timeline); the
+   422 branch stays as a fallback. Verified live end to end: `* | inapp | off` → send accepted →
+   `failed`, `deliveryTimeline: []`, policy text shown.
+3. **The `channels` override bypasses preferences** (caught while building the send tool). The plan
+   listed `channels` as a send input. `routing.service.ts` returns an override as-is, skipping
+   preferences *and* frequency — a one-field way for an agent to defeat an opt-out, the exact thing
+   the spec's policy forbids. Not exposed. Cost: an agent can't ask for "email only".
+4. **Missing template variables "fail at render time"** (caught while building `get_template`).
+   `template.renderer.ts` renders an unknown variable as an empty string, silently. The spec's
+   rationale for `get_template` was right for the wrong reason; it now returns an explicit
+   `variables` list and both tools warn that omission is silent. Verified live: a send missing a
+   variable reached `delivered` with no error.
+5. **The dedup window is 24 hours, the constraint is forever** (caught while designing the
+   idempotency key). The Redis dedup entry has a 24h TTL; the DB has a permanent
+   `@@unique([projectId, idempotencyKey])`; nothing catches Prisma `P2002`. A key replayed after 24h
+   is an unhandled 500 every time. A pure content hash would have turned every repeated identical
+   send (a daily reminder) into a permanent failure from day two — hence the UTC day in the key.
+   **This is an existing API defect, not fixed here** (API changes were a non-goal). Reproduced live
+   by deleting the `nfy:dedup:*` Redis key and replaying: three 500s (`Unique constraint failed on
+   the fields: (project_id, idempotency_key)`). Recommended fix: catch `P2002` in
+   `NotificationsService.send()` and return the existing notification as `duplicate: true`.
+   Annotated in `api-contract.md`.
+6. **"Check again shortly" is a polling trap** (caught in review of the first read tools). An early
+   ruling had `get_notification`'s `queued` text tell the model to check back. But a notification
+   whose channels were all deferred to a digest stays `QUEUED` permanently (`notification.worker.ts`
+   returns early; `digest.worker.ts` creates a *separate* summary notification). That text would
+   have had a model poll forever against a 100/min rate limit — the same tight-loop-against-a-metered-
+   dependency shape as the 2026-09-18 outage. The text now names the three meanings of `queued` and
+   says check at most once more.
+7. **Email needs `data.email`** (caught in review of the send tool). `email.provider.ts` takes the
+   recipient from `data.email`; the spec never mentioned it, so a model following the spec would
+   send emails that fail later. The description now says so.
+
+Smaller corrections: the plan's "already retried 3×" was wrong (`MAX_ATTEMPTS = 3` total, i.e. two
+retries — messages say "attempted 3 times"); the plan's "exactly eight tools" test asserted a literal
+against itself, replaced by a test that lists tools over a real MCP client connection.
+
+### Found only by live validation (2026-10-27)
+
+Driving the built server over real stdio against the local stack found two more API defects that no
+unit test could, because the tests stub the SDK:
+
+- **`list_notifications`'s `status` filter matches nothing.** Statuses are stored upper case,
+  returned lower case, and filtered case-sensitively with whatever the caller sent; the documented
+  lower-case values (the only ones the tool's enum allows) return `[]`. `?status=DELIVERED` works.
+  `docs/mcp.md` tells agents not to use the filter until fixed. Not fixed here: the fix belongs in
+  `NotificationsService.findAll()` (upper-case the filter), or in the tool as a workaround.
+- **`from`/`to` on `GET /v1/notifications` were never implemented**, despite `api-contract.md` —
+  the controller never reads them. The earlier ruling framed `list_notifications`' lack of a date
+  range as an SDK gap; it is an API gap too.
+
+Everything else matched: eight tools listed, no `channels` input, send → `delivered` via `inapp` in
+~40ms, identical resend → `duplicate: true` with the original's live status, 401/404/422/400/
+network texts as documented.
+
+### Still open
+
+- The two API defects above, plus the 24h dedup bug — all recorded with fixes, none made.
+- The `INTERNAL_ERROR` text says "retry later", which is wrong for the dedup-replay 500 specifically.
+- `partially_delivered` (a real status from `delivery.service.ts`) isn't named in the tool
+  descriptions' status lists; `docs/mcp.md` documents it.
+- No evals. The descriptions were checked against real output, not against model behaviour.
