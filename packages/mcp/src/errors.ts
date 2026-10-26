@@ -1,0 +1,125 @@
+import { NotifyreApiError } from '@notifyre/sdk'
+import type { CallToolResult } from '@modelcontextprotocol/server'
+
+export interface ToolErrorContext {
+  tool: string
+  isSend?: boolean
+}
+
+const API_KEY_PATTERN = /nfy_(live|test)_[A-Za-z0-9]+/g
+const REDACTED = '[redacted]'
+
+const SEND_CAVEAT =
+  'This was a send, so the notification may or may not have been delivered. ' +
+  'It is safe to retry: the idempotency key deduplicates, so a retry cannot send it twice.'
+
+function redact(text: string): string {
+  return text.replace(API_KEY_PATTERN, REDACTED)
+}
+
+function describeValidation(error: NotifyreApiError): string {
+  const details = error.details ?? []
+  const lines = details.length
+    ? details.map((d) => `- ${redact(d.field)}: ${redact(d.message)}`).join('\n')
+    : `- ${redact(error.message)}`
+  return (
+    'The request was rejected because some parameters are invalid:\n' +
+    `${lines}\n` +
+    'Fix these parameters and retry. Retrying unchanged will fail the same way.'
+  )
+}
+
+function describeNotFound(tool: string): string {
+  const hint = tool.includes('notification')
+    ? ' Call list_notifications to find valid notification ids.'
+    : ''
+  return (
+    'The requested resource was not found. It either does not exist or belongs to another project ' +
+    '(a different project than the one this API key is scoped to).' +
+    `${hint} Check the id and retry with a correct one; retrying the same id will fail again.`
+  )
+}
+
+function describeUnprocessable(error: NotifyreApiError): string {
+  const message = redact(error.message)
+  if (/template/i.test(message)) {
+    return (
+      `The server could not process the request: ${message}. ` +
+      'The templateId does not match a template in this project. ' +
+      'Call list_templates to see valid template ids, fix templateId, and retry. This is recoverable.'
+    )
+  }
+  return (
+    `The server could not process the request: ${message}. ` +
+    'This usually means the user has opted out of every channel, so no channels are enabled for them. ' +
+    'This is terminal and not retryable: the opt-out is the end user\'s own choice. ' +
+    'Do not call update_user_preferences to re-enable a channel to work around it. ' +
+    'Report to the user that this recipient cannot be notified.'
+  )
+}
+
+function describeApiError(error: NotifyreApiError, context: ToolErrorContext): string {
+  switch (error.code) {
+    case 'VALIDATION_ERROR':
+      return describeValidation(error)
+    case 'UNAUTHORIZED':
+      return (
+        'The Notifyre API rejected the API key. This is a server configuration problem, not something ' +
+        'you can fix by changing parameters. Ask the user to check NOTIFYRE_API_KEY in the MCP server ' +
+        'configuration. Do not retry.'
+      )
+    case 'FORBIDDEN':
+      return (
+        'The API key does not have access to this operation. This is not retryable; ' +
+        'the user needs to use a key with the required access.'
+      )
+    case 'NOT_FOUND':
+      return describeNotFound(context.tool)
+    case 'UNPROCESSABLE':
+      return describeUnprocessable(error)
+    case 'CONFLICT':
+      return (
+        `The request conflicts with the current state: ${redact(error.message)}. ` +
+        'Resolve the conflict described by the server before retrying; retrying unchanged will fail again.'
+      )
+    case 'RATE_LIMITED':
+      return (
+        'The project exceeded its rate limit of 100 requests per minute. The request was already ' +
+        'retried automatically and still hit the limit. Wait at least a minute before retrying, ' +
+        'and avoid issuing further calls until then.'
+      )
+    case 'INTERNAL_ERROR':
+      return (
+        'The Notifyre API failed with a server-side error. The request was already retried 3 times. ' +
+        'This is not fixable by changing parameters; retry later, and if it persists tell the user ' +
+        'the service is having problems.'
+      )
+    default: {
+      const base =
+        'The Notifyre API returned an error that could not be interpreted, so the outcome is unknown.'
+      return context.isSend ? `${base} ${SEND_CAVEAT}` : `${base} Retrying may succeed.`
+    }
+  }
+}
+
+function describeNetworkError(error: unknown, context: ToolErrorContext): string {
+  const reason = error instanceof Error ? redact(error.message) : 'unknown failure'
+  const base =
+    `The Notifyre API is unreachable (${reason}). This is likely a network problem or timeout, ` +
+    'not a problem with the parameters.'
+  return context.isSend ? `${base} ${SEND_CAVEAT}` : `${base} Retrying later is safe.`
+}
+
+export function describeError(error: unknown, context: ToolErrorContext): string {
+  if (error instanceof NotifyreApiError) {
+    return describeApiError(error, context)
+  }
+  return describeNetworkError(error, context)
+}
+
+export function toolError(error: unknown, context: ToolErrorContext): CallToolResult {
+  return {
+    content: [{ type: 'text', text: describeError(error, context) }],
+    isError: true,
+  }
+}
