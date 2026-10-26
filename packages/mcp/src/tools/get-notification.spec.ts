@@ -1,0 +1,99 @@
+import { McpServer } from '@modelcontextprotocol/server'
+import { NotifyreApiError } from '@notifyre/sdk'
+import type { Notifyre, NotificationDetail } from '@notifyre/sdk'
+import { registerGetNotification } from './get-notification'
+import { callTool } from '../test-support/call-tool'
+
+function detail(overrides: Partial<NotificationDetail> = {}): NotificationDetail {
+  return {
+    id: 'n1',
+    userId: 'u1',
+    type: 'order.shipped',
+    templateId: null,
+    status: 'delivered',
+    channels: ['email'],
+    data: { orderId: 7 },
+    createdAt: '2026-10-01T00:00:00.000Z',
+    scheduledAt: null,
+    deliveryTimeline: [
+      {
+        channel: 'email',
+        status: 'delivered',
+        provider: 'resend',
+        providerMsgId: 'm1',
+        durationMs: 120,
+        attempt: 1,
+        errorCode: null,
+        errorMessage: null,
+        timestamp: '2026-10-01T00:00:01.000Z',
+      },
+    ],
+    ...overrides,
+  }
+}
+
+function setup(get: jest.Mock): McpServer {
+  const server = new McpServer({ name: 't', version: '0.0.0' })
+  registerGetNotification(server, { notifications: { get } } as unknown as Notifyre)
+  return server
+}
+
+describe('get_notification', () => {
+  test('returns structuredContent matching the SDK response', async () => {
+    const get = jest.fn().mockResolvedValue(detail())
+    const out = await callTool(setup(get), 'get_notification', { notificationId: 'n1' })
+    expect(get).toHaveBeenCalledWith('n1')
+    expect(out.isError).toBe(false)
+    expect(out.structuredContent).toEqual(detail())
+    expect(out.text).toMatch(/delivered/)
+  })
+
+  test('an SDK rejection returns isError', async () => {
+    const get = jest.fn().mockRejectedValue(new NotifyreApiError(404, 'NOT_FOUND', 'nope'))
+    const out = await callTool(setup(get), 'get_notification', { notificationId: 'n1' })
+    expect(out.isError).toBe(true)
+  })
+
+  test('queued is described as normal, not an error', async () => {
+    const get = jest.fn().mockResolvedValue(detail({ status: 'queued', deliveryTimeline: [] }))
+    const out = await callTool(setup(get), 'get_notification', { notificationId: 'n1' })
+    expect(out.isError).toBe(false)
+    expect(out.text).toMatch(/queued/i)
+    expect(out.text).toMatch(/not an error|normal/i)
+  })
+
+  test('failed with an empty timeline reports an opt-out and forbids overriding preferences', async () => {
+    const get = jest.fn().mockResolvedValue(detail({ status: 'failed', deliveryTimeline: [] }))
+    const out = await callTool(setup(get), 'get_notification', { notificationId: 'n1' })
+    expect(out.isError).toBe(false)
+    expect(out.text).toMatch(/no channel was attempted/i)
+    expect(out.text).toMatch(/opted out/i)
+    expect(out.text).toMatch(/do not.*update_user_preferences/i)
+  })
+
+  test('failed with timeline entries surfaces each failed channel and message', async () => {
+    const get = jest.fn().mockResolvedValue(
+      detail({
+        status: 'failed',
+        deliveryTimeline: [
+          {
+            channel: 'email',
+            status: 'failed',
+            provider: 'resend',
+            providerMsgId: null,
+            durationMs: 50,
+            attempt: 3,
+            errorCode: 'PROVIDER_ERROR',
+            errorMessage: 'mailbox full',
+            timestamp: '2026-10-01T00:00:02.000Z',
+          },
+        ],
+      }),
+    )
+    const out = await callTool(setup(get), 'get_notification', { notificationId: 'n1' })
+    expect(out.isError).toBe(false)
+    expect(out.text).toMatch(/email/)
+    expect(out.text).toMatch(/mailbox full/)
+    expect(out.text).not.toMatch(/opted out/i)
+  })
+})
