@@ -27,7 +27,8 @@ export const inputSchema = z.object({
     .describe(
       'With templateId: the values for the template\'s {{variables}}; supply every variable get_template lists. ' +
         'Without templateId: the inline content, using the keys emailSubject, emailHtml (email) and ' +
-        'inappTitle, inappBody (in-app). Keep the whole request under 100KB.',
+        'inappTitle, inappBody (in-app). For email delivery the recipient\'s email address must be in ' +
+        'data.email, with or without a template. Keep the whole request under 100KB.',
     ),
   templateId: z
     .string()
@@ -64,7 +65,7 @@ function summarize(r: SendNotificationResult): string {
   if (r.duplicate) {
     return (
       `This request matched an earlier send with the same idempotency key, so nothing new was sent. ` +
-      `The original notification is ${r.notificationId}, currently with status "${r.status}". ` +
+      `The original notification is ${r.notificationId}; the original notification's current status is "${r.status}". ` +
       'Do not send it again.'
     )
   }
@@ -87,8 +88,11 @@ export function registerSendNotification(server: McpServer, client: Notifyre): v
         'The request is accepted for delivery and processed asynchronously; the result reports acceptance ' +
         'and a status, not delivery. Delivery always follows the recipient\'s own preferences, and this ' +
         'tool deliberately cannot force a channel, so a user who opted out of a channel will not be sent ' +
-        'on it (use get_user_preferences to see their rules). If the user has opted out of every channel ' +
-        'the call fails; that is the end user\'s choice, so report it rather than working around it. ' +
+        'on it (use get_user_preferences to see their rules). If the recipient has opted out of every ' +
+        'channel the send is still accepted, but the notification later ends as failed with no delivery ' +
+        'attempts; that is the end user\'s choice, so report it and never change their preferences or ' +
+        'resend to get around it. Email delivery requires the recipient\'s email address in data.email, ' +
+        'whether or not a template is used; without it the notification is accepted but later fails. ' +
         'Content: with templateId, call get_template first and supply every variable it lists in `data`, ' +
         'because a variable you omit silently renders as empty text with no error. Without templateId, put ' +
         'inline content in `data` as emailSubject, emailHtml, inappTitle, inappBody. ' +
