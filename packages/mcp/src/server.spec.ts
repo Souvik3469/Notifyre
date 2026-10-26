@@ -5,8 +5,9 @@ const config = { apiKey: 'nfy_test_x', baseUrl: 'http://localhost:3001/v1' }
 
 describe('createServer', () => {
   // Tasks 5-7 populate the registry; Task 7 replaces this with the exact eight names.
-  test('tools/list currently returns an empty array', async () => {
-    expect(await listRegisteredTools(createServer(config))).toEqual([])
+  test('tools/list currently returns the notification read tools', async () => {
+    const tools = await listRegisteredTools(createServer(config))
+    expect(tools.map((t) => t.name).sort()).toEqual(['get_notification', 'list_notifications'])
   })
 
   test('registers nothing that mutates credentials or project config', async () => {
