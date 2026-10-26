@@ -9,9 +9,12 @@ export const inputSchema = z.object({
   userId: z.string().min(1).optional().describe('Only return notifications sent to this user id.'),
   type: z.string().min(1).optional().describe('Only return notifications of this type, e.g. order.shipped.'),
   status: z
-    .enum(['queued', 'sending', 'delivered', 'failed'])
+    .enum(['queued', 'sending', 'delivered', 'partially_delivered', 'failed'])
     .optional()
-    .describe('Only return notifications with this status.'),
+    .describe(
+      'Only return notifications with this status: queued, sending, delivered, partially_delivered ' +
+        '(some channels delivered, some failed) or failed.',
+    ),
   limit: z
     .number()
     .int()
@@ -33,7 +36,7 @@ export const outputSchema = z.object({
         id: z.string().describe('Notification id; pass to get_notification for details.'),
         userId: z.string().describe('Recipient user id.'),
         type: z.string().describe('Notification type.'),
-        status: z.string().describe('queued, sending, delivered or failed.'),
+        status: z.string().describe('queued, sending, delivered, partially_delivered or failed.'),
         channels: z.array(z.string()).describe('Channels routed to.'),
         createdAt: z.string().describe('ISO 8601 creation time.'),
         scheduledAt: z.string().nullable().describe('ISO 8601 scheduled time, or null if immediate.'),
@@ -68,16 +71,20 @@ export function registerListNotifications(server: McpServer, client: Notifyre): 
       title: 'List notifications',
       description:
         'List recent notifications in this project, newest first, optionally filtered by userId, type ' +
-        'or status. Returns summaries only; call get_notification with an id for the delivery timeline. ' +
+        'or status (queued, sending, delivered, partially_delivered or failed). Returns summaries only; call get_notification with an id for the delivery timeline. ' +
         'Results are paginated: if more exist the result states a cursor to pass back as `cursor`. ' +
         'An empty result is not an error, it means nothing matched.',
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args): Promise<CallToolResult> => {
+    async ({ status, ...filters }): Promise<CallToolResult> => {
       try {
-        const result = await client.notifications.list(args)
+        // The API stores statuses upper case but returns them lower case, and filters on the raw
+        // query value (notifications.service.ts findAll), so a lower-case filter matches nothing.
+        const result = await client.notifications.list(
+          status === undefined ? filters : { ...filters, status: status.toUpperCase() },
+        )
         return {
           content: [{ type: 'text', text: summarize(result) }],
           structuredContent: result as unknown as Record<string, unknown>,

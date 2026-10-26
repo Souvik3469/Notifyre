@@ -119,7 +119,7 @@ export function registerSendNotification(server: McpServer, client: Notifyre): v
           structuredContent: { ...result } as unknown as Record<string, unknown>,
         }
       } catch (e) {
-        return toolError(e, { tool: TOOL, isSend: true })
+        return toolError(e, { tool: TOOL, isSend: true, explicitIdempotencyKey: idempotencyKey !== undefined })
       }
     },
   )
