@@ -219,7 +219,8 @@ are deduplicated by a derived idempotency key, and the send tool has no channel 
 can never defeat an end user's opt-out. Credential-minting and project-configuration routes are
 excluded on purpose. Validated end to end against the local stack over real stdio, which also
 surfaced two existing API defects (an explicit idempotency key replayed after 24h is a permanent
-500; the notification list's `status` filter matches nothing). Config + quickstart:
+500; the notification list's `status` filter is case-sensitive and matched nothing — worked
+around in the tool). Config + quickstart:
 [`packages/mcp/README.md`](packages/mcp/README.md). Tool reference written for a machine reader:
 [`docs/mcp.md`](docs/mcp.md). The reasoning, including what the design got wrong before it was
 built: `docs/decision-log.md`'s 2026-10-27 entry.

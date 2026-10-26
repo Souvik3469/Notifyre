@@ -340,7 +340,7 @@ use `get_notification`.
 |---|---|---|---|
 | `userId` | string | no | Min length 1. Only notifications to this user. |
 | `type` | string | no | Min length 1. Only notifications of this type. |
-| `status` | enum | no | One of `queued`, `sending`, `delivered`, `failed`. **Currently broken in the API — always returns no results; do not use it** (§7.2). Filter on the `status` field of the results instead. |
+| `status` | enum | no | One of `queued`, `sending`, `delivered`, `partially_delivered`, `failed` — the same lower-case values results show. The tool upper-cases it before calling the API, working around an API case bug (§7.2). |
 | `limit` | integer | no | 1–100. Page size. The API default when omitted is 50. |
 | `cursor` | string | no | Min length 1. The `pagination.cursor` from a previous result, with the same filters. Omit for the first page. |
 
@@ -617,17 +617,40 @@ The mapping, as implemented in `packages/mcp/src/errors.ts`, is by the API's err
 | `CONFLICT` | 409 | after resolving | The server's own conflict message; resolve before retrying. (No exposed tool is expected to produce this.) |
 | `UNPROCESSABLE` | 422 | **depends — two opposite cases, split on the message** | (a) Message mentions "template" (the API's `Template not found`): the `templateId` is not in this project; call `list_templates`, fix it, retry — **recoverable**. (b) Any other 422: treated as "the user has opted out of every channel" — **terminal**; `Do not call update_user_preferences to re-enable a channel to work around it`; report that the recipient cannot be notified. See the note below. |
 | `RATE_LIMITED` | 429 | later | The project exceeded 100 requests/minute; already attempted 3 times; wait at least a minute and avoid further calls until then. |
-| `INTERNAL_ERROR` | 5xx | later | Server-side failure, attempted 3 times, not fixable by changing parameters; retry later, and if it persists tell the user the service is having problems. (Exception: an explicit `idempotencyKey` reused after 24 h produces this permanently — §7.1.) |
-| any other code, incl. `UNKNOWN_ERROR`, with HTTP status 0 or ≥ 500 | — | uncertain | `The Notifyre API returned an error that could not be interpreted, so the outcome is unknown.` For reads: `Retrying may succeed.` For `send_notification`: the send caveat below. |
+| `INTERNAL_ERROR` | 5xx | reads: later; sends: one identical retry | Reads: `The Notifyre API failed with a server-side error. The request was attempted 3 times. This is not fixable by changing parameters; retry later, and if it persists tell the user the service is having problems.` `send_notification`: `The Notifyre API failed with a server-side error. The request was attempted 3 times. This is not fixable by changing parameters.` then the **uncertain-send text** below — no "retry later". |
+| any other code, incl. `UNKNOWN_ERROR`, with HTTP status 0 or ≥ 500 | — | uncertain | `The Notifyre API returned an error that could not be interpreted, so the outcome is unknown.` For reads: `Retrying may succeed.` For `send_notification`: the **uncertain-send text** below. |
 | any other code, incl. `UNKNOWN_ERROR`, with HTTP 4xx | — | **not unchanged** | `The request was rejected and not processed (HTTP <status>): <message>. Do not retry it unchanged…` |
-| network failure / timeout (no HTTP response) | — | yes | `The Notifyre API is unreachable (<reason>). This is likely a network problem or timeout, not a problem with the parameters.` For reads: `Retrying later is safe.` For `send_notification`: the send caveat below. |
+| network failure / timeout (no HTTP response) | — | yes | `The Notifyre API is unreachable (<reason>). This is likely a network problem or timeout, not a problem with the parameters.` For reads: `Retrying later is safe.` For `send_notification`: the **network send caveat** below. |
 | tool input schema violation | — | after fixing | Produced by the MCP SDK before any request: `Input validation error: Invalid arguments for tool <name>: <field>: <reason>`. |
 
-**The send caveat** (appended to uncertain and network errors on `send_notification`): *"This was a
+**The uncertain-send text** (appended to `INTERNAL_ERROR` and to status-0/≥500 unknown errors on
+`send_notification`):
+
+> The outcome of this attempt is uncertain: the notification may or may not have been accepted for
+> delivery. An identical retry (exactly the same arguments) is safe, because the idempotency key
+> deduplicates it.
+
+followed, when `idempotencyKey` was **derived** (omitted by the caller), by:
+
+> If an identical retry fails the same way, stop and tell the user the service is having problems.
+
+or, when the caller supplied an **explicit** `idempotencyKey`, by:
+
+> You supplied an explicit idempotencyKey: if this key was already used for a send more than 24
+> hours ago, the API rejects it on every attempt. So retry at most once; if it fails again, stop and
+> report the failure to the user. Choose a new key only if this is genuinely a different
+> notification.
+
+The adapter keys this on whether the caller chose the key, because the API's 500 body is always the
+generic `An unexpected error occurred` and cannot be told apart from a real outage (§7.1).
+
+**The network send caveat** (appended to network failures on `send_notification`): *"This was a
 send, so the notification may or may not have been delivered. It is safe to retry: the idempotency
-key deduplicates, so a retry cannot send it twice."* This is true when the retry uses **exactly the
-same arguments** on the same UTC day, because the derived key is then identical (§6.1). A reworded
-retry produces a different key and a second notification.
+key deduplicates, so a retry cannot send it twice."*
+
+Both "safe to retry" claims hold when the retry uses **exactly the same arguments** on the same UTC
+day, because the derived key is then identical (§6.1). A reworded retry produces a different key and
+a second notification.
 
 **Note on 422 "no channels".** The REST contract lists "no channels enabled" as a 422. In practice
 the API never returns it: whether any channel survives the recipient's preferences is decided
@@ -736,42 +759,49 @@ is no read-merge-write in the adapter because none is needed.
 ## 7. Known issues in the underlying API
 
 These are defects in `apps/api`, found while building and validating this server. They are recorded
-here because they change how a caller should use the tools; they are not fixed in this package
-(changing the API was out of scope).
+here because they change how a caller should use the tools. None is fixed in the API (changing it
+was out of scope); §7.1 is mitigated by the derived key and the send error text, §7.2 is worked
+around inside the tool, and §7.3 simply means the filter does not exist.
 
 ### 7.1 Reusing an explicit `idempotencyKey` after 24 hours fails permanently with a 500
 
 The API's dedup lookup is a Redis entry with a **24-hour TTL**, but the database also has a
 **permanent** unique constraint on `(projectId, idempotencyKey)`, and nothing catches the
 constraint violation. So a key replayed after its cache entry expires skips the dedup path, hits the
-constraint, and returns `500 INTERNAL_ERROR` — every time, forever. The MCP text for that case says
-"retry later", which will not help.
+constraint, and returns `500 INTERNAL_ERROR` — every time, forever. The response body is the
+generic `An unexpected error occurred`, indistinguishable from a real server fault, so the tool
+cannot detect this case; instead, any 500 on a send with an explicit key carries an
+at-most-one-retry instruction (§5).
 
 Reproduced live by deleting the Redis entry (`keyv::keyv:nfy:dedup:seed-project:<key>`) to simulate
 expiry and replaying the same explicit key: three attempts, all 500 (`Unique constraint failed on
 the fields: (project_id, idempotency_key)` in the API log), surfaced as:
 
 ```
-The Notifyre API failed with a server-side error. The request was attempted 3 times. This is not fixable by changing parameters; retry later, and if it persists tell the user the service is having problems.
+The Notifyre API failed with a server-side error. The request was attempted 3 times. This is not fixable by changing parameters. The outcome of this attempt is uncertain: the notification may or may not have been accepted for delivery. An identical retry (exactly the same arguments) is safe, because the idempotency key deduplicates it. You supplied an explicit idempotencyKey: if this key was already used for a send more than 24 hours ago, the API rejects it on every attempt. So retry at most once; if it fails again, stop and report the failure to the user. Choose a new key only if this is genuinely a different notification.
 ```
 
 What to do: never reuse an explicit key. Derived keys (§6.1) are immune. Recommended API fix: catch
 Prisma error `P2002` in `NotificationsService.send()` and return the existing notification as
 `duplicate: true`.
 
-### 7.2 `list_notifications`'s `status` filter returns nothing
+### 7.2 The API's `status` filter on `GET /v1/notifications` is case-sensitive (worked around)
 
 The API stores statuses in upper case (`DELIVERED`), returns them in lower case (`delivered`), and
-filters case-sensitively on whatever it is given. The documented, lower-case filter values — the
-only ones this tool's schema allows — therefore match nothing, and the result is an empty list that
-reads as "No notifications matched these filters." Verified live: `status: "delivered"` → `[]`;
-the same request sent to the REST API with `DELIVERED` → results. Until fixed, omit `status` and
-read each item's `status` field instead.
+filters on the raw query value. Its documented lower-case filter values therefore match nothing:
+`?status=delivered` → `[]`, `?status=DELIVERED` → results (verified live). **The tool works around
+this**: it accepts the lower-case values results use and sends `status.toUpperCase()` to the API.
+Verified live after the change: `status: "delivered"` returned the three delivered notifications,
+`failed` the one failed, `queued` the one scheduled. Recommended API fix: normalise the filter in
+`NotificationsService.findAll()` (`status: query.status.toUpperCase()`); the tool's workaround keeps
+working after that fix.
 
 ### 7.3 `list_notifications` has no date range
 
-`docs/api-contract.md` lists `from`/`to` query parameters for `GET /v1/notifications`, but the
-controller does not read them and the SDK's `ListNotificationsQuery` does not expose them. The tool
+`docs/api-contract.md` lists `from`/`to` query parameters for `GET /v1/notifications`, but **the API
+never implemented them** — `notifications.controller.ts`'s `findAll` reads only `userId`, `type`,
+`status`, `limit` and `cursor` — and the SDK's `ListNotificationsQuery` doesn't expose them either.
+It is an API gap, not only an SDK one. The tool
 therefore has no time filter. Page with `cursor` (results are newest first), or use
 `get_analytics_overview` for counts over a period.
 

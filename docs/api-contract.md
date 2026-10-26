@@ -279,7 +279,7 @@ List notifications for the project.
 |---|---|---|---|
 | `userId` | string | — | Filter by end user |
 | `type` | string | — | Filter by notification type |
-| `status` | string | — | Filter: `queued`, `sending`, `delivered`, `failed`. ⚠️ 2026-10-27: these documented lower-case values match nothing — statuses are stored upper case (`DELIVERED`) and the filter is passed to Prisma unchanged, so only `?status=DELIVERED` etc. works, even though every response returns them lower case. Found live while validating `packages/mcp` |
+| `status` | string | — | Filter: `queued`, `sending`, `delivered`, `failed`. ⚠️ 2026-10-27: these documented lower-case values match nothing — statuses are stored upper case (`DELIVERED`) and the filter is passed to Prisma unchanged, so only `?status=DELIVERED` etc. works, even though every response returns them lower case. Found live while validating `packages/mcp`, whose `list_notifications` now upper-cases the filter as a workaround. Recommended fix, not yet made: `status: query.status.toUpperCase()` in `NotificationsService.findAll()`. `partially_delivered` is also a real status (`delivery.service.ts`), missing from this list |
 | `limit` | number | 50 | Max 100 |
 | `cursor` | string | — | Pagination cursor from previous response |
 | `from` | ISO date | — | Created after. ⚠️ 2026-10-27: not implemented — `notifications.controller.ts`'s `findAll` never reads `from`/`to`, and the SDK's `ListNotificationsQuery` doesn't expose them |
