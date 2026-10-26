@@ -36,7 +36,9 @@ describe('send_notification', () => {
 
   test('never passes channels to the SDK, even if a caller supplies them', async () => {
     const send = ok()
-    await callTool(setup(send), 'send_notification', { userId: 'u1', type: 'x', data: {}, channels: ['sms'] })
+    const out = await callTool(setup(send), 'send_notification', { userId: 'u1', type: 'x', data: {}, channels: ['sms'] })
+    expect(out.isError).toBe(false)
+    expect(send).toHaveBeenCalledTimes(1)
     for (const call of send.mock.calls) expect(call[0]).not.toHaveProperty('channels')
   })
 
@@ -80,15 +82,14 @@ describe('send_notification', () => {
 
   test('surfaces the duplicate flag with the original id and status, and says nothing new was sent', async () => {
     const out = await callTool(
-      setup(ok({ ...accepted, notificationId: 'orig', status: 'sent', duplicate: true })),
+      setup(ok({ ...accepted, notificationId: 'orig', status: 'delivered', duplicate: true })),
       'send_notification',
       { userId: 'u1', type: 'x', data: {} },
     )
     expect(out.text).toMatch(/same idempotency key/i)
     expect(out.text).toMatch(/nothing new was sent/i)
     expect(out.text).toContain('orig')
-    expect(out.text).toContain('sent')
-    expect(out.text).not.toMatch(/\bdelivered\b/i)
+    expect(out.text).toContain('the original notification\'s current status is "delivered"')
     expect(out.text).not.toMatch(/accepted for delivery/i)
   })
 
@@ -117,8 +118,20 @@ describe('send_notification', () => {
     expect(d).toMatch(/preferences/i)
     expect(d).toMatch(/cannot force a channel/i)
     expect(d).toMatch(/get_template/)
+    expect(d).toMatch(/data\.email/)
+    expect(d).toMatch(/whether or not a template/i)
+    expect(d).not.toMatch(/call fails/i)
+    expect(d).toMatch(/still accepted/i)
+    expect(d).toMatch(/never change their preferences or resend/i)
     expect(d).toMatch(/UTC date/)
     expect(d).toMatch(/never be reused/i)
+  })
+
+  test('the data field describes data.email', async () => {
+    const tools = await listRegisteredTools(setup(ok()))
+    const props = tools.find((t) => t.name === 'send_notification')?.inputSchema.properties as
+      Record<string, { description?: string }>
+    expect(props.data.description).toMatch(/data\.email/)
   })
 
   test('an SDK rejection returns isError with the send caveat for unknown outcomes', async () => {
