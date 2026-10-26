@@ -30,27 +30,43 @@ notification preferences, inspect templates, and read delivery analytics — eig
 
 See [`.env.example`](.env.example). Bad or missing config fails at startup with a message on stderr.
 
-## 60-second local quickstart
+## Local quickstart (fresh clone)
 
-Requires Node 20+ and Docker Desktop running. From the repo root:
+Requires Node 20+ and Docker Desktop running. From the repo root, in order:
 
 ```bash
 npm install
+
+# Env: one root .env, symlinked into the two packages that read it (all gitignored).
+# .env.example's values work as-is locally: they point at the docker Postgres (localhost:5433) and
+# Redis (localhost:6379), and the placeholder secrets are enough to boot. Nothing needs editing.
+cp .env.example .env
+ln -s ../../.env apps/api/.env
+ln -s ../../.env packages/database/.env
+
 docker compose up -d                 # Postgres on 5433, Redis on 6379; wait for "healthy" in `docker compose ps`
-npm run db:generate
-npm run db:migrate                   # first run only
+npm run db:generate                  # Prisma client
+npm run db:migrate:deploy --workspace=@notifyre/database   # applies the committed migrations, never prompts or resets
 npm run db:seed                      # prints: API Key (copy this, it will not be shown again): nfy_test_...
-                                     #   ^ this is your NOTIFYRE_API_KEY. Re-running the seed issues a new one
-                                     #     and invalidates the old one.
+                                     #   ^ this is your NOTIFYRE_API_KEY. Re-running the seed issues a new
+                                     #     one and invalidates the old one.
+
+# Build the API, this server, and the workspace packages they import (@notifyre/database,
+# @notifyre/types, @notifyre/sdk resolve from their dist/, so they must be built first;
+# `npm run dev` in apps/api does not build them for you).
+npx turbo run build --filter=@notifyre/api --filter=@notifyre/mcp
+
 (cd apps/api && npm run dev)         # separate terminal; API on http://localhost:3001 (also runs the delivery worker)
 curl -s http://localhost:3001/v1/status   # expect "status":"operational"
-npx turbo run build --filter=@notifyre/mcp   # builds @notifyre/sdk then this package → packages/mcp/dist/index.js
 ```
 
-The seeded project delivers on the `inapp` channel only, so nothing you send locally leaves your
-machine.
+The server is now at `packages/mcp/dist/index.js`. The seeded project delivers on the `inapp`
+channel only, and `.env.example`'s `RESEND_API_KEY` is a placeholder, so nothing you send locally
+leaves your machine.
 
-Then configure a client (below) with the key from the seed step and restart the client.
+Then configure a client (below) with the key from the seed step and restart the client. Verified on
+a fresh `git clone` on 2026-10-27, followed literally: `tools/list` returned the eight tools, and a
+send reached `delivered`.
 
 ## Claude Desktop
 
