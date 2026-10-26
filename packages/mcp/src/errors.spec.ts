@@ -31,6 +31,7 @@ describe('describeError', () => {
   test('404 states the other-project possibility', () => {
     const e = new NotifyreApiError(404, 'NOT_FOUND', 'Not found')
     expect(describeError(e, ctx)).toMatch(/another project|different project/i)
+    expect(describeError(e, ctx)).toMatch(/fail again/i)
   })
 
   test('404 on notification tools suggests list_notifications', () => {
@@ -43,6 +44,7 @@ describe('describeError', () => {
     const text = describeError(e, send)
     expect(text).toMatch(/opted out|no channels/i)
     expect(text).toMatch(/do not.*update_user_preferences/i)
+    expect(text).toMatch(/terminal|not retryable/i)
   })
 
   test('template-not-found 422 is recoverable and points at list_templates', () => {
@@ -51,33 +53,66 @@ describe('describeError', () => {
     expect(text).toMatch(/list_templates/)
     expect(text).toMatch(/templateId/)
     expect(text).not.toMatch(/do not.*update_user_preferences/i)
+    expect(text).toMatch(/recoverable/i)
+    expect(text).not.toMatch(/terminal|not retryable/i)
   })
 
   test('CONFLICT includes the server message', () => {
     const text = describeError(new NotifyreApiError(409, 'CONFLICT', 'Template is in use'), ctx)
     expect(text).toContain('Template is in use')
+    expect(text).toMatch(/fail again/i)
   })
 
   test('RATE_LIMITED says 100/min, already retried, wait', () => {
     const text = describeError(new NotifyreApiError(429, 'RATE_LIMITED', 'Too many'), ctx)
     expect(text).toContain('100')
-    expect(text).toMatch(/already retried/i)
+    expect(text).toMatch(/attempted 3 times/i)
+    expect(text).not.toMatch(/already retried/i)
     expect(text).toMatch(/wait/i)
   })
 
   test('INTERNAL_ERROR says server-side, retried 3 times, not fixable by parameters', () => {
     const text = describeError(new NotifyreApiError(500, 'INTERNAL_ERROR', 'boom'), ctx)
     expect(text).toMatch(/server-side/i)
-    expect(text).toMatch(/3 times/)
+    expect(text).toMatch(/attempted 3 times/)
+    expect(text).not.toMatch(/retried 3 times/i)
     expect(text).toMatch(/changing (the )?parameters/i)
   })
 
   test('UNKNOWN_ERROR says outcome unknown and applies the send caveat', () => {
     const e = new NotifyreApiError(0, 'UNKNOWN_ERROR', 'weird')
     expect(describeError(e, ctx)).toMatch(/unknown/i)
+    expect(describeError(e, ctx)).toMatch(/retrying may succeed/i)
     const text = describeError(e, send)
     expect(text).toMatch(/may or may not have been delivered/i)
     expect(text).toMatch(/idempotency key/i)
+  })
+
+  test('413 UNKNOWN_ERROR on a send is a definite rejection, not an uncertain outcome', () => {
+    const e = new NotifyreApiError(413, 'UNKNOWN_ERROR', 'request entity too large')
+    const text = describeError(e, send)
+    expect(text).not.toMatch(/may or may not/i)
+    expect(text).not.toMatch(/safe to retry/i)
+    expect(text).toContain('413')
+    expect(text).toContain('request entity too large')
+    expect(text).toMatch(/rejected and not processed/i)
+    expect(text).toMatch(/do not retry it unchanged/i)
+  })
+
+  test('unrecognized 4xx code gets the rejected-not-processed message', () => {
+    const e = new NotifyreApiError(409, 'DUPLICATE', 'Template name exists nfy_live_Kk7')
+    const text = describeError(e, ctx)
+    expect(text).toMatch(/rejected and not processed/i)
+    expect(text).toContain('409')
+    expect(text).toContain('Template name exists')
+    expect(text).not.toContain('Kk7')
+    expect(text).toMatch(/do not retry it unchanged/i)
+  })
+
+  test('status 0 UNKNOWN_ERROR on a send keeps the uncertain-outcome caveat', () => {
+    const text = describeError(new NotifyreApiError(0, 'UNKNOWN_ERROR', 'x'), send)
+    expect(text).toMatch(/outcome is unknown/i)
+    expect(text).toMatch(/may or may not have been delivered/i)
   })
 
   test('network error on send may or may not have been delivered; retry is safe', () => {
@@ -92,6 +127,7 @@ describe('describeError', () => {
     const text = describeError(new Error('timeout'), ctx)
     expect(text).toMatch(/unreachable/i)
     expect(text).not.toMatch(/delivered/i)
+    expect(text).toMatch(/retrying later is safe/i)
   })
 
   test('never leaks an api key present in the underlying message', () => {
