@@ -1,0 +1,120 @@
+import { NotifyreApiError } from '@notifyre/sdk'
+import { describeError, toolError } from './errors'
+
+const ctx = { tool: 'get_notification' }
+const send = { tool: 'send_notification', isSend: true }
+
+describe('describeError', () => {
+  test('VALIDATION_ERROR lists each field and says fix and retry', () => {
+    const e = new NotifyreApiError(400, 'VALIDATION_ERROR', 'Validation failed', [
+      { field: 'userId', message: 'must be a string' },
+      { field: 'type', message: 'should not be empty' },
+    ])
+    const text = describeError(e, ctx)
+    expect(text).toContain('userId: must be a string')
+    expect(text).toContain('type: should not be empty')
+    expect(text).toMatch(/fix .*retry/i)
+  })
+
+  test('UNAUTHORIZED points at NOTIFYRE_API_KEY and says do not retry', () => {
+    const text = describeError(new NotifyreApiError(401, 'UNAUTHORIZED', 'Bad key'), ctx)
+    expect(text).toContain('NOTIFYRE_API_KEY')
+    expect(text).toMatch(/do not retry/i)
+  })
+
+  test('FORBIDDEN says key lacks access and is not retryable', () => {
+    const text = describeError(new NotifyreApiError(403, 'FORBIDDEN', 'No'), ctx)
+    expect(text).toMatch(/does not have access|lacks access/i)
+    expect(text).toMatch(/not retryable/i)
+  })
+
+  test('404 states the other-project possibility', () => {
+    const e = new NotifyreApiError(404, 'NOT_FOUND', 'Not found')
+    expect(describeError(e, ctx)).toMatch(/another project|different project/i)
+  })
+
+  test('404 on notification tools suggests list_notifications', () => {
+    const e = new NotifyreApiError(404, 'NOT_FOUND', 'Not found')
+    expect(describeError(e, ctx)).toContain('list_notifications')
+  })
+
+  test('no-channels 422 forbids re-enabling preferences', () => {
+    const e = new NotifyreApiError(422, 'UNPROCESSABLE', 'No channels enabled for this user')
+    const text = describeError(e, send)
+    expect(text).toMatch(/opted out|no channels/i)
+    expect(text).toMatch(/do not.*update_user_preferences/i)
+  })
+
+  test('template-not-found 422 is recoverable and points at list_templates', () => {
+    const e = new NotifyreApiError(422, 'UNPROCESSABLE', 'Template not found')
+    const text = describeError(e, { tool: 'send_notification' })
+    expect(text).toMatch(/list_templates/)
+    expect(text).toMatch(/templateId/)
+    expect(text).not.toMatch(/do not.*update_user_preferences/i)
+  })
+
+  test('CONFLICT includes the server message', () => {
+    const text = describeError(new NotifyreApiError(409, 'CONFLICT', 'Template is in use'), ctx)
+    expect(text).toContain('Template is in use')
+  })
+
+  test('RATE_LIMITED says 100/min, already retried, wait', () => {
+    const text = describeError(new NotifyreApiError(429, 'RATE_LIMITED', 'Too many'), ctx)
+    expect(text).toContain('100')
+    expect(text).toMatch(/already retried/i)
+    expect(text).toMatch(/wait/i)
+  })
+
+  test('INTERNAL_ERROR says server-side, retried 3 times, not fixable by parameters', () => {
+    const text = describeError(new NotifyreApiError(500, 'INTERNAL_ERROR', 'boom'), ctx)
+    expect(text).toMatch(/server-side/i)
+    expect(text).toMatch(/3 times/)
+    expect(text).toMatch(/changing (the )?parameters/i)
+  })
+
+  test('UNKNOWN_ERROR says outcome unknown and applies the send caveat', () => {
+    const e = new NotifyreApiError(0, 'UNKNOWN_ERROR', 'weird')
+    expect(describeError(e, ctx)).toMatch(/unknown/i)
+    const text = describeError(e, send)
+    expect(text).toMatch(/may or may not have been delivered/i)
+    expect(text).toMatch(/idempotency key/i)
+  })
+
+  test('network error on send may or may not have been delivered; retry is safe', () => {
+    const text = describeError(new TypeError('fetch failed'), send)
+    expect(text).toMatch(/unreachable/i)
+    expect(text).toMatch(/may or may not have been delivered/i)
+    expect(text).toMatch(/safe to retry/i)
+    expect(text).toMatch(/idempotency key/i)
+  })
+
+  test('network error on a non-send tool omits the delivery caveat', () => {
+    const text = describeError(new Error('timeout'), ctx)
+    expect(text).toMatch(/unreachable/i)
+    expect(text).not.toMatch(/delivered/i)
+  })
+
+  test('never leaks an api key present in the underlying message', () => {
+    const e = new NotifyreApiError(401, 'UNAUTHORIZED', 'Invalid key nfy_live_SECRET')
+    expect(describeError(e, ctx)).not.toContain('nfy_live_SECRET')
+  })
+
+  test('redacts keys in conflict, validation and network messages too', () => {
+    const c = new NotifyreApiError(409, 'CONFLICT', 'dup nfy_test_abc123')
+    expect(describeError(c, ctx)).not.toContain('abc123')
+    const v = new NotifyreApiError(400, 'VALIDATION_ERROR', 'x', [
+      { field: 'f', message: 'bad nfy_live_Zz9' },
+    ])
+    expect(describeError(v, ctx)).not.toContain('Zz9')
+    expect(describeError(new Error('conn nfy_live_Qq1'), ctx)).not.toContain('Qq1')
+  })
+})
+
+describe('toolError', () => {
+  test('wraps the description as an isError tool result', () => {
+    const r = toolError(new NotifyreApiError(401, 'UNAUTHORIZED', 'x'), ctx)
+    expect(r.isError).toBe(true)
+    expect(r.content).toHaveLength(1)
+    expect(r.content[0]).toEqual({ type: 'text', text: describeError(new NotifyreApiError(401, 'UNAUTHORIZED', 'x'), ctx) })
+  })
+})
