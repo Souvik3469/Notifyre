@@ -85,19 +85,25 @@ function describeApiError(error: NotifyreApiError, context: ToolErrorContext): s
     case 'RATE_LIMITED':
       return (
         'The project exceeded its rate limit of 100 requests per minute. The request was already ' +
-        'retried automatically and still hit the limit. Wait at least a minute before retrying, ' +
+        'attempted 3 times automatically and still hit the limit. Wait at least a minute before retrying, ' +
         'and avoid issuing further calls until then.'
       )
     case 'INTERNAL_ERROR':
       return (
-        'The Notifyre API failed with a server-side error. The request was already retried 3 times. ' +
+        'The Notifyre API failed with a server-side error. The request was attempted 3 times. ' +
         'This is not fixable by changing parameters; retry later, and if it persists tell the user ' +
         'the service is having problems.'
       )
     default: {
-      const base =
-        'The Notifyre API returned an error that could not be interpreted, so the outcome is unknown.'
-      return context.isSend ? `${base} ${SEND_CAVEAT}` : `${base} Retrying may succeed.`
+      if (error.status === 0 || error.status >= 500) {
+        const base =
+          'The Notifyre API returned an error that could not be interpreted, so the outcome is unknown.'
+        return context.isSend ? `${base} ${SEND_CAVEAT}` : `${base} Retrying may succeed.`
+      }
+      return (
+        `The request was rejected and not processed (HTTP ${error.status}): ${redact(error.message)}. ` +
+        'Do not retry it unchanged, it will fail the same way. Adjust the request based on the message above first.'
+      )
     }
   }
 }
