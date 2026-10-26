@@ -4,7 +4,9 @@ This file is written to be read by an LLM agent (or the developer configuring on
 knowledge of Notifyre. Everything needed to use the eight tools correctly is in this file. Every
 schema, enum value and message below is taken from the shipped code in `packages/mcp/src/` and
 was checked against a live local stack on 2026-10-27; example outputs are real responses from that
-run (API keys redacted).
+run (API keys redacted), except where a message was reworded at the final review later the same day
+(the empty-preferences text, the duplicate-send text, the network send caveat): those examples show
+the current shipped text, which was not re-run live.
 
 Contents:
 
@@ -49,9 +51,12 @@ It is not a pass-through. The adapter makes four decisions the raw API does not:
 - **Retries are safe by default.** If the caller omits `idempotencyKey`, one is derived from the
   request's content and the current UTC date, so a blind retry of an identical send is deduplicated
   instead of notifying a human twice (see [§6.1](#61-derived-idempotency-key)).
-- **An agent cannot override an end user's opt-out.** `send_notification` has no `channels` input,
-  because the API's channel override skips preference routing entirely (see
-  [§6.2](#62-delivery-always-follows-the-recipients-preferences)).
+- **An agent cannot force a send past an end user's preferences.** This part is *enforced*:
+  `send_notification` has no `channels` input (a call that passes one is rejected), because the
+  API's channel override skips preference routing entirely. The rest is *instructed*, not enforced:
+  the tool descriptions tell the agent never to use `update_user_preferences` to re-enable a channel
+  to get a message through, and never to pick a different `type` or `userId` to sidestep a
+  preference rule (see [§6.2](#62-delivery-always-follows-the-recipients-preferences)).
 - **Results never overclaim.** A successful send is reported as *accepted for delivery*, never as
   delivered, and nothing in the tool descriptions invites polling (the API is rate limited at 100
   requests/minute per project).
@@ -115,15 +120,23 @@ Client setup (Claude Desktop JSON, `claude mcp add`) and a local quickstart are 
 
 Conventions for this section:
 
-- **Input** tables list every field of the tool's input JSON Schema. Unlisted fields are not
-  accepted.
+- **Input** tables list every field of the tool's input JSON Schema. Unlisted fields are rejected:
+  every input schema (including each `preferences[]` rule in `update_user_preferences`) is strict,
+  listed with `additionalProperties: false`, and a call carrying an extra field fails before any API
+  request is made (see the input-validation bullet below).
 - Every successful result carries both `content` (one text item, a short summary written for a
   model) and `structuredContent` (an object matching the tool's `outputSchema`). Every failed result
   has `isError: true`, one text item, and no `structuredContent`.
-- Timestamps are ISO 8601 strings in UTC (e.g. `2026-10-26T21:33:05.900Z`). Ids are UUIDs.
+- Timestamps are ISO 8601 strings in UTC (e.g. `2026-10-26T21:33:05.900Z`). Notification and
+  template ids are UUIDs; other ids need not be (the local seed project's id is `seed-project`).
+  Treat every id as an opaque string.
 - If arguments fail the tool's own input schema, the MCP SDK rejects the call before any API request
-  is made, with `isError: true` and text of the form
-  `Input validation error: Invalid arguments for tool <name>: <field>: <reason>`.
+  is made. This comes back as a normal tool result with `isError: true` (not a JSON-RPC error) and
+  one text item of the form
+  `Input validation error: Invalid arguments for tool <name>: <field>: <reason>`, or, for a field the
+  schema does not list, `Input validation error: Invalid arguments for tool <name>: Unrecognized key: "<field>"`
+  (e.g. `... tool send_notification: Unrecognized key: "channels"`). Remove or fix the named field
+  and call again.
 
 A full `tools/call` exchange looks like this on the wire (subsequent examples show only `arguments`
 and the result):
@@ -133,7 +146,7 @@ and the result):
 ```
 
 ```json
-{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"nobody-07798df0: User has no explicit preference rules. By default every channel is enabled for every notification type, so notifications will reach this user on all channels. This is the normal state, not a restriction."}],"structuredContent":{"userId":"nobody-07798df0","preferences":[]}}}
+{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"nobody-07798df0: User has no explicit preference rules. Every channel is enabled by default for every notification type, so notifications go to the project's default channels (only email and inapp have delivery providers). This is the normal state, not a restriction."}],"structuredContent":{"userId":"nobody-07798df0","preferences":[]}}}
 ```
 
 ### Summary
@@ -144,7 +157,7 @@ and the result):
 | `get_notification` | `GET /v1/notifications/:id` | none | `readOnlyHint: true`, `openWorldHint: true` |
 | `list_notifications` | `GET /v1/notifications` | none | `readOnlyHint: true`, `openWorldHint: true` |
 | `get_user_preferences` | `GET /v1/preferences/:userId` | none | `readOnlyHint: true`, `openWorldHint: true` |
-| `update_user_preferences` | `PUT /v1/preferences/:userId` | **Changes what a real person receives** | `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true` |
+| `update_user_preferences` | `PUT /v1/preferences/:userId` | **Changes what a real person receives** | `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`, `openWorldHint: true` |
 | `list_templates` | `GET /v1/templates` | none | `readOnlyHint: true`, `openWorldHint: true` |
 | `get_template` | `GET /v1/templates/:id` | none | `readOnlyHint: true`, `openWorldHint: true` |
 | `get_analytics_overview` | `GET /v1/analytics/overview` | none | `readOnlyHint: true`, `openWorldHint: true` |
@@ -176,7 +189,11 @@ asynchronously on the project's default channels, filtered by the recipient's pr
 | `scheduledAt` | string | no | Full ISO 8601 date-time **with** `Z` or a `±HH:MM` offset, e.g. `2026-11-01T09:00:00Z`. Date-only values (`2026-11-01`) and offset-less values are rejected. A time in the past means "send now". |
 | `idempotencyKey` | string | no | 1–255 characters. Omit it in almost all cases — one is derived (§6.1). Pass one only for a real business identifier (e.g. an order id). **Never reuse a key for a different notification, and never reuse one after 24 hours** (§7.1). |
 
-There is **no `channels` field**, by design (§6.2).
+There is **no `channels` field**, by design (§6.2); a call that includes one is rejected with
+`Unrecognized key: "channels"`.
+
+Choose the `type` that genuinely describes the notification. Never use a different `type` or
+`userId` to get around a recipient's preference rule (the tool description says the same).
 
 **Output (`structuredContent`)**
 
@@ -207,7 +224,7 @@ There is **no `channels` field**, by design (§6.2).
 ```json
 {
   "isError": false,
-  "content": [{"type":"text","text":"This request matched an earlier send with the same idempotency key, so nothing new was sent. The original notification is 8ec34743-0e80-416a-bd1e-4ae1f31706f2; the original notification's current status is \"delivered\". Do not send it again."}],
+  "content": [{"type":"text","text":"This request matched an earlier send with the same idempotency key, so nothing new was sent. The original notification is 8ec34743-0e80-416a-bd1e-4ae1f31706f2; the original notification's current status is \"delivered\". Do not send it again. If you meant a different notification, this key was reused: send that one with a distinct idempotency key."}],
   "structuredContent": {"notificationId":"8ec34743-0e80-416a-bd1e-4ae1f31706f2","status":"delivered","channels":["inapp"],"duplicate":true,"scheduledAt":null}
 }
 ```
@@ -217,6 +234,13 @@ There is **no `channels` field**, by design (§6.2).
 ```json
 {"userId":"usr_123","type":"order.shipped","templateId":"002a67b7-d9cb-488f-8db0-03b70355014f","data":{"orderNumber":"A-100","firstName":"Ada"},"scheduledAt":"2026-11-01T09:00:00Z"}
 ```
+
+If the original's status is `failed`, the duplicate text does **not** say "Do not send it again".
+It says instead: `Call get_notification on it for the cause. If it failed with no delivery attempts,
+that is the recipient's opt-out: report it and do not resend. If it was a delivery failure and the
+user wants it retried, send it again with a new explicit idempotencyKey.` followed by the same
+different-notification sentence. (A retry with the same arguments and no key would derive the same
+key and be deduplicated again, which is why a deliberate retry needs a new explicit key.)
 
 A scheduled send's text adds `It is scheduled for <time>.` and `structuredContent.scheduledAt`
 echoes the time.
@@ -266,7 +290,7 @@ Each `deliveryTimeline` entry:
 | Field | Type | Meaning |
 |---|---|---|
 | `channel` | string | `email`, `inapp`, `push` or `sms`. |
-| `status` | string | Step outcome: `sending`, `delivered`, `failed` (or `bounced` for email). |
+| `status` | string | Step outcome: one of `queued`, `sending`, `delivered`, `failed`, `bounced` (the API's delivery-log statuses, lower-cased). The delivery worker currently writes only `sending`, `delivered` and `failed`. |
 | `provider` | string \| null | e.g. `socket` for in-app. |
 | `providerMsgId` | string \| null | Provider-side id. |
 | `durationMs` | number \| null | Attempt duration. |
@@ -279,12 +303,16 @@ Each `deliveryTimeline` entry:
 
 | Situation | What the text says |
 |---|---|
-| `delivered` | Head line plus `Delivery timeline:` with one `- <channel>: <step>` line per step. |
-| `failed`, timeline non-empty | `Delivery failed:` with each failed attempt's channel, attempt number, error message and code. |
+| `delivered` | Head line plus `Delivery timeline:` with one `- <channel>: <step>` line per step. A failed step (e.g. an earlier attempt that was later retried) is shown as a failure line instead: `- <channel> (attempt <n>): <errorMessage> [<errorCode>]`. |
+| `partially_delivered` | Same as `delivered`: `Delivery timeline:` with one line per step, and each failed step as a failure line carrying its error, e.g. `- email (attempt 1): Email channel requires data.email field [<errorCode>]`. The failure line is the cause of the partial delivery. |
+| `failed`, timeline non-empty | `Delivery failed:` with each failed attempt's channel, attempt number, error message and code, in the same failure-line form. |
 | `failed`, timeline **empty** | No channel was attempted; most likely the recipient opted out of every channel this notification could use. Report it; **do not** call `update_user_preferences` to get it through (§6.3). |
 | `queued`, future `scheduledAt` | Scheduled and not sent yet; expected. |
 | `queued`, otherwise | Either not processed yet, or every channel was deferred to a digest — in which case it stays `queued` permanently and delivery appears as a separate summary notification (§6.4). Check at most once more. |
 | `sending` | In progress, normal. Check at most once more. |
+
+For `queued` and `sending`, any failed step already in the timeline is appended under
+`Failed attempts so far:` as failure lines, so an error is never hidden whatever the status.
 
 **Example — delivered**
 
@@ -539,7 +567,8 @@ not an error; a notification can still be sent without a template.`
 }
 ```
 
-A 404 here gets the generic not-found text (§5).
+A 404 here gets the not-found text with the hint `Call list_templates to find valid template ids.`
+(§5).
 
 ---
 
@@ -613,15 +642,15 @@ The mapping, as implemented in `packages/mcp/src/errors.ts`, is by the API's err
 | `VALIDATION_ERROR` | 400 | after fixing | `The request was rejected because some parameters are invalid:` then one `- <field>: <reason>` line per failing field (from the API's `details[]`), then `Fix these parameters and retry. Retrying unchanged will fail the same way.` |
 | `UNAUTHORIZED` | 401 | **no** | The API key was rejected; a server configuration problem the agent cannot fix. Ask the user to check `NOTIFYRE_API_KEY`. `Do not retry.` |
 | `FORBIDDEN` | 403 | **no** | The key lacks access to this operation; not retryable. |
-| `NOT_FOUND` | 404 | with a different id | Does not exist **or belongs to another project** (the API deliberately does not distinguish). For `get_notification`/`list_notifications`/`send_notification` it adds `Call list_notifications to find valid notification ids.` Retrying the same id fails again. |
+| `NOT_FOUND` | 404 | with a different id | Does not exist **or belongs to another project** (the API deliberately does not distinguish). Matched on the exact tool name: `get_notification` adds `Call list_notifications to find valid notification ids.`; `get_template` adds `Call list_templates to find valid template ids.`; every other tool (including `send_notification`) gets no list hint. Retrying the same id fails again. |
 | `CONFLICT` | 409 | after resolving | The server's own conflict message; resolve before retrying. (No exposed tool is expected to produce this.) |
 | `UNPROCESSABLE` | 422 | **depends — two opposite cases, split on the message** | (a) Message mentions "template" (the API's `Template not found`): the `templateId` is not in this project; call `list_templates`, fix it, retry — **recoverable**. (b) Any other 422: treated as "the user has opted out of every channel" — **terminal**; `Do not call update_user_preferences to re-enable a channel to work around it`; report that the recipient cannot be notified. See the note below. |
 | `RATE_LIMITED` | 429 | later | The project exceeded 100 requests/minute; already attempted 3 times; wait at least a minute and avoid further calls until then. |
 | `INTERNAL_ERROR` | 5xx | reads: later; sends: one identical retry | Reads: `The Notifyre API failed with a server-side error. The request was attempted 3 times. This is not fixable by changing parameters; retry later, and if it persists tell the user the service is having problems.` `send_notification`: `The Notifyre API failed with a server-side error. The request was attempted 3 times. This is not fixable by changing parameters.` then the **uncertain-send text** below — no "retry later". |
-| any other code, incl. `UNKNOWN_ERROR`, with HTTP status 0 or ≥ 500 | — | uncertain | `The Notifyre API returned an error that could not be interpreted, so the outcome is unknown.` For reads: `Retrying may succeed.` For `send_notification`: the **uncertain-send text** below. |
+| any other code, incl. `UNKNOWN_ERROR`, with HTTP status 0 or ≥ 500 | — | uncertain | Reads: `The Notifyre API returned an error that could not be interpreted, so the outcome is unknown. Retrying may succeed.` `send_notification`: `The Notifyre API returned an error that could not be interpreted.` then the **uncertain-send text** below. |
 | any other code, incl. `UNKNOWN_ERROR`, with HTTP 4xx | — | **not unchanged** | `The request was rejected and not processed (HTTP <status>): <message>. Do not retry it unchanged…` |
 | network failure / timeout (no HTTP response) | — | yes | `The Notifyre API is unreachable (<reason>). This is likely a network problem or timeout, not a problem with the parameters.` For reads: `Retrying later is safe.` For `send_notification`: the **network send caveat** below. |
-| tool input schema violation | — | after fixing | Produced by the MCP SDK before any request: `Input validation error: Invalid arguments for tool <name>: <field>: <reason>`. |
+| tool input schema violation, including an unlisted field | — | after fixing | Produced by the MCP SDK before any request, as an `isError: true` tool result (not a JSON-RPC error): `Input validation error: Invalid arguments for tool <name>: <field>: <reason>`, or `... Unrecognized key: "<field>"` for a field the schema does not list (§4). |
 
 **The uncertain-send text** (appended to `INTERNAL_ERROR` and to status-0/≥500 unknown errors on
 `send_notification`):
@@ -645,12 +674,13 @@ The adapter keys this on whether the caller chose the key, because the API's 500
 generic `An unexpected error occurred` and cannot be told apart from a real outage (§7.1).
 
 **The network send caveat** (appended to network failures on `send_notification`): *"This was a
-send, so the notification may or may not have been delivered. It is safe to retry: the idempotency
-key deduplicates, so a retry cannot send it twice."*
+send, so the notification may or may not have been delivered. Retrying with exactly the same
+arguments, on the same UTC day, is safe, because the idempotency key deduplicates it. A retry with
+different arguments is a new notification and can send a second one."*
 
-Both "safe to retry" claims hold when the retry uses **exactly the same arguments** on the same UTC
-day, because the derived key is then identical (§6.1). A reworded retry produces a different key and
-a second notification.
+Both "safe" claims hold only when the retry uses **exactly the same arguments** on the same UTC
+day, because the derived key is then identical (§6.1). A reworded retry, or one that crosses UTC
+midnight, produces a different key and can send a second notification.
 
 **Note on 422 "no channels".** The REST contract lists "no channels enabled" as a 422. In practice
 the API never returns it: whether any channel survives the recipient's preferences is decided
@@ -668,7 +698,7 @@ Real examples from the live run:
 - from: from must be a valid ISO 8601 date string
 Fix these parameters and retry. Retrying unchanged will fail the same way.
 
-[network, send] The Notifyre API is unreachable (fetch failed). This is likely a network problem or timeout, not a problem with the parameters. This was a send, so the notification may or may not have been delivered. It is safe to retry: the idempotency key deduplicates, so a retry cannot send it twice.
+[network, send] The Notifyre API is unreachable (fetch failed). This is likely a network problem or timeout, not a problem with the parameters. This was a send, so the notification may or may not have been delivered. Retrying with exactly the same arguments, on the same UTC day, is safe, because the idempotency key deduplicates it. A retry with different arguments is a new notification and can send a second one.
 ```
 
 ---
@@ -709,9 +739,17 @@ Consequences:
 The REST API accepts a `channels` array that forces delivery to specific channels. That override
 skips preference routing **entirely** — a user who disabled email would get the email anyway. This
 tool deliberately does not expose it. Every send goes to the project's default channels minus the
-ones the recipient disabled, so an agent cannot defeat an opt-out, by accident or by being helpful.
-(Developers can still force channels through the SDK or REST API.) A consequence: an agent cannot
-ask for "email only".
+ones the recipient disabled, so a send through this tool cannot force a channel past a rule. That
+much is enforced by the tool's shape.
+
+What is *not* enforced, only instructed in the tool descriptions: an agent can still call
+`update_user_preferences` to turn a channel back on, and it can still send under a different `type`
+(one with no matching rule) or to a different `userId`. Each of those would get a message past an
+opt-out, and the tools tell the agent never to do any of them for that purpose:
+`update_user_preferences` only when the user (or someone acting for that end user) explicitly asked
+to change preferences, and `send_notification` with the `type` that genuinely describes the
+notification. (Developers can still force channels through the SDK or REST API.) A consequence of
+the missing `channels` input: an agent cannot ask for "email only".
 
 ### 6.3 A send to a user who opted out of everything is accepted, then fails
 

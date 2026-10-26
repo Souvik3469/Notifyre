@@ -215,8 +215,10 @@ Claude Code, any MCP client) drive Notifyre through eight tools: send a notifica
 delivery timeline, list notifications, read/update an end user's preferences, discover and inspect
 templates, and read delivery analytics. It is deliberately not a pass-through — every API failure
 is rewritten as an instruction a model can act on (retryable vs terminal stated explicitly), retries
-are deduplicated by a derived idempotency key, and the send tool has no channel override so an agent
-can never defeat an end user's opt-out. Credential-minting and project-configuration routes are
+are deduplicated by a derived idempotency key, and the send tool has no channel override, so a send
+through it can never force a channel past an end user's preferences. That much is enforced; not
+re-enabling an opted-out channel, and not switching `type` or `userId` to sidestep a rule, are
+instructions in the tool descriptions rather than enforced. Credential-minting and project-configuration routes are
 excluded on purpose. Validated end to end against the local stack over real stdio, which also
 surfaced two existing API defects (an explicit idempotency key replayed after 24h is a permanent
 500; the notification list's `status` filter is case-sensitive and matched nothing — worked
