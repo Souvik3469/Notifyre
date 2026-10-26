@@ -11,7 +11,7 @@ const MAX_USER_ID_LENGTH = 255
 const MAX_TYPE_LENGTH = 100
 const MAX_IDEMPOTENCY_KEY_LENGTH = 255
 
-export const inputSchema = z.object({
+export const inputSchema = z.strictObject({
   userId: z
     .string()
     .min(1)
@@ -63,10 +63,19 @@ export const outputSchema = z.object({
 function summarize(r: SendNotificationResult): string {
   const channels = r.channels.length ? r.channels.join(', ') : 'none yet'
   if (r.duplicate) {
-    return (
+    const head =
       `This request matched an earlier send with the same idempotency key, so nothing new was sent. ` +
-      `The original notification is ${r.notificationId}; the original notification's current status is "${r.status}". ` +
-      'Do not send it again.'
+      `The original notification is ${r.notificationId}; the original notification's current status is "${r.status}". `
+    const next =
+      r.status === 'failed'
+        ? 'Call get_notification on it for the cause. If it failed with no delivery attempts, that is the ' +
+          'recipient\'s opt-out: report it and do not resend. If it was a delivery failure and the user wants ' +
+          'it retried, send it again with a new explicit idempotencyKey. '
+        : 'Do not send it again. '
+    return (
+      head +
+      next +
+      'If you meant a different notification, this key was reused: send that one with a distinct idempotency key.'
     )
   }
   const when = r.scheduledAt ? ` It is scheduled for ${r.scheduledAt}.` : ''
@@ -88,7 +97,9 @@ export function registerSendNotification(server: McpServer, client: Notifyre): v
         'The request is accepted for delivery and processed asynchronously; the result reports acceptance ' +
         'and a status, not delivery. Delivery always follows the recipient\'s own preferences, and this ' +
         'tool deliberately cannot force a channel, so a user who opted out of a channel will not be sent ' +
-        'on it (use get_user_preferences to see their rules). If the recipient has opted out of every ' +
+        'on it (use get_user_preferences to see their rules). Choose the `type` that genuinely describes ' +
+        'the notification, and never use a different `type` or `userId` to get around a recipient\'s ' +
+        'preference rule. If the recipient has opted out of every ' +
         'channel the send is still accepted, but the notification later ends as failed with no delivery ' +
         'attempts; that is the end user\'s choice, so report it and never change their preferences or ' +
         'resend to get around it. Email delivery requires the recipient\'s email address in data.email, ' +

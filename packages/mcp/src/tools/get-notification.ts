@@ -5,7 +5,7 @@ import { toolError } from '../errors'
 
 const TOOL = 'get_notification'
 
-export const inputSchema = z.object({
+export const inputSchema = z.strictObject({
   notificationId: z
     .string()
     .min(1)
@@ -16,7 +16,12 @@ export const inputSchema = z.object({
 
 const timelineEntrySchema = z.object({
   channel: z.string().describe('Channel the attempt was made on: email, inapp, push or sms.'),
-  status: z.string().describe('Outcome of this delivery step.'),
+  status: z
+    .string()
+    .describe(
+      'Outcome of this delivery step: queued, sending, delivered, failed or bounced. The delivery ' +
+        'worker currently writes sending, delivered and failed.',
+    ),
   provider: z.string().nullable().describe('Provider that handled it, or null if none.'),
   providerMsgId: z.string().nullable().describe('Provider-side message id, or null.'),
   durationMs: z.number().nullable().describe('How long the attempt took in milliseconds, or null.'),
@@ -73,24 +78,37 @@ function queuedText(n: NotificationDetail): string {
   return `Status "queued" is a normal state, not an error. It has not been processed yet and is still in the queue, or ${digest}${NO_POLLING}`
 }
 
+type TimelineEntry = NotificationDetail['deliveryTimeline'][number]
+
+function failureLine(e: TimelineEntry): string {
+  return (
+    `- ${e.channel} (attempt ${e.attempt}): ${e.errorMessage ?? 'no error message'}` +
+    (e.errorCode ? ` [${e.errorCode}]` : '')
+  )
+}
+
+function timelineLine(e: TimelineEntry): string {
+  return e.status === 'failed' ? failureLine(e) : `- ${e.channel}: ${e.status}`
+}
+
+// Queued and sending texts don't list the timeline, so any failed step would otherwise be hidden.
+function failedSoFar(n: NotificationDetail): string {
+  const failures = n.deliveryTimeline.filter((e) => e.status === 'failed').map(failureLine)
+  return failures.length ? `\nFailed attempts so far:\n${failures.join('\n')}` : ''
+}
+
 function summarize(n: NotificationDetail): string {
   const head = `Notification ${n.id} to user ${n.userId} (type ${n.type}) has status "${n.status}".`
   if (n.status === 'failed') {
     if (n.deliveryTimeline.length === 0) return `${head}\n${OPT_OUT_TEXT}`
-    const failures = n.deliveryTimeline
-      .filter((e) => e.status === 'failed')
-      .map(
-        (e) =>
-          `- ${e.channel} (attempt ${e.attempt}): ${e.errorMessage ?? 'no error message'}` +
-          (e.errorCode ? ` [${e.errorCode}]` : ''),
-      )
+    const failures = n.deliveryTimeline.filter((e) => e.status === 'failed').map(failureLine)
     return `${head}\nDelivery failed:\n${failures.join('\n') || '- see deliveryTimeline in the structured result'}`
   }
-  if (n.status === 'queued') return `${head}\n${queuedText(n)}`
+  if (n.status === 'queued') return `${head}\n${queuedText(n)}${failedSoFar(n)}`
   if (n.status === 'sending') {
-    return `${head} Delivery is in progress, which is normal and not an error. Do not poll repeatedly; check at most once more, and only if the user asked for confirmation.`
+    return `${head} Delivery is in progress, which is normal and not an error. Do not poll repeatedly; check at most once more, and only if the user asked for confirmation.${failedSoFar(n)}`
   }
-  const steps = n.deliveryTimeline.map((e) => `- ${e.channel}: ${e.status}`).join('\n')
+  const steps = n.deliveryTimeline.map(timelineLine).join('\n')
   return steps ? `${head}\nDelivery timeline:\n${steps}` : head
 }
 

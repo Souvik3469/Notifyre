@@ -5,7 +5,7 @@ import { toolError } from '../errors'
 
 const TOOL = 'get_analytics_overview'
 
-export const inputSchema = z.object({
+export const inputSchema = z.strictObject({
   from: z
     .string()
     .min(1)

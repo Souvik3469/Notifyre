@@ -5,7 +5,7 @@ import { toolError } from '../errors'
 
 const TOOL = 'get_user_preferences'
 
-export const inputSchema = z.object({
+export const inputSchema = z.strictObject({
   userId: z.string().min(1).describe('The end-user id (the same userId used with send_notification).'),
 })
 
@@ -27,9 +27,9 @@ export const outputSchema = z.object({
 })
 
 const EMPTY_TEXT =
-  'User has no explicit preference rules. By default every channel is enabled for every ' +
-  'notification type, so notifications will reach this user on all channels. This is the normal ' +
-  'state, not a restriction.'
+  'User has no explicit preference rules. Every channel is enabled by default for every ' +
+  'notification type, so notifications go to the project\'s default channels (only email and inapp ' +
+  'have delivery providers). This is the normal state, not a restriction.'
 
 function summarize(r: GetPreferencesResult): string {
   if (r.preferences.length === 0) return `${r.userId}: ${EMPTY_TEXT}`

@@ -5,7 +5,7 @@ import { toolError } from '../errors'
 
 const TOOL = 'list_notifications'
 
-export const inputSchema = z.object({
+export const inputSchema = z.strictObject({
   userId: z.string().min(1).optional().describe('Only return notifications sent to this user id.'),
   type: z.string().min(1).optional().describe('Only return notifications of this type, e.g. order.shipped.'),
   status: z

@@ -13,7 +13,8 @@ const REDACTED = '[redacted]'
 
 const SEND_CAVEAT =
   'This was a send, so the notification may or may not have been delivered. ' +
-  'It is safe to retry: the idempotency key deduplicates, so a retry cannot send it twice.'
+  'Retrying with exactly the same arguments, on the same UTC day, is safe, because the idempotency key ' +
+  'deduplicates it. A retry with different arguments is a new notification and can send a second one.'
 
 // A send that failed server-side may still have been accepted. The API answers a reused
 // explicit key with a 500 forever once its 24h dedup cache entry has expired (the DB unique
@@ -49,10 +50,14 @@ function describeValidation(error: NotifyreApiError): string {
   )
 }
 
+// Keyed on the exact tool name: a 404 from send_notification is not about a notification id.
+const NOT_FOUND_HINTS: Record<string, string> = {
+  get_notification: ' Call list_notifications to find valid notification ids.',
+  get_template: ' Call list_templates to find valid template ids.',
+}
+
 function describeNotFound(tool: string): string {
-  const hint = tool.includes('notification')
-    ? ' Call list_notifications to find valid notification ids.'
-    : ''
+  const hint = NOT_FOUND_HINTS[tool] ?? ''
   return (
     'The requested resource was not found. It either does not exist or belongs to another project ' +
     '(a different project than the one this API key is scoped to).' +
@@ -122,9 +127,10 @@ function describeApiError(error: NotifyreApiError, context: ToolErrorContext): s
       )
     default: {
       if (error.status === 0 || error.status >= 500) {
-        const base =
-          'The Notifyre API returned an error that could not be interpreted, so the outcome is unknown.'
-        return context.isSend ? `${base} ${describeUncertainSend(context)}` : `${base} Retrying may succeed.`
+        const base = 'The Notifyre API returned an error that could not be interpreted'
+        return context.isSend
+          ? `${base}. ${describeUncertainSend(context)}`
+          : `${base}, so the outcome is unknown. Retrying may succeed.`
       }
       return (
         `The request was rejected and not processed (HTTP ${error.status}): ${redact(error.message)}. ` +
