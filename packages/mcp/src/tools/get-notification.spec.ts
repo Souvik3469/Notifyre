@@ -54,12 +54,27 @@ describe('get_notification', () => {
     expect(out.isError).toBe(true)
   })
 
-  test('queued is described as normal, not an error', async () => {
+  test('queued text is not a poll-again prompt and explains the digest case', async () => {
     const get = jest.fn().mockResolvedValue(detail({ status: 'queued', deliveryTimeline: [] }))
     const out = await callTool(setup(get), 'get_notification', { notificationId: 'n1' })
     expect(out.isError).toBe(false)
     expect(out.text).toMatch(/queued/i)
     expect(out.text).toMatch(/not an error|normal/i)
+    expect(out.text).not.toMatch(/check again shortly/i)
+    expect(out.text).toMatch(/digest/i)
+    expect(out.text).toMatch(/list_notifications/)
+    expect(out.text).toMatch(/do not poll|not.*repeatedly/i)
+  })
+
+  test('queued with a future scheduledAt says it is scheduled, with the time', async () => {
+    const at = new Date(Date.now() + 3600_000).toISOString()
+    const get = jest
+      .fn()
+      .mockResolvedValue(detail({ status: 'queued', deliveryTimeline: [], scheduledAt: at }))
+    const out = await callTool(setup(get), 'get_notification', { notificationId: 'n1' })
+    expect(out.text).toMatch(/scheduled/i)
+    expect(out.text).toContain(at)
+    expect(out.text).toMatch(/do not poll|not.*repeatedly/i)
   })
 
   test('failed with an empty timeline reports an opt-out and forbids overriding preferences', async () => {

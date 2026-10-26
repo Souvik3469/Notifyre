@@ -50,6 +50,21 @@ const OPT_OUT_TEXT =
   'user. Do NOT call update_user_preferences to turn a channel back on in order to get the message ' +
   'through; that would override the recipient\'s choice.'
 
+const NO_POLLING =
+  'Do not poll this notification repeatedly; check it at most once more, and only if the user asked for confirmation.'
+
+function queuedText(n: NotificationDetail): string {
+  const scheduled =
+    n.scheduledAt && new Date(n.scheduledAt).getTime() > Date.now()
+      ? `It is scheduled for ${n.scheduledAt} and has not been sent yet; that is expected. `
+      : 'It has not been processed yet and is still in the queue, or '
+  const digest =
+    'every channel was deferred to a digest, in which case this notification stays queued ' +
+    'permanently and its delivery appears as a separate digest-summary notification for the same ' +
+    'user, findable with list_notifications. '
+  return `Status "queued" is a normal state, not an error. ${scheduled}${n.scheduledAt && new Date(n.scheduledAt).getTime() > Date.now() ? 'Otherwise, if ' : ''}${digest}${NO_POLLING}`
+}
+
 function summarize(n: NotificationDetail): string {
   const head = `Notification ${n.id} to user ${n.userId} (type ${n.type}) has status "${n.status}".`
   if (n.status === 'failed') {
@@ -63,8 +78,9 @@ function summarize(n: NotificationDetail): string {
       )
     return `${head}\nDelivery failed:\n${failures.join('\n') || '- see deliveryTimeline in the structured result'}`
   }
-  if (n.status === 'queued' || n.status === 'sending') {
-    return `${head} This is a normal in-progress state, not an error. Check again shortly.`
+  if (n.status === 'queued') return `${head}\n${queuedText(n)}`
+  if (n.status === 'sending') {
+    return `${head} Delivery is in progress, which is normal and not an error. Do not poll repeatedly; check at most once more, and only if the user asked for confirmation.`
   }
   const steps = n.deliveryTimeline.map((e) => `- ${e.channel}: ${e.status}`).join('\n')
   return steps ? `${head}\nDelivery timeline:\n${steps}` : head
@@ -78,9 +94,12 @@ export function registerGetNotification(server: McpServer, client: Notifyre): vo
       description:
         'Look up one notification by id and return its status and full delivery timeline (every ' +
         'channel attempt with outcome and any error). Use it to check whether a notification was ' +
-        'delivered. Status "queued" is a normal, non-error state: it means delivery has not started ' +
-        'yet, and digest-routed channels can legitimately stay queued for a full digest interval ' +
-        '(default 300 seconds). Do not treat queued or sending as a failure. Status "failed" with an ' +
+        'delivered. Status "queued" is a normal, non-error state that can mean: not processed yet; ' +
+        'scheduled for a later scheduledAt; or every channel was deferred to a digest, in which case ' +
+        'this notification stays queued permanently and its delivery shows up as a separate ' +
+        'digest-summary notification for the same user (find it with list_notifications). Do not poll ' +
+        'a queued notification repeatedly; check it at most once more, and only if the user asked for ' +
+        'confirmation. Status "failed" with an ' +
         'empty timeline means no channel was attempted, usually because the recipient opted out.',
       inputSchema,
       outputSchema,
