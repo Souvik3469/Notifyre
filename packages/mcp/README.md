@@ -115,5 +115,8 @@ npm test --workspace=@notifyre/mcp     # jest; tools are driven through a real M
 npm run build --workspace=@notifyre/mcp
 ```
 
+Known limitation: root `npm test` (turbo's `test` task) does not build dependencies first, so on a
+fresh clone it fails here until `@notifyre/sdk` has been built (the quickstart's build step does it).
+
 stdout is the JSON-RPC channel on stdio — never `console.log` in this package; use `src/logger.ts`
 (stderr).
