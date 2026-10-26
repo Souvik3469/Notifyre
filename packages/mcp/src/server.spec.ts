@@ -1,0 +1,28 @@
+import { createServer } from './server'
+import { listRegisteredTools } from './test-support/list-tools'
+
+const config = { apiKey: 'nfy_test_x', baseUrl: 'http://localhost:3001/v1' }
+
+describe('createServer', () => {
+  // Tasks 5-7 populate the registry; Task 7 replaces this with the exact eight names.
+  test('tools/list currently returns an empty array', async () => {
+    expect(await listRegisteredTools(createServer(config))).toEqual([])
+  })
+
+  test('registers nothing that mutates credentials or project config', async () => {
+    const tools = await listRegisteredTools(createServer(config))
+    for (const tool of tools) {
+      expect(tool.name).not.toMatch(
+        /api_key|apikey|create_project|update_project|widget|token|delete_template|create_template|update_template|timeseries/i,
+      )
+    }
+  })
+
+  test('every tool declares an input and output schema', async () => {
+    const tools = await listRegisteredTools(createServer(config))
+    for (const tool of tools) {
+      expect(tool.inputSchema).toBeDefined()
+      expect(tool.outputSchema).toBeDefined()
+    }
+  })
+})
