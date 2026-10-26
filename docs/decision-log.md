@@ -1814,7 +1814,7 @@ consumed the entire allowance in 1.6 days.
 
 New workspace package, `packages/mcp`: a stdio Model Context Protocol server over `@notifyre/sdk`,
 so an LLM agent can drive Notifyre. Design: `docs/superpowers/specs/2026-10-26-notifyre-mcp-server-design.md`.
-Reference written for a machine reader: `docs/mcp.md`. Branch `feat/mcp-server`, 12 suites / 92
+Reference written for a machine reader: `docs/mcp.md`. Branch `feat/mcp-server`, 12 suites / 100
 tests, no changes to `apps/api`, `packages/sdk` or the database.
 
 ### Why build one
@@ -1925,17 +1925,27 @@ against itself, replaced by a test that lists tools over a real MCP client conne
 
 ### Found only by live validation (2026-10-27)
 
-Driving the built server over real stdio against the local stack found two more API defects that no
-unit test could, because the tests stub the SDK:
+Driving the built server over real stdio against the local stack found two more API defects and one
+misleading error text, none of which a unit test could have caught, because the tests stub the SDK:
 
-- **`list_notifications`'s `status` filter matches nothing.** Statuses are stored upper case,
-  returned lower case, and filtered case-sensitively with whatever the caller sent; the documented
-  lower-case values (the only ones the tool's enum allows) return `[]`. `?status=DELIVERED` works.
-  `docs/mcp.md` tells agents not to use the filter until fixed. Not fixed here: the fix belongs in
-  `NotificationsService.findAll()` (upper-case the filter), or in the tool as a workaround.
-- **`from`/`to` on `GET /v1/notifications` were never implemented**, despite `api-contract.md` —
-  the controller never reads them. The earlier ruling framed `list_notifications`' lack of a date
-  range as an SDK gap; it is an API gap too.
+- **The API's notification-list `status` filter is case-sensitive.** Statuses are stored upper
+  case, returned lower case, and the filter is passed to Prisma raw, so the documented lower-case
+  values return `[]` (`?status=DELIVERED` works). The tool's empty result read as a truthful
+  "No notifications matched these filters." **Fixed in the tool** (ruling R10): the enum stays lower
+  case (matching what results show), gains `partially_delivered` — a real status from
+  `delivery.service.ts` that no description had named — and the tool sends `status.toUpperCase()`.
+  Re-verified live: `delivered` now returns the three delivered notifications. Recommended API fix,
+  not made: normalise the filter in `NotificationsService.findAll()`.
+- **`from`/`to` on `GET /v1/notifications` were never implemented in the API**, despite
+  `api-contract.md` — the controller never reads them. The earlier ruling framed
+  `list_notifications`' lack of a date range as an SDK gap; it is an API gap first.
+- **A 500 on a send told the model to "retry later".** For the dedup-replay 500 above, that is
+  unbounded retrying against a permanent failure. The API's 500 body is always the generic `An
+  unexpected error occurred`, so the case can't be recognised from the response; the tool keys on
+  what it does know (ruling R11) — whether the caller supplied the key. Every 500 / uncertain error
+  on a send now says the outcome is uncertain and an identical retry is safe; with an explicit key
+  it adds that a key used more than 24 hours ago is rejected on every attempt, so retry at most once
+  and then stop and report. Re-verified live with the reproduction above.
 
 Everything else matched: eight tools listed, no `channels` input, send → `delivered` via `inapp` in
 ~40ms, identical resend → `duplicate: true` with the original's live status, 401/404/422/400/
@@ -1943,8 +1953,6 @@ network texts as documented.
 
 ### Still open
 
-- The two API defects above, plus the 24h dedup bug — all recorded with fixes, none made.
-- The `INTERNAL_ERROR` text says "retry later", which is wrong for the dedup-replay 500 specifically.
-- `partially_delivered` (a real status from `delivery.service.ts`) isn't named in the tool
-  descriptions' status lists; `docs/mcp.md` documents it.
+- The three API defects (24h dedup vs permanent constraint, case-sensitive status filter,
+  unimplemented `from`/`to`) — recorded with recommended fixes, none made in `apps/api`.
 - No evals. The descriptions were checked against real output, not against model behaviour.
