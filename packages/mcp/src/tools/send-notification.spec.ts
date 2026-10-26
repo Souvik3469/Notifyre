@@ -141,6 +141,30 @@ describe('send_notification', () => {
     expect(out.text).toMatch(/idempotency key deduplicates/i)
   })
 
+  test('a 500 on a send with an explicit key carries the at-most-once / 24-hour caveat through the protocol', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValue(new NotifyreApiError(500, 'INTERNAL_ERROR', 'An unexpected error occurred'))
+    const out = await callTool(setup(send), 'send_notification', {
+      userId: 'u1', type: 'x', data: {}, idempotencyKey: 'order-42',
+    })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(out.isError).toBe(true)
+    expect(out.text).toMatch(/more than 24 hours ago/)
+    expect(out.text).toMatch(/retry at most once/i)
+    expect(out.text).not.toMatch(/retry later/i)
+  })
+
+  test('a 500 on a send with a derived key has no 24-hour caveat', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValue(new NotifyreApiError(500, 'INTERNAL_ERROR', 'An unexpected error occurred'))
+    const out = await callTool(setup(send), 'send_notification', { userId: 'u1', type: 'x', data: {} })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(out.text).toMatch(/outcome of this attempt is uncertain/i)
+    expect(out.text).not.toMatch(/24 hours/)
+  })
+
   test('an API error returns isError', async () => {
     const send = jest.fn().mockRejectedValue(new NotifyreApiError(422, 'UNPROCESSABLE', 'no channels'))
     const out = await callTool(setup(send), 'send_notification', { userId: 'u1', type: 'x', data: {} })

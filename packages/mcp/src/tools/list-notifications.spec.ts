@@ -33,7 +33,8 @@ describe('list_notifications', () => {
       status: 'delivered',
       limit: 5,
     })
-    expect(list).toHaveBeenCalledWith({ userId: 'u1', status: 'delivered', limit: 5 })
+    // The API filters on upper-case stored values (notifications.service.ts findAll).
+    expect(list).toHaveBeenCalledWith({ userId: 'u1', status: 'DELIVERED', limit: 5 })
     expect(out.isError).toBe(false)
     expect(out.structuredContent).toEqual(page)
   })
@@ -67,6 +68,19 @@ describe('list_notifications', () => {
     const parsed = inputSchema.safeParse({ limit: 500 })
     expect(parsed.success).toBe(false)
     expect(JSON.stringify(parsed.error)).toMatch(/100/)
+  })
+
+  test('accepts partially_delivered and sends it upper-cased', async () => {
+    expect(inputSchema.safeParse({ status: 'partially_delivered' }).success).toBe(true)
+    const list = jest.fn().mockResolvedValue(page)
+    await callTool(setup(list), 'list_notifications', { status: 'partially_delivered' })
+    expect(list).toHaveBeenCalledWith({ status: 'PARTIALLY_DELIVERED' })
+  })
+
+  test('omits status entirely when not filtering', async () => {
+    const list = jest.fn().mockResolvedValue(page)
+    await callTool(setup(list), 'list_notifications', { userId: 'u1' })
+    expect(list).toHaveBeenCalledWith({ userId: 'u1' })
   })
 
   test('rejects an unknown status', () => {

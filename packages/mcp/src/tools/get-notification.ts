@@ -33,7 +33,10 @@ export const outputSchema = z.object({
   templateId: z.string().nullable().describe('Template used, or null if none.'),
   status: z
     .string()
-    .describe('Overall status: queued, sending, delivered or failed. queued and sending are normal.'),
+    .describe(
+      'Overall status: queued, sending, delivered, partially_delivered (some channels delivered, some ' +
+        'failed) or failed. queued and sending are normal.',
+    ),
   channels: z.array(z.string()).describe('Channels this notification was routed to.'),
   data: z.record(z.string(), z.unknown()).describe('The data payload the notification was sent with.'),
   createdAt: z.string().describe('ISO 8601 creation time.'),
@@ -54,15 +57,20 @@ const NO_POLLING =
   'Do not poll this notification repeatedly; check it at most once more, and only if the user asked for confirmation.'
 
 function queuedText(n: NotificationDetail): string {
-  const scheduled =
-    n.scheduledAt && new Date(n.scheduledAt).getTime() > Date.now()
-      ? `It is scheduled for ${n.scheduledAt} and has not been sent yet; that is expected. `
-      : 'It has not been processed yet and is still in the queue, or '
   const digest =
     'every channel was deferred to a digest, in which case this notification stays queued ' +
     'permanently and its delivery appears as a separate digest-summary notification for the same ' +
     'user, findable with list_notifications. '
-  return `Status "queued" is a normal state, not an error. ${scheduled}${n.scheduledAt && new Date(n.scheduledAt).getTime() > Date.now() ? 'Otherwise, if ' : ''}${digest}${NO_POLLING}`
+  if (n.scheduledAt && new Date(n.scheduledAt).getTime() > Date.now()) {
+    return (
+      `Status "queued" is a normal state, not an error. It is scheduled for ${n.scheduledAt} and has ` +
+      'not been sent yet; that is expected. After that time, if every channel was deferred to a digest, ' +
+      'this notification stays queued permanently and its delivery appears as a separate ' +
+      'digest-summary notification for the same user, findable with list_notifications. ' +
+      NO_POLLING
+    )
+  }
+  return `Status "queued" is a normal state, not an error. It has not been processed yet and is still in the queue, or ${digest}${NO_POLLING}`
 }
 
 function summarize(n: NotificationDetail): string {
@@ -92,7 +100,8 @@ export function registerGetNotification(server: McpServer, client: Notifyre): vo
     {
       title: 'Get notification',
       description:
-        'Look up one notification by id and return its status and full delivery timeline (every ' +
+        'Look up one notification by id and return its status (queued, sending, delivered, ' +
+        'partially_delivered or failed) and full delivery timeline (every ' +
         'channel attempt with outcome and any error). Use it to check whether a notification was ' +
         'delivered. Status "queued" is a normal, non-error state that can mean: not processed yet; ' +
         'scheduled for a later scheduledAt; or every channel was deferred to a digest, in which case ' +
