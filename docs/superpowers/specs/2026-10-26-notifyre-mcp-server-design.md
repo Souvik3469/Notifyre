@@ -250,3 +250,6 @@ Flagged so they can be overridden on reading:
   - *`queued` is not always transient*: a notification fully deferred to a digest stays `queued` permanently, so no tool text says "check again shortly".
   - *Email needs `data.email`*, which the spec never mentioned; `send_notification`'s description now does.
   - *`list_notifications` has no `from`/`to`* — not exposed by the SDK, and (found during live validation) not implemented by the API either despite `api-contract.md`. Live validation also found the `status` filter matches nothing (case mismatch in the API).
+- **2026-10-27** — final whole-branch review:
+  - *`update_user_preferences` is destructive.* The tool table above gives it `destructive: false`, which MCP defines as "only additive updates"; an upsert overwrites a rule the end user already recorded. It now declares `destructiveHint: true` (still `idempotentHint: true`).
+  - *Inputs are strict.* The spec did not say what happens to unlisted arguments; the first build silently stripped them while `docs/mcp.md` claimed they were not accepted. Every tool's input schema is now a strict object (`additionalProperties: false`), so an extra field — e.g. `channels` on `send_notification` — is rejected before any API call with an `isError` result naming it.

@@ -1956,3 +1956,32 @@ network texts as documented.
 - The three API defects (24h dedup vs permanent constraint, case-sensitive status filter,
   unimplemented `from`/`to`) — recorded with recommended fixes, none made in `apps/api`.
 - No evals. The descriptions were checked against real output, not against model behaviour.
+
+### Final review (2026-10-27)
+
+A whole-branch review after live validation caught four more things, all fixed in the tool and
+its docs (no API change):
+
+- **CI never ran `packages/mcp`.** The `sdk-widget-dashboard` job now runs `MCP tests` and
+  `MCP build` straight after the SDK build (mcp's tests resolve `@notifyre/sdk` through its
+  `dist/`). turbo's `test` task was deliberately left alone, so root `npm test` on a fresh clone
+  still needs a prior build — recorded in the package README as a known limitation.
+- **The opt-out claim was stronger than the code.** Only one part is *enforced*: there is no
+  `channels` input, so a send cannot bypass preference routing. Not re-enabling a channel with
+  `update_user_preferences`, and not switching `type` or `userId` to sidestep a rule, are
+  *instructions* in the descriptions. `docs/mcp.md` §1/§6.2 and the root README now say which is
+  which, and `send_notification`'s description gained the `type`/`userId` sentence.
+- **`update_user_preferences` declared `destructiveHint: false`.** MCP reserves that for purely
+  additive updates; an upsert overwrites a recorded choice. Now `true` (still idempotent). The
+  spec's tool table had it wrong.
+- **Unknown arguments were silently stripped** while `docs/mcp.md` said they were not accepted. All
+  eight input schemas (and each preference rule) are now strict, listed with
+  `additionalProperties: false`; an extra field is rejected before any API call as an `isError`
+  tool result naming it (`Unrecognized key: "channels"`), matching the API's own
+  `forbidNonWhitelisted`.
+
+Same pass, text only: a duplicate of a *failed* original no longer says "do not send it again";
+partially delivered and delivered-with-failures results now show each failed step's error; the
+network send caveat no longer claims a retry "cannot send it twice"; the empty-preferences text no
+longer says "all channels"; 404 hints match the exact tool; the derived-key digest is pinned by a
+test. 12 suites / 118 tests.
