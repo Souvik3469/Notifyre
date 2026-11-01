@@ -209,6 +209,24 @@ to the production database. See the roadmap notes in `docs/decision-log.md` for 
 deliberately parked for later
 (push/SMS/webhooks/team roles, email verification, forgot-password, the dependency security audit).
 
+**MCP server for LLM agents, added 2026-10-27.** `packages/mcp` is a stdio
+[Model Context Protocol](https://modelcontextprotocol.io) server that lets an agent (Claude Desktop,
+Claude Code, any MCP client) drive Notifyre through eight tools: send a notification, check its
+delivery timeline, list notifications, read/update an end user's preferences, discover and inspect
+templates, and read delivery analytics. It is deliberately not a pass-through — every API failure
+is rewritten as an instruction a model can act on (retryable vs terminal stated explicitly), retries
+are deduplicated by a derived idempotency key, and the send tool has no channel override, so a send
+through it can never force a channel past an end user's preferences. That much is enforced; not
+re-enabling an opted-out channel, and not switching `type` or `userId` to sidestep a rule, are
+instructions in the tool descriptions rather than enforced. Credential-minting and project-configuration routes are
+excluded on purpose. Validated end to end against the local stack over real stdio, which also
+surfaced two existing API defects (an explicit idempotency key replayed after 24h is a permanent
+500; the notification list's `status` filter is case-sensitive and matched nothing — worked
+around in the tool). Config + quickstart:
+[`packages/mcp/README.md`](packages/mcp/README.md). Tool reference written for a machine reader:
+[`docs/mcp.md`](docs/mcp.md). The reasoning, including what the design got wrong before it was
+built: `docs/decision-log.md`'s 2026-10-27 entry.
+
 ---
 
 ## Prerequisites
@@ -619,6 +637,7 @@ apps/
   widget/       Embeddable notification bell + preference center — built and tested (Phase 2, complete)
 packages/
   sdk/          Node.js SDK — built and tested (Phase 2, complete)
+  mcp/          MCP server (stdio) exposing eight agent tools over the SDK — see docs/mcp.md
   types/        Shared TypeScript types
   database/     Prisma schema, migrations, seed script
 ```
