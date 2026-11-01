@@ -46,6 +46,20 @@ export class EmailProvider implements NotificationProvider {
       throw new Error('Email channel requires data.email field');
     }
 
+    // Test-mode projects never reach a real inbox (security-audit.md #3). The
+    // 'test' label used to be purely cosmetic — a prefix on the API key — while
+    // the send pipeline treated test and live identically, which made a free,
+    // unverified signup into a working spam relay on this project's own Resend
+    // account and shared sender domain. Validation above still runs, so a
+    // test-mode send fails on the same bad input a live one would; only the
+    // outbound call is skipped.
+    if (payload.projectMode === 'test') {
+      this.logger.log(
+        `[test mode] suppressed email to ${toEmail} for notification ${payload.notificationId}`,
+      );
+      return { messageId: `test_${payload.notificationId}`, sandboxed: true };
+    }
+
     const { data, error } = await this.resend.emails.send({
       from: this.fromEmail,
       to: toEmail,

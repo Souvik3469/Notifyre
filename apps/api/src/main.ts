@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 import { createGlobalValidationPipe } from './common/global-validation-pipe';
 import { BUILD_INFO } from './common/build-info';
+import { applySecurityHeaders } from './common/security-headers';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -16,6 +17,8 @@ async function bootstrap() {
   if (process.env.NODE_ENV === 'production') {
     app.set('trust proxy', 1);
   }
+
+  applySecurityHeaders(app);
 
   app.use(cookieParser(process.env.SESSION_SECRET));
 

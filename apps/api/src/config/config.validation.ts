@@ -6,6 +6,7 @@ import {
   IsString,
   validateSync,
 } from 'class-validator';
+import { assertSecretsAreReal } from './secret-strength';
 
 enum NodeEnv {
   Development = 'development',
@@ -61,5 +62,10 @@ export function validate(config: Record<string, unknown>) {
   if (errors.length > 0) {
     throw new Error(errors.toString());
   }
+
+  // Presence is not strength: the checks above are satisfied by the placeholder
+  // values printed in the committed .env.example. See security-audit.md #1.
+  assertSecretsAreReal(config);
+
   return validatedConfig;
 }
