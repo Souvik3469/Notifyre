@@ -51,9 +51,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 24, not 20: sanitize-html is CommonJS but pulls in htmlparser2 v12, which is
+      # ESM-only. The runtime handles that via require(esm) from Node 20.19 on, but Jest
+      # only supports require(esm) from Node 24.9, so on 20 the two suites that import
+      # the email provider fail to load. 24 also matches what Vercel and Render run.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -84,9 +88,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 24, not 20: sanitize-html is CommonJS but pulls in htmlparser2 v12, which is
+      # ESM-only. The runtime handles that via require(esm) from Node 20.19 on, but Jest
+      # only supports require(esm) from Node 24.9, so on 20 the two suites that import
+      # the email provider fail to load. 24 also matches what Vercel and Render run.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
