@@ -9,3 +9,7 @@ coverage
 .DS_Store
 .claude
 notifyre-dev-dump.sql
+
+# Local planning/spec notes — not published
+docs/superpowers/
+.vscode/
