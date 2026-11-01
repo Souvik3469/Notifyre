@@ -2,6 +2,7 @@ import { useStatus } from '@/hooks/use-status'
 import { getErrorMessage } from '@/lib/error-message'
 import type { StatusCheck } from '@/lib/api-types'
 import { Badge, Card } from '@/components/ui'
+import { BUILD_INFO } from '@/lib/build-info'
 
 const CHECK_LABELS: Record<'database' | 'redis', string> = {
   database: 'Database',
@@ -20,6 +21,26 @@ function CheckRow({ name, check }: { name: 'database' | 'redis'; check: StatusCh
           {check.status === 'up' ? 'Operational' : 'Down'}
         </Badge>
       </div>
+    </div>
+  )
+}
+
+function formatUptime(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`
+  const hours = Math.floor(seconds / 3600)
+  if (hours < 24) return `${hours}h`
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`
+}
+
+function BuildRow({ label, version, commit }: { label: string; version: string; commit: string }) {
+  return (
+    <div className="flex items-center justify-between">
+      <span>{label}</span>
+      <span className="font-mono">
+        v{version}
+        {commit !== 'unknown' && ` · ${commit}`}
+      </span>
     </div>
   )
 }
@@ -49,9 +70,18 @@ export function StatusPage() {
               <CheckRow name="redis" check={data.checks.redis} />
             </div>
 
-            <p className="text-xs text-muted-foreground">
-              Last checked {new Date(data.timestamp).toLocaleTimeString()}
-            </p>
+            <div className="space-y-1 border-t border-border pt-4 text-xs text-muted-foreground">
+              <BuildRow label="Dashboard" version={BUILD_INFO.version} commit={BUILD_INFO.commit} />
+              <BuildRow label="API" version={data.build.version} commit={data.build.commit} />
+              <div className="flex items-center justify-between">
+                <span>API uptime</span>
+                <span className="font-mono">{formatUptime(data.build.uptimeSeconds)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Last checked</span>
+                <span className="font-mono">{new Date(data.timestamp).toLocaleTimeString()}</span>
+              </div>
+            </div>
           </>
         )}
       </Card>

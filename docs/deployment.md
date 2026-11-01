@@ -163,7 +163,18 @@ error in the command itself.
 ```bash
 curl https://notifyre-api.onrender.com/v1/status
 # expect {"status":"operational",...}
+
+# Confirm the deploy you just pushed is the one answering:
+curl -s https://notifyre-api.onrender.com/health
+# expect {"status":"ok","version":"1.4.6","commit":"<short SHA>","uptimeSeconds":<small>}
+git rev-parse --short HEAD   # must match "commit"; a low uptime corroborates a fresh boot
 ```
+`/health` touches neither Postgres nor Redis, so it is free to poll and safe to point Render's own
+health check at. For the dashboard, open `/status` and read the two build rows at the bottom, or
+run `window.__NOTIFYRE_BUILD__` in the browser console — Vercel's `VERCEL_GIT_COMMIT_SHA` is frozen
+into the bundle at build time, so a stale cached bundle reports its own old SHA rather than
+misleadingly picking up the new one.
+
 Then in a real browser: sign up on the deployed dashboard → create a project → send a test
 notification via curl using the real API key it gives you → confirm it shows up in the dashboard
 and the widget socket receives it live. Check for console errors and confirm login survives a page

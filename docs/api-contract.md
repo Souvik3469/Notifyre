@@ -705,9 +705,41 @@ Checks whether the shared database and Redis are currently reachable. Added Phas
     "database": { "status": "up", "latencyMs": 4 },
     "redis": { "status": "up", "latencyMs": 1 }
   },
+  "build": {
+    "version": "1.4.6",
+    "commit": "4a00253",
+    "startedAt": "2024-03-28T11:42:10.000Z",
+    "uptimeSeconds": 1070
+  },
   "timestamp": "2024-03-28T12:00:00.000Z"
 }
 ```
 `status` is `"operational"` only if both checks are `"up"`, otherwise `"degraded"`. Never
 project-scoped — there's no per-project status, and nothing here reveals which projects exist or
-what they've sent.
+what they've sent. `build` carries the same payload as `GET /health` (below) so a single call can
+answer both "is it healthy" and "which deploy is answering".
+
+### `GET /health`
+Public — **no authentication required**. Liveness probe and deployed build identity. Added 2026-11-01.
+
+Deliberately touches **neither the database nor Redis**: platform health checks poll this on a short
+interval, and every Redis command is metered on the Upstash free tier, so a dependency check here
+would burn quota continuously. Use `/v1/status` when you want the dependency state.
+
+**Response — 200 OK:**
+```json
+{
+  "status": "ok",
+  "version": "1.4.6",
+  "commit": "4a00253",
+  "startedAt": "2024-03-28T11:42:10.000Z",
+  "uptimeSeconds": 1070
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `version` | `apps/api/package.json` version. Moves only on a deliberate bump, so it cannot by itself tell you whether a given push is live. |
+| `commit` | Short SHA from Render's injected `RENDER_GIT_COMMIT`. **This is the field that proves a deploy landed** — compare it against the SHA you pushed. Reports `unknown` outside Render. |
+| `startedAt` | Process boot time (ISO 8601). |
+| `uptimeSeconds` | Seconds since boot. Resets to ~0 on every redeploy, so a small value corroborates a fresh deploy. |

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRedis } from '@nestjs-modules/ioredis';
 import type Redis from 'ioredis';
 import { prisma } from '@notifyre/database';
+import { BUILD_INFO, uptimeSeconds } from '../../common/build-info';
 
 export interface CheckResult {
   status: 'up' | 'down';
@@ -23,6 +24,7 @@ export class StatusService {
     return {
       status: allUp ? 'operational' : 'degraded',
       checks: { database, redis },
+      build: { ...BUILD_INFO, uptimeSeconds: uptimeSeconds() },
       timestamp: new Date().toISOString(),
     };
   }
