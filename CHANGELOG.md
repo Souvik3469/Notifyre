@@ -7,6 +7,46 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [1.5.0] - 2026-11-01
+
+### Added
+- **Deployed-build identity.** New `GET /health` (public, unauthenticated) reports the running
+  API's `version`, git `commit`, `startedAt` and `uptimeSeconds`; `GET /v1/status` now carries the
+  same block under `build`. The dashboard bakes its own version and commit into the bundle at
+  build time, renders both builds at the foot of `/status`, and exposes them on
+  `window.__NOTIFYRE_BUILD__` for a console check from any page.
+  The **commit** is the load-bearing field, not the version: `package.json` only moves on a
+  deliberate bump, so a push that changes code but not the version previously left no trace
+  anywhere observable — confirming a deploy meant diffing asset hashes by hand. Render injects
+  `RENDER_GIT_COMMIT` and Vercel injects `VERCEL_GIT_COMMIT_SHA`, so both halves can now report
+  the SHA actually serving. Uptime corroborates it, resetting to ~0 on each redeploy.
+- `/health` deliberately touches **neither Postgres nor Redis**. Platform health checks poll on a
+  short interval and every Redis command is metered on the Upstash free tier (see the v1.4.5 and
+  v1.4.6 entries for what that costs when it goes wrong), so a dependency check on the probe route
+  would burn quota continuously for no diagnostic gain. `/v1/status` remains the dependency check.
+
+### Changed
+- **Dashboard UI redesign** (PRs #4, #5): new design tokens and type scale behind a WCAG contrast
+  gate, UI primitives rebuilt on that token system, a rebuilt landing page (new nav, animated
+  fan-out hero, pipeline band, annotated delivery schematic), hand-finished analytics and
+  notifications screens, and a sidebar shell with page headers, empty states and loading
+  skeletons. Accessibility pass on the shell: inert closed drawer, Escape to close, focus restore,
+  and a distinct filtered-empty state.
+- Swagger's version string reads from `apps/api/package.json` instead of a hardcoded `'1.4.6'`
+  that had to be remembered and updated separately — one source of truth, and the drift it
+  invited is now structurally impossible.
+
+### Fixed
+- Dashboard tests crashed under Node 25 with `localStorage.getItem is not a function`. Node 25
+  ships a global `localStorage` that shadows jsdom's implementation but is inert without
+  `--localstorage-file`. The test setup now installs a working in-memory stub when it finds a
+  global that isn't usable.
+
+### Note
+- `packages/mcp` (the MCP server, eight agent tools) shipped during this window but is versioned
+  independently of `@notifyre/api` and `@notifyre/dashboard` and is not covered by this tag. See
+  `docs/mcp.md` and the 2026-10-27 entry in `docs/decision-log.md`.
+
 ## [1.4.6] - 2026-09-20
 
 ### Fixed

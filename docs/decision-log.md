@@ -1985,3 +1985,35 @@ partially delivered and delivered-with-failures results now show each failed ste
 network send caveat no longer claims a retry "cannot send it twice"; the empty-preferences text no
 longer says "all channels"; 404 hints match the exact tool; the derived-key digest is pinned by a
 test. 12 suites / 118 tests.
+
+## 2026-11-01 — "Is it actually deployed?" was unanswerable, so builds now say who they are
+
+Confirming that a push had reached production meant downloading the live JS bundle and diffing it
+against a local build by hand. That worked, but it was slow and it gave a false negative the first
+time: the hashes differed by 29 bytes purely because `VITE_API_URL` is baked in at build time and
+the local build had no such variable, which looked exactly like "the deploy didn't happen."
+
+Fixed by making the deployed artifacts report their own identity — `GET /health` on the API, and a
+build-time constant in the dashboard bundle, both surfaced at the foot of `/status`.
+
+**The version number is not the answer.** It was the obvious first instinct, and it is wrong on
+its own: `package.json` moves only when someone deliberately bumps it, so the common case — a push
+that changes code without a release — leaves the version identical on both sides and proves
+nothing. The git SHA is what actually distinguishes two builds, and both platforms already inject
+it for free (`RENDER_GIT_COMMIT`, `VERCEL_GIT_COMMIT_SHA`). Version is kept because it answers a
+different, also-useful question ("which release line is this"), and uptime is kept because it
+corroborates cheaply — a redeploy resets it to ~0.
+
+**`/health` makes no dependency call, by design.** The tempting move is to have the probe route
+check Postgres and Redis so one URL answers everything. On this stack that is actively harmful:
+health checks are polled on a short interval and every Redis command is metered against Upstash's
+500k free tier — the same tier whose exhaustion caused the 2026-09-18 outage. A probe that pings
+Redis spends quota forever in exchange for information `/v1/status` already provides on demand.
+Splitting them keeps the free thing free.
+
+**Baked in at build time, not read at runtime.** A stale cached bundle therefore reports its own
+old SHA rather than fetching the current one — it tells the truth about itself, which is the whole
+point. A runtime lookup would have made every bundle claim to be the latest.
+
+Also folded in: Swagger's version string now reads from `package.json` rather than a hardcoded
+`'1.4.6'`. Two places holding the same number is precisely the drift this entry is about.

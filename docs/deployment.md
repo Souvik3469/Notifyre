@@ -166,7 +166,7 @@ curl https://notifyre-api.onrender.com/v1/status
 
 # Confirm the deploy you just pushed is the one answering:
 curl -s https://notifyre-api.onrender.com/health
-# expect {"status":"ok","version":"1.4.6","commit":"<short SHA>","uptimeSeconds":<small>}
+# expect {"status":"ok","version":"1.5.0","commit":"<short SHA>","uptimeSeconds":<small>}
 git rev-parse --short HEAD   # must match "commit"; a low uptime corroborates a fresh boot
 ```
 `/health` touches neither Postgres nor Redis, so it is free to poll and safe to point Render's own

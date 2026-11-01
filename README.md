@@ -7,7 +7,7 @@ design artifacts (PRD, system design, DB schema, API contract). For *why* the im
 diverged from those original designs — and when — see
 [`docs/decision-log.md`](docs/decision-log.md). Released version history for `apps/api` +
 `apps/dashboard` (versioned/tagged together) lives in [`CHANGELOG.md`](CHANGELOG.md) — currently
-**v1.4.6**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
+**v1.5.0**; `packages/sdk` is versioned independently (see the CHANGELOG's own header for why).
 
 **Status:** Phases 0–3 are complete and the app is deployed and live (Render + Vercel + Neon +
 Upstash — see the deployment note below). Phase 4 (Launch & Positioning) isn't planned; see the
