@@ -14,7 +14,7 @@ import { extractVariables, renderHtmlPreview, renderVariables } from '@/lib/temp
 import { getErrorMessage } from '@/lib/error-message'
 import { useTheme } from '@/hooks/use-theme'
 import type { CreateTemplateInput } from '@/lib/api-types'
-import { Button, Card, Input, Textarea } from '@/components/ui'
+import { Button, Card, Input, PageHeader, SkeletonRows, Textarea } from '@/components/ui'
 
 const templateFormSchema = z.object({
   name: z.string().min(1, 'Required').max(255),
@@ -160,7 +160,7 @@ export function TemplateFormPage() {
     deleteTemplate.mutate(id, { onSuccess: () => navigate('/templates') })
   }
 
-  if (isEditing && templateQuery.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>
+  if (isEditing && templateQuery.isLoading) return <SkeletonRows rows={5} />
   if (isEditing && templateQuery.isError) {
     return <p className="text-sm text-state-failed">{getErrorMessage(templateQuery.error)}</p>
   }
@@ -174,9 +174,10 @@ export function TemplateFormPage() {
         <ArrowLeft className="h-4 w-4" />
         Back to templates
       </Link>
-      <h1 className="mb-6 text-lg font-semibold text-foreground">
-        {isEditing ? 'Edit template' : 'New template'}
-      </h1>
+      <PageHeader
+        title={isEditing ? 'Edit template' : 'New template'}
+        description="Write the message body once; your backend sends only the data that fills it."
+      />
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
