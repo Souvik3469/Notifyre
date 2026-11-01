@@ -4,8 +4,14 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import { readFileSync } from 'node:fs'
 
+// import.meta.dirname, not __dirname: this package is "type": "module", so the
+// config is ESM and __dirname does not exist in it. Vite's bundled config loader
+// shims it, which is why it worked locally, but the native loader does not — and
+// Vite warns that native is becoming the default.
+const configDir = import.meta.dirname
+
 const { version } = JSON.parse(
-  readFileSync(path.resolve(__dirname, './package.json'), 'utf8'),
+  readFileSync(path.resolve(configDir, './package.json'), 'utf8'),
 ) as { version: string }
 
 // Vercel exposes the deployed SHA as VERCEL_GIT_COMMIT_SHA; local builds have no
@@ -22,7 +28,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(configDir, './src'),
     },
   },
   server: {
