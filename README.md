@@ -647,3 +647,18 @@ packages/
   types/        Shared TypeScript types
   database/     Prisma schema, migrations, seed script
 ```
+
+## License
+
+[AGPL-3.0-only](LICENSE).
+
+The network clause (§13) is the reason for this choice over MIT: Notifyre is a service, so the
+interesting way to use it is to run it for other people over a network rather than to ship a copy.
+Plain GPL would not reach that; AGPL does. Anyone can read, run, self-host, fork and learn from
+this, and offering it as a service to others means offering those users the source.
+
+One thing to flag if that ever matters commercially: `packages/sdk` and `apps/widget` are built to
+be embedded in *someone else's* application, and AGPL is a hostile licence for code in that
+position. Both are `private: true` and unpublished today, so this is theoretical — but publishing
+either to npm would be the moment to relicense that package (MIT or Apache-2.0) rather than ship a
+client library that imposes copyleft on everyone who installs it.

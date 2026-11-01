@@ -7,8 +7,10 @@ source (or a live command run against it), not inferred from documentation. Wher
 checked and ruled out (e.g. `actionUrl` SSRF), it's not listed — this doc only contains things that
 are real, right now.
 
-**Status:** Findings only. Nothing below has been fixed yet — this is the discussion doc before we
-triage and patch. Ordered most → least severe within each tier.
+**Status:** Triaged 2026-11-01, ahead of making the repository public. Every Critical and High
+finding is now addressed except #4, which is partially addressed and explained below rather than
+quietly closed. The Medium and Low tiers are still open and carry no fix. Each finding below is
+marked with its current state. Ordered most → least severe within each tier.
 
 ---
 
@@ -23,7 +25,14 @@ one-line fix direction. Severity is about **real-world impact and ease of exploi
 ## 🔴 Critical
 
 ### 1. The literal placeholder secrets are what's currently loaded
-**Where:** `/Users/mozark/Desktop/Notifyre/.env` (local, gitignored — but read this carefully)
+**Status: FIXED (2026-11-01)** — `config/secret-strength.ts`, wired into the boot validator.
+Production refuses to start if any of the three secrets is the published placeholder or is shorter
+than 32 characters, naming the offending variable and printing the `openssl rand -hex 32` fix.
+Outside production it warns loudly and boots, so a fresh clone still runs `npm run dev` without
+ceremony — a placeholder on localhost is harmless, and for a public repo that friction would buy
+no safety. Verified against the compiled build in both modes.
+
+**Where:** the deployment's own `.env` / platform environment variables (gitignored locally)
 ```
 API_KEY_SECRET=change_me_32_chars_minimum
 JWT_SECRET=change_me_32_chars_minimum
@@ -51,6 +60,16 @@ outright — fail loud, not silent.
 ## 🟠 High
 
 ### 2. Two dependencies with known, unpatched CVEs are in the tree right now
+**Status: FIXED (2026-11-01)**, and the tree had drifted well past what is recorded below — 22
+findings including one critical by the time it was re-run. `react-router-dom` 7.2.0 → 7.18.5
+clears all 10 advisories; `proxy-addr`'s critical is gone; `sanitize-html` ~2.16.0 → ^2.18.1, which
+by then covered three distinct `javascript:`-URI injection paths, not the single one described
+below. Deliberately left: `zod` 3 → 4 (a breaking major across every dashboard form, for a
+memory-exhaustion advisory whose only victim in a client-side validator is the attacker's own tab)
+and build-time transitives via prisma/eslint/vite that never reach a browser or the running server.
+`multer` 2.4.0 is pinned exactly by `@nestjs/platform-express` 11 and will not take an npm
+override; the app registers no file-upload route, so nothing calls it.
+
 **Verified via:** `npm audit --omit=dev` (run just now)
 ```
 14 vulnerabilities (1 moderate, 13 high)
@@ -77,6 +96,13 @@ regression check against the template-sanitization tests afterward, since it's a
 path).
 
 ### 3. "Test mode" keys are not actually sandboxed — they send real email
+**Status: FIXED (2026-11-01)** — `SendPayload` now carries the owning project's `mode` (already
+loaded by the worker, so no extra query), and `EmailProvider.send` returns a sandboxed result
+instead of calling Resend when it is `test`. Validation still runs first, so a test-mode send fails
+on exactly the input a live one would reject — suppressing the send must not become a way to skip
+validation. The in-app channel is untouched: it reaches no external recipient and carries no abuse
+value.
+
 **Where:** `apps/api/src/modules/projects/projects.service.ts` (mode is set once, at project
 creation, and never read again anywhere in the send pipeline), `apps/api/src/providers/email.provider.ts`
 (no mode check before calling Resend).
@@ -95,6 +121,18 @@ live" step with basic verification (confirmed email, maybe a short cooldown) bef
 trigger real external sends — matches how most real email/SMS platforms actually gate this.
 
 ### 4. Email enumeration via signup
+**Status: PARTIALLY ADDRESSED (2026-11-01) — the enumeration itself is still open.** A new
+`EmailRateLimitGuard` buckets signup and login by the email address in the body, independent of
+source IP, which closes distributed credential-stuffing against a single account: an attacker
+cannot spread the cost of attacking one user across a proxy pool.
+
+It does **not** fix enumeration, and the fix direction below is wrong on this point. Building a
+list costs **one request per address**, so no per-address limit can catch it. The only real fix is
+for signup to stop distinguishing a taken address from a free one, and this app logs you straight
+in on signup — returning an identical response either way means returning no session, which breaks
+that flow. That is a product decision about the signup experience, not a guard, so it is recorded
+here as a known, accepted exposure rather than papered over.
+
 **Where:** `apps/api/src/modules/auth/auth.service.ts:35`
 ```ts
 const existing = await prisma.user.findUnique({ where: { email: dto.email } });
@@ -112,6 +150,13 @@ and keep the 409 but rate-limit much harder per-email (not just per-IP) to make 
 enough to be impractical. (a) is the stronger fix.
 
 ### 5. No security-headers middleware at all
+**Status: FIXED (2026-11-01)** — `common/security-headers.ts` applies helmet: CSP, nosniff,
+frame protection and HSTS. `/docs` gets a relaxed script/style policy so Swagger UI can render its
+own inline assets, still with `frame-ancestors 'none'`. The two policies are dispatched
+exclusively rather than layered, because helmet writes the same header names in both and a global
+instance registered after a scoped one silently overwrites the exception. `crossOriginResourcePolicy`
+is widened to cross-origin since the dashboard is served from a different origin than the API.
+
 **Verified via:** `main.ts` has no `helmet` (or equivalent) call; `helmet` isn't in `apps/api/package.json`.
 **Attacker's move:** No `Content-Security-Policy`, no `X-Content-Type-Options: nosniff`, no
 `X-Frame-Options`/`frame-ancestors`, no `Strict-Transport-Security`. This doesn't hand an attacker a
