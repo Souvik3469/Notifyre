@@ -9,7 +9,7 @@ export function NotificationDetailPage() {
   const { data, isLoading, isError, error } = useNotification(id)
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>
-  if (isError) return <p className="text-sm text-red-600">{getErrorMessage(error)}</p>
+  if (isError) return <p className="text-sm text-state-failed">{getErrorMessage(error)}</p>
   if (!data) return null
 
   const failedEntries = data.deliveryTimeline.filter((entry) => entry.errorMessage)
@@ -66,7 +66,7 @@ export function NotificationDetailPage() {
           {failedEntries.map((entry, index) => (
             <p
               key={index}
-              className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-400"
+              className="rounded-[var(--radius-control)] border border-state-failed/35 px-3 py-2 text-sm text-state-failed"
             >
               {entry.channel}: {entry.errorMessage}
             </p>

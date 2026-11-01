@@ -92,7 +92,7 @@ export function ProjectSwitcher() {
         {creating && (
           <form
             onSubmit={handleCreate}
-            className="absolute right-0 top-full z-20 mt-2 w-64 rounded-lg border border-border bg-surface p-3 shadow-lg"
+            className="absolute right-0 top-full z-20 mt-2 w-64 rounded-[var(--radius-panel)] border border-border bg-surface p-3"
           >
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium text-foreground">New project</span>
@@ -106,7 +106,7 @@ export function ProjectSwitcher() {
             </label>
 
             {createProject.isError && (
-              <p className="mt-2 text-sm text-red-600">{getErrorMessage(createProject.error)}</p>
+              <p className="mt-2 text-sm text-state-failed">{getErrorMessage(createProject.error)}</p>
             )}
 
             <div className="mt-3 flex justify-end gap-2">

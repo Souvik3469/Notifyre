@@ -34,7 +34,7 @@ export function StatusPage() {
         <p className="mb-6 text-sm text-muted-foreground">Live system status, refreshed every 10s.</p>
 
         {isLoading && <p className="text-sm text-muted-foreground">Checking…</p>}
-        {isError && <p className="text-sm text-red-600">{getErrorMessage(error)}</p>}
+        {isError && <p className="text-sm text-state-failed">{getErrorMessage(error)}</p>}
 
         {data && (
           <>
