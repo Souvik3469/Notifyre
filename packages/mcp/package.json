@@ -29,5 +29,6 @@
     "testEnvironment": "node",
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$"
-  }
+  },
+  "license": "AGPL-3.0-only"
 }
