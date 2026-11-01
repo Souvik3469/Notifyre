@@ -2017,3 +2017,41 @@ point. A runtime lookup would have made every bundle claim to be the latest.
 
 Also folded in: Swagger's version string now reads from `package.json` rather than a hardcoded
 `'1.4.6'`. Two places holding the same number is precisely the drift this entry is about.
+
+## 2026-11-02 — The landing page learned to teach, and the SDK's default address was a domain that never existed
+
+Two landing sections added (`apps/dashboard/src/routes/landing/`): **Quickstart** (six steps —
+API key, send, bell, preferences, templates, delivery status — each with a working example) and
+**Agents** (the MCP server, shown as an example session of the opt-out case). The page explained
+*what* Notifyre does and *why*; nothing showed *how* to use it, which is the first thing a developer
+looks for on a technical product's page.
+
+**The old code sample was wrong three ways, and nothing tested it.** `code-section.tsx` (deleted)
+showed `new Notifyre({ apiKey })` — the real constructor is `new Notifyre(apiKey, options?)` — left
+out the required `idempotencyKey`, and passed `channels: ['email', 'inapp']`. That last one matters
+most: an explicit `channels` list bypasses preference routing entirely (`routing.service.ts`), so
+the page's only code example taught the one call that contradicts its "preference-aware routing"
+claim. The new spec walks every snippet and fails on a `channels` override, a send without
+`idempotencyKey`, or the wrong constructor shape — the examples are documentation, so they are
+tested like it.
+
+**`api.notifyre.dev` was a Phase 0 placeholder that never got registered** (NXDOMAIN), yet it was
+the built-in default in both the SDK (`DEFAULT_BASE_URL`) and the widget (`DEFAULT_WS_URL`). Anyone
+following the obvious path — construct the client with just a key, or init the widget without
+`wsUrl` — got a DNS failure. Defaults now point at the live API, `https://notifyre-api.onrender.com`.
+`packages/mcp` still requires `NOTIFYRE_BASE_URL` explicitly — see `docs/mcp.md` §config for why
+an agent tool is the one place a silent default is worse than a startup error. The committed widget
+bundle in `apps/dashboard/public/` was rebuilt (only that string changed — confirming it was
+otherwise in sync).
+
+**Gap found, not fixed: email can't be reached while respecting preferences.** New projects get
+`defaultChannels: ['inapp']`, no endpoint can change it, and the only route to email is
+`channels`, which skips preferences. So every quickstart example is in-app only. Fixing it means
+letting a project set its default channels (DTO + Settings UI) — a product change, left for its own
+pass.
+
+**Honesty constraints on the copy**, matching the rest of the page: the agent session is labelled
+"Example"; "Safe to retry" rather than "never double-sends" (derived keys only match within one UTC
+day); "Opt-outs are respected" rather than "can't be bypassed" (not re-enabling a preference is an
+instruction to the agent, not something the server enforces); no GitHub link while the repo isn't
+public.

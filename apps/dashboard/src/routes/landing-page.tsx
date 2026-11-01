@@ -4,7 +4,8 @@ import { PipelineBand } from './landing/pipeline-band'
 import { Schematic } from './landing/schematic'
 import { ProofBand } from './landing/proof-band'
 import { Features } from './landing/features'
-import { CodeSection } from './landing/code-section'
+import { QuickstartSection } from './landing/quickstart-section'
+import { AgentsSection } from './landing/agents-section'
 import { FinalCta, Footer } from './landing/final-cta'
 
 export function LandingPage() {
@@ -16,7 +17,8 @@ export function LandingPage() {
       <Schematic />
       <ProofBand />
       <Features />
-      <CodeSection />
+      <QuickstartSection />
+      <AgentsSection />
       <FinalCta />
       <Footer />
     </div>

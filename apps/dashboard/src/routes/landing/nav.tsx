@@ -37,6 +37,12 @@ export function LandingNav() {
           <a href="#features" className="hover:text-foreground">
             Features
           </a>
+          <a href="#quickstart" className="hover:text-foreground">
+            Quickstart
+          </a>
+          <a href="#agents" className="hover:text-foreground">
+            Agents
+          </a>
           <Link to="/status" className="hover:text-foreground">
             Status
           </Link>
