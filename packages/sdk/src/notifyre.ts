@@ -20,7 +20,7 @@ import type {
   AnalyticsTimeseries,
 } from './types'
 
-const DEFAULT_BASE_URL = 'https://api.notifyre.dev/v1'
+const DEFAULT_BASE_URL = 'https://notifyre-api.onrender.com/v1'
 
 export interface NotifyreOptions {
   baseUrl?: string

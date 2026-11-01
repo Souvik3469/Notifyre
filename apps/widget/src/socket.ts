@@ -1,7 +1,7 @@
 import { io, type Socket } from 'socket.io-client'
 import type { IncomingNotificationEvent, PreferenceEntry } from './types'
 
-const DEFAULT_WS_URL = 'https://api.notifyre.dev'
+const DEFAULT_WS_URL = 'https://notifyre-api.onrender.com'
 const WIDGET_NAMESPACE = '/widget'
 
 export interface SocketHandlers {

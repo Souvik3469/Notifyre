@@ -15,7 +15,7 @@ describe('Notifyre', () => {
     // eslint-disable-next-line no-new
     new Notifyre('nfy_test_x')
     expect(HttpClient).toHaveBeenCalledWith({
-      baseUrl: 'https://api.notifyre.dev/v1',
+      baseUrl: 'https://notifyre-api.onrender.com/v1',
       apiKey: 'nfy_test_x',
     })
   })
