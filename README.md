@@ -54,6 +54,12 @@ versus what got built:
 - **Public status page**: `GET /v1/status` (no auth, same category as `/health`) checks Postgres
   and Redis in parallel and reports `operational`/`degraded`; `/status` in the dashboard polls it
   every 10s and is reachable without connecting a project at all.
+- **Deployed-build identity**: `GET /health` (no auth, no database or Redis call) returns the
+  running API's `version`, git `commit`, `startedAt` and `uptimeSeconds`. The dashboard bakes its
+  own version and commit into the bundle at build time and shows both builds at the bottom of
+  `/status`, so "did my push actually go live?" is answerable without opening a platform dashboard.
+  The commit is the load-bearing field — a version number only moves when it is deliberately
+  bumped. Also on `window.__NOTIFYRE_BUILD__` for a quick console check from any page.
 
 **Real dashboard auth, added pre-deployment (2026-08-18).** The dashboard used to "authenticate" by
 having someone paste a project's raw API key into `localStorage` — the same secret used for the

@@ -70,12 +70,20 @@ export interface StatusCheck {
   latencyMs: number | null
 }
 
+export interface BuildInfo {
+  version: string
+  commit: string
+  startedAt: string
+  uptimeSeconds: number
+}
+
 export interface SystemStatus {
   status: 'operational' | 'degraded'
   checks: {
     database: StatusCheck
     redis: StatusCheck
   }
+  build: BuildInfo
   timestamp: string
 }
 

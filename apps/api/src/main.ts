@@ -5,6 +5,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 import { createGlobalValidationPipe } from './common/global-validation-pipe';
+import { BUILD_INFO } from './common/build-info';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -31,7 +32,7 @@ async function bootstrap() {
   const config = new DocumentBuilder()
     .setTitle('Notifyre API')
     .setDescription('Notification infrastructure as a service')
-    .setVersion('1.4.6')
+    .setVersion(BUILD_INFO.version)
     .addBearerAuth(
       { type: 'apiKey', in: 'header', name: 'Authorization' },
       'api-key',
@@ -51,5 +52,6 @@ async function bootstrap() {
   await app.listen(port);
   console.log(`Notifyre API running on http://localhost:${port}`);
   console.log(`API docs available at http://localhost:${port}/docs`);
+  console.log(`Build ${BUILD_INFO.version} (${BUILD_INFO.commit})`);
 }
 void bootstrap();

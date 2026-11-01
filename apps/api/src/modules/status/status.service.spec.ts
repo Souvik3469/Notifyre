@@ -28,6 +28,17 @@ describe('StatusService', () => {
     expect(typeof result.timestamp).toBe('string');
   });
 
+  it('includes the build identity so a caller can tell which deploy answered', async () => {
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ '?column?': 1 }]);
+    redis.ping.mockResolvedValue('PONG');
+
+    const result = await service.check();
+
+    expect(result.build.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(typeof result.build.commit).toBe('string');
+    expect(result.build.uptimeSeconds).toBeGreaterThanOrEqual(0);
+  });
+
   it('reports degraded when the database check throws', async () => {
     (prisma.$queryRaw as jest.Mock).mockRejectedValue(
       new Error('connection refused'),
