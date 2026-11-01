@@ -224,8 +224,8 @@ surfaced two existing API defects (an explicit idempotency key replayed after 24
 500; the notification list's `status` filter is case-sensitive and matched nothing — worked
 around in the tool). Config + quickstart:
 [`packages/mcp/README.md`](packages/mcp/README.md). Tool reference written for a machine reader:
-[`docs/mcp.md`](docs/mcp.md). The reasoning, including what the design got wrong before it was
-built: `docs/decision-log.md`'s 2026-10-27 entry.
+[`docs/mcp.md`](docs/mcp.md). The design and what it got wrong before it was built:
+[`docs/mcp-design.md`](docs/mcp-design.md), and `docs/decision-log.md`'s 2026-10-27 entry.
 
 ---
 

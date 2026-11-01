@@ -7,7 +7,7 @@
  * drift silently: `index.css` is written from these values.
  *
  * Dark is the canonical rendering. Light is a peer, not an inherit — see
- * docs/superpowers/specs/2026-10-18-notifyre-ui-redesign-design.md.
+ * docs/decision-log.md's 2026-10-18 entry.
  */
 
 export type TokenName =

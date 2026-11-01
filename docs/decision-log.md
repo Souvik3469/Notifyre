@@ -1813,7 +1813,7 @@ consumed the entire allowance in 1.6 days.
 ## 2026-10-27 — An MCP server (`packages/mcp`): eight agent tools, and seven places the design was wrong
 
 New workspace package, `packages/mcp`: a stdio Model Context Protocol server over `@notifyre/sdk`,
-so an LLM agent can drive Notifyre. Design: `docs/superpowers/specs/2026-10-26-notifyre-mcp-server-design.md`.
+so an LLM agent can drive Notifyre. Design: `docs/mcp-design.md`.
 Reference written for a machine reader: `docs/mcp.md`. Branch `feat/mcp-server`, 12 suites / 100
 tests, no changes to `apps/api`, `packages/sdk` or the database.
 
