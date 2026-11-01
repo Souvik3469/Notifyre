@@ -40,9 +40,9 @@ const EMPTY_VALUES: TemplateFormValues = {
   inappActionUrl: '',
 }
 
-const PREVIEW_COLORS = {
-  light: { background: '#ffffff', foreground: '#0f172a' },
-  dark: { background: '#1e293b', foreground: '#f1f5f9' },
+export const PREVIEW_COLORS = {
+  light: { background: '#ffffff', foreground: '#10131a' },
+  dark: { background: '#0b0e13', foreground: '#f2f5f8' },
 }
 
 function buildPreviewDoc(html: string | undefined, sampleValues: Record<string, string>, resolvedTheme: 'light' | 'dark'): string {
@@ -56,7 +56,7 @@ function Field({ label, error, children }: { label: string; error?: string; chil
     <label className="flex flex-col gap-1">
       <span className="text-sm font-medium text-foreground">{label}</span>
       {children}
-      {error && <span className="text-xs text-red-600">{error}</span>}
+      {error && <span className="text-xs text-state-failed">{error}</span>}
     </label>
   )
 }
@@ -162,7 +162,7 @@ export function TemplateFormPage() {
 
   if (isEditing && templateQuery.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>
   if (isEditing && templateQuery.isError) {
-    return <p className="text-sm text-red-600">{getErrorMessage(templateQuery.error)}</p>
+    return <p className="text-sm text-state-failed">{getErrorMessage(templateQuery.error)}</p>
   }
 
   return (
@@ -217,10 +217,10 @@ export function TemplateFormPage() {
           </Field>
 
           {saveMutation.isError && (
-            <p className="text-sm text-red-600">{getErrorMessage(saveMutation.error)}</p>
+            <p className="text-sm text-state-failed">{getErrorMessage(saveMutation.error)}</p>
           )}
           {deleteTemplate.isError && (
-            <p className="text-sm text-red-600">{getErrorMessage(deleteTemplate.error)}</p>
+            <p className="text-sm text-state-failed">{getErrorMessage(deleteTemplate.error)}</p>
           )}
 
           <div className="mt-2 flex items-center gap-3">
@@ -259,7 +259,7 @@ export function TemplateFormPage() {
             <h2 className="mb-2 text-sm font-semibold text-foreground">Preview</h2>
             <Card className="flex flex-col gap-4 p-4">
               <div>
-                <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Email</p>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">Email</p>
                 <p className="text-sm font-medium text-foreground">
                   {renderVariables(values.emailSubject, sampleValues) || '—'}
                 </p>
@@ -275,7 +275,7 @@ export function TemplateFormPage() {
                 )}
               </div>
               <div>
-                <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">In-app</p>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">In-app</p>
                 <p className="text-sm font-medium text-foreground">
                   {renderVariables(values.inappTitle, sampleValues) || '—'}
                 </p>

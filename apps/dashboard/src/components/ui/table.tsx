@@ -3,14 +3,14 @@ import { cn } from '@/lib/cn'
 
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="overflow-hidden overflow-x-auto rounded-lg border border-border bg-surface">
+    <div className="overflow-hidden overflow-x-auto rounded-[var(--radius-panel)] border border-border bg-surface">
       <table className={cn('w-full text-left text-sm', className)} {...props} />
     </div>
   )
 }
 
 export function TableHead({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('border-b border-border bg-muted text-xs uppercase tracking-wide text-muted-foreground', className)} {...props} />
+  return <thead className={cn('border-b border-border bg-muted font-mono text-xs text-muted-foreground', className)} {...props} />
 }
 
 export function TableBody({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {

@@ -52,7 +52,7 @@ export function ProfileMenu() {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-10 mt-2 w-56 rounded-lg border border-border bg-surface p-1 shadow-lg"
+          className="absolute right-0 top-full z-10 mt-2 w-56 rounded-[var(--radius-panel)] border border-border bg-surface p-1"
         >
           <div className="px-3 py-2">
             <p className="truncate text-sm font-medium text-foreground">{user.name}</p>

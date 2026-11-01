@@ -35,7 +35,7 @@ export function CreateProjectPage() {
             <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="My Project" />
           </label>
           {createProject.isError && (
-            <p className="text-sm text-red-600">{getErrorMessage(createProject.error)}</p>
+            <p className="text-sm text-state-failed">{getErrorMessage(createProject.error)}</p>
           )}
           <Button type="submit" disabled={createProject.isPending} className="mt-2">
             {createProject.isPending ? 'Creating…' : 'Create project'}
