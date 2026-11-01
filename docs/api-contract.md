@@ -186,7 +186,7 @@ picks it up automatically with no route-signature changes.
 | 404 | `NOT_FOUND` | Resource doesn't exist or belongs to another project |
 | ~~409~~ | ~~`DUPLICATE`~~ | **Decided against for notifications.** A duplicate `idempotencyKey` returns `202` with `duplicate: true`, not an error — replaying the same request isn't a conflict, the client gets exactly what it asked for. See `POST /v1/notifications` below. |
 | 409 | `CONFLICT` | Still used elsewhere: `DELETE /v1/templates/:id` returns this if the template has been used in notifications |
-| 422 | `UNPROCESSABLE` | Logically invalid (e.g. template not found, no channels enabled) |
+| 422 | `UNPROCESSABLE` | Logically invalid (e.g. template not found, no channels enabled). ⚠️ 2026-10-27: "no channels enabled" is never actually a 422 — channel resolution against the recipient's preferences happens asynchronously in `NotificationWorker`, after the send was already accepted with 202. A recipient who opted out of every eligible channel gets a notification that ends `failed` with an empty delivery timeline instead. On `POST /v1/notifications` the only 422 in practice is `Template not found`. Found while building `packages/mcp` — see `decision-log.md`'s 2026-10-27 entry |
 | 429 | `RATE_LIMITED` | Rate limit exceeded |
 | 500 | `INTERNAL_ERROR` | Server error (never exposes internals) |
 
@@ -223,14 +223,14 @@ Send a notification. Returns immediately (202) — delivery is async.
 |---|---|---|---|
 | `userId` | string | Yes | Developer's user ID (opaque) |
 | `type` | string | Yes | Notification type, e.g. `order.shipped` |
-| `idempotencyKey` | string | Yes | Unique per notification. Same key = returns existing result |
+| `idempotencyKey` | string | Yes | Unique per notification. Same key = returns existing result. ⚠️ 2026-10-27: only for **24 hours** — the dedup lookup is a Redis entry with a 24h TTL, but `notifications` also has a permanent `@@unique([projectId, idempotencyKey])` that nothing catches, so a key replayed after its cache entry expires returns an unhandled `500 INTERNAL_ERROR`, permanently (reproduced locally, see `decision-log.md`'s 2026-10-27 entry). Recommended fix, not yet made: catch Prisma `P2002` in `NotificationsService.send()` and return the existing notification as `duplicate: true`. Until then, never reuse a key |
 | `templateId` | string | No | Use a saved template. Required if no inline content |
 | `data` | object | Yes | Template variables or inline content fields |
 | `data.emailSubject` | string | No | Inline subject (only if no templateId) |
 | `data.emailHtml` | string | No | Inline HTML body (only if no templateId) |
 | `data.inappTitle` | string | No | Inline in-app title (only if no templateId) |
 | `data.inappBody` | string | No | Inline in-app body (only if no templateId) |
-| `channels` | string[] | No | Override routing: `["email", "inapp"]`. Omit to use preference routing |
+| `channels` | string[] | No | Override routing: `["email", "inapp"]`. Omit to use preference routing. ⚠️ the override bypasses the recipient's preferences *entirely* (`routing.service.ts` returns it as-is, frequency included) — which is why `packages/mcp`'s `send_notification` deliberately doesn't expose it |
 | `scheduledAt` | ISO 8601 datetime | No | Deliver at this time instead of immediately (Phase 3). A time already in the past is treated as immediate — not an error. Omit to send now. |
 
 **Response — 202 Accepted:**
@@ -279,11 +279,11 @@ List notifications for the project.
 |---|---|---|---|
 | `userId` | string | — | Filter by end user |
 | `type` | string | — | Filter by notification type |
-| `status` | string | — | Filter: `queued`, `sending`, `delivered`, `failed` |
+| `status` | string | — | Filter: `queued`, `sending`, `delivered`, `failed`. ⚠️ 2026-10-27: these documented lower-case values match nothing — statuses are stored upper case (`DELIVERED`) and the filter is passed to Prisma unchanged, so only `?status=DELIVERED` etc. works, even though every response returns them lower case. Found live while validating `packages/mcp`, whose `list_notifications` now upper-cases the filter as a workaround. Recommended fix, not yet made: `status: query.status.toUpperCase()` in `NotificationsService.findAll()`. `partially_delivered` is also a real status (`delivery.service.ts`), missing from this list |
 | `limit` | number | 50 | Max 100 |
 | `cursor` | string | — | Pagination cursor from previous response |
-| `from` | ISO date | — | Created after |
-| `to` | ISO date | — | Created before |
+| `from` | ISO date | — | Created after. ⚠️ 2026-10-27: not implemented — `notifications.controller.ts`'s `findAll` never reads `from`/`to`, and the SDK's `ListNotificationsQuery` doesn't expose them |
+| `to` | ISO date | — | Created before. ⚠️ not implemented, see `from` |
 
 **Response — 200 OK:**
 ```json

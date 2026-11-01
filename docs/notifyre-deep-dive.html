@@ -164,7 +164,14 @@
   <a class="lvl1" href="#widget">7. apps/widget</a>
   <a class="lvl1" href="#sdk">8. packages/sdk</a>
 
-  <a class="lvl1" href="#journeys">9. End-to-end journeys</a>
+  <a class="lvl1" href="#mcp">9. packages/mcp — agent interface</a>
+  <a class="lvl3" href="#mcp-why">Why build one</a>
+  <a class="lvl3" href="#mcp-tools">The eight tools</a>
+  <a class="lvl3" href="#mcp-decisions">Four adapter decisions</a>
+  <a class="lvl3" href="#mcp-idempotency">Derived idempotency key</a>
+  <a class="lvl3" href="#mcp-wrong">Seven spec errors</a>
+
+  <a class="lvl1" href="#journeys">10. End-to-end journeys</a>
   <a class="lvl3" href="#j-onboarding">Developer onboarding</a>
   <a class="lvl3" href="#j-email">Send → email</a>
   <a class="lvl3" href="#j-inapp">Send → in-app / WS</a>
@@ -173,9 +180,13 @@
   <a class="lvl3" href="#j-dashboarduser">Dashboard user flow</a>
   <a class="lvl3" href="#j-edges">Edge case catalog</a>
 
-  <a class="lvl1" href="#gotchas">10. Fragile points &amp; gotchas</a>
-  <a class="lvl1" href="#interview">11. Interview Q&amp;A prompts</a>
-  <a class="lvl1" href="#glossary">12. Glossary &amp; reference</a>
+  <a class="lvl1" href="#incidents">11. Production incidents</a>
+  <a class="lvl3" href="#inc-quota">Upstash quota exhaustion</a>
+  <a class="lvl3" href="#inc-outage">The 12.5-day outage</a>
+
+  <a class="lvl1" href="#gotchas">12. Fragile points &amp; gotchas</a>
+  <a class="lvl1" href="#interview">13. Interview Q&amp;A prompts</a>
+  <a class="lvl1" href="#glossary">14. Glossary &amp; reference</a>
 </nav>
 
 <main>
@@ -203,6 +214,7 @@
 <tr><td><code>apps/widget</code></td><td>Vanilla TypeScript, esbuild</td><td>Embeddable real-time bell, &lt;16KB gzipped, zero deps</td></tr>
 <tr><td><code>packages/sdk</code></td><td>TypeScript, fetch</td><td>Node.js client wrapping the REST API, published-shape package</td></tr>
 <tr><td><code>packages/types</code></td><td>TypeScript</td><td>Shared enums + BullMQ job payload types</td></tr>
+<tr><td><code>packages/mcp</code></td><td>TypeScript + MCP SDK</td><td>stdio Model Context Protocol server over <code>@notifyre/sdk</code> — eight agent tools (§9)</td></tr>
 <tr><td><code>packages/database</code></td><td>Prisma</td><td>Single schema, migrations, one shared client singleton</td></tr>
 </table>
 
@@ -915,11 +927,69 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 
 <p><code>buildUrl()</code> is a hand-rolled string concatenation, deliberately <em>not</em> <code>new URL(path, base)</code> — with a code comment explaining why: WHATWG relative-URL resolution silently drops the base path's trailing segment when the given path starts with <code>/</code> (e.g. <code>new URL('/notifications', 'https://api.x.com/v1')</code> resolves to <code>https://api.x.com/notifications</code>, silently dropping <code>/v1</code>). A subtle browser-API footgun, correctly avoided.</p>
 
+<hr class="sep" id="mcp">
+<h2>9. packages/mcp — The Agent Interface</h2>
+<p>A stdio <strong>Model Context Protocol</strong> server over <code>@notifyre/sdk</code>, so an LLM client (Claude Desktop, Claude Code, anything MCP-speaking) can drive Notifyre. Added 2026-10-27 on <code>feat/mcp-server</code>. 12 suites / 100 tests. <strong>No changes to <code>apps/api</code>, <code>packages/sdk</code> or the database</strong> — API changes were an explicit non-goal, which is why the defects it uncovered are documented rather than fixed.</p>
+<p>Transport is stdio only. No HTTP transport, no MCP Resources, no MCP Prompts. Full reference, written for a machine reader: <code>docs/mcp.md</code>.</p>
+
+<h3 id="mcp-why">9.1 — Why build one</h3>
+<p>The API surface already reads like agent tool calls: "tell this user their build finished", "did that land?", "what has this user opted out of?". Notification sending is close to a canonical agent tool — an agent doing work on someone's behalf routinely needs to tell a human about it.</p>
+<p>The better reason is that an MCP server forces four questions a human-facing REST API never asks: <strong>which endpoints must not become tools</strong>, what error text looks like when a <em>model</em> reads it, how idempotency works when the caller retries blind, and what documentation looks like with no implied context. Those answers are the deliverable. Eight thin wrappers would not have been.</p>
+
+<h3 id="mcp-tools">9.2 — The eight tools</h3>
+<table>
+<tr><th>Tool</th><th>Note</th></tr>
+<tr><td><code>send_notification</code></td><td><strong>No <code>channels</code> input</strong> — a call that passes one is rejected</td></tr>
+<tr><td><code>get_notification</code></td><td>Status + delivery timeline. Carries the opt-out policy text</td></tr>
+<tr><td><code>list_notifications</code></td><td>Status filter upper-cased as a workaround; ⚠️ no date range</td></tr>
+<tr><td><code>get_user_preferences</code></td><td></td></tr>
+<tr><td><code>update_user_preferences</code></td><td>Patch semantics, not replace</td></tr>
+<tr><td><code>list_templates</code></td><td>Returns no body</td></tr>
+<tr><td><code>get_template</code></td><td>Exists <em>because</em> <code>list_templates</code> has no body — an agent needs the <code>variables</code> list</td></tr>
+<tr><td><code>get_analytics_overview</code></td><td></td></tr>
+</table>
+<p>Deliberately <strong>not</strong> exposed, each with a reason in <code>docs/mcp.md</code> §8: API-key CRUD and project creation (already unreachable — removed from the SDK on 2026-08-18 when those routes became session-only), widget token minting (credential issuance), template writes (project configuration, not the agent's task), analytics timeseries (charting data), <code>/v1/auth</code> (session auth), and <code>projects.getCurrent</code> (a human debugging question, moved to troubleshooting).</p>
+
+<h3 id="mcp-decisions">9.3 — Four decisions the raw API does not make</h3>
+<p><strong>1. Errors are instructions.</strong> <code>src/errors.ts</code> turns every <code>NotifyreApiError</code> into what happened, why, and what to do next, with retryable-vs-terminal stated <em>in prose</em> — deliberately not a second structured field that could disagree with the text. 401 says stop and fix <code>NOTIFYRE_API_KEY</code>. 404 says "does not exist <em>or</em> belongs to another project". 422 splits on the message: template-not-found is recoverable (call <code>list_templates</code>), anything else is terminal. Unknown errors split on status — 4xx rejected, 0/5xx outcome unknown. API keys are redacted from any server message.</p>
+<p><strong>2. Retries are safe by default.</strong> See 9.4.</p>
+<p><strong>3. An agent cannot force a send past an opt-out.</strong> This part is <em>enforced</em>: <code>send_notification</code> has no <code>channels</code> input, because <code>routing.service.ts</code> returns an override as-is, skipping preference <em>and</em> frequency resolution entirely — a one-field way to defeat an opt-out. The rest is <em>instructed, not enforced</em>: the descriptions tell the agent never to use <code>update_user_preferences</code> to re-enable a channel to get a message through, and never to switch <code>type</code> or <code>userId</code> to sidestep a rule. Cost of the enforcement: an agent cannot ask for "email only".</p>
+<p><strong>4. Results never overclaim.</strong> A successful send is reported as <em>accepted for delivery</em>, never as delivered, and nothing in any description invites polling — the API is rate limited at 100 req/min per project.</p>
+
+<h3 id="mcp-idempotency">9.4 — The derived idempotency key</h3>
+<p>The API requires <code>idempotencyKey</code>. A model will not reliably invent a stable one, and a fresh random key on retry notifies a human twice. So the tool makes it optional and derives it:</p>
+<pre><code>mcp-sha256( canonical JSON of {
+  userId, type, templateId, data, scheduledAt, utcDay
+} )                      // keys sorted recursively — data key order is irrelevant
+</code></pre>
+<p>The <strong>UTC day</strong> is in the hash for a specific reason. The Redis dedup entry has a 24h TTL but the DB constraint <code>@@unique([projectId, idempotencyKey])</code> is permanent, and nothing catches Prisma <code>P2002</code>. A pure content hash would therefore turn every repeated identical send — a daily reminder — into a permanent 500 from day two. Including the day means identical same-day retries dedup, an identical send tomorrow goes out, and <strong>a derived key can never outlive its own dedup cache entry</strong>.</p>
+<div class="box warn">
+<span class="tag">Known cost</span>
+<p>A retry that straddles UTC midnight can send twice. Accepted as strictly better than the alternative, which made recurring sends permanently fail.</p>
+</div>
+
+<h3 id="mcp-wrong">9.5 — Seven places the design document was wrong</h3>
+<p>Each was a claim in the spec that turned out false when the code it described was actually read. <strong>None was found by a test.</strong></p>
+<details><summary>The full list, with how each was caught</summary><div class="inner">
+<p><strong>1. The preference merge.</strong> The first draft specified read-merge-write on the premise that <code>PUT /v1/preferences/:userId</code> replaces the whole list. Reading <code>PreferencesService.upsertMany()</code> showed one <code>upsert</code> per submitted row in a transaction and no deletes — the API is <em>already</em> a patch. The merge was removed rather than shipped as defensive code justified by a false claim.</p>
+<p><strong>2. 422 for "no channels enabled".</strong> The spec's most important error string was keyed to a status the API never returns for this case. The only 422 on send is <code>Template not found</code>; channel resolution happens in <code>NotificationWorker</code> <em>after</em> the 202, marking the notification <code>FAILED</code> with no delivery logs. The do-not-re-enable policy moved to <code>get_notification</code>, keyed on status <code>failed</code> + empty timeline.</p>
+<p><strong>3. The <code>channels</code> override bypasses preferences.</strong> The plan listed it as a send input. It is a one-field opt-out defeat. Not exposed.</p>
+<p><strong>4. Missing template variables "fail at render time".</strong> <code>template.renderer.ts</code> renders an unknown variable as an empty string, silently. The spec's rationale for <code>get_template</code> was right for the wrong reason. Verified live: a send missing a variable reached <code>delivered</code> with no error.</p>
+<p><strong>5. The dedup window is 24h; the constraint is forever.</strong> Reproduced live by deleting the <code>nfy:dedup:*</code> key and replaying: three 500s. An existing API defect, annotated in <code>api-contract.md</code>, deliberately not fixed here. Recommended fix: catch <code>P2002</code> in <code>NotificationsService.send()</code> and return the existing notification as <code>duplicate: true</code>.</p>
+<p><strong>6. "Check again shortly" is a polling trap.</strong> An early ruling had <code>get_notification</code>'s <code>queued</code> text tell the model to check back. But a notification whose channels were all deferred to a digest stays <code>QUEUED</code> permanently. That text would have had a model poll forever against a 100/min limit — <em>the same tight-loop-against-a-metered-dependency shape as the 2026-09-18 outage</em>. The text now names the three meanings of <code>queued</code> and says check at most once more.</p>
+<p><strong>7. Email needs <code>data.email</code>.</strong> <code>email.provider.ts</code> takes the recipient from there; the spec never mentioned it, so a model following the spec would send emails that fail later.</p>
+</div></details>
+
+<div class="box interview">
+<span class="tag">Interview angle</span>
+<p>"Tell me about a design document that turned out wrong" is the question this section answers, and it is a strong answer because the pattern is consistent: every error was caught by reading the code the spec described, not by testing. The preference-merge one is the best single example — the spec called for defensive code premised on a false claim about the API's own behaviour. Shipping it would have looked careful and been noise.</p>
+</div>
+
 <hr class="sep" id="journeys">
-<h2>9. End-to-End User Journeys</h2>
+<h2>10. End-to-End User Journeys</h2>
 <p>Every arrow below is a real function call traced through the actual code, not a paraphrase.</p>
 
-<h3 id="j-onboarding">9.1 — Developer onboarding, start to first notification</h3>
+<h3 id="j-onboarding">10.1 — Developer onboarding, start to first notification</h3>
 <div class="flow vertical">
 <div class="step"><span class="n">1</span> Visits dashboard, no session → lands on the public landing page at <code>/</code> (⚠️ 2026-08-30: previously redirected straight to <code>/login</code> — <code>/</code> is now its own top-level route rendering <code>LandingPage</code>; ⚠️ 2026-08-31: renders unconditionally, even for an already-logged-in visitor, who instead sees "Go to dashboard" CTAs in place of "Log in"/"Get started" — see §6's gotcha box for why the original logged-in-redirects-away version had to be reversed) → clicks "Get started" / "Log in" → <code>/login</code> → optionally "Continue with Google" instead of email/password (⚠️ added 2026-08-30, see §2's <code>modules/auth/</code> table)</div>
 <div class="arrow">↓</div>
@@ -932,7 +1002,7 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 <div class="step"><span class="n">5</span> Developer copies the key into their backend, installs the SDK, calls <code>client.notifications.send(...)</code></div>
 </div>
 
-<h3 id="j-email">9.2 — Send → delivered via email</h3>
+<h3 id="j-email">10.2 — Send → delivered via email</h3>
 <div class="flow vertical">
 <div class="step"><span class="n">1</span> <code>ApiKeyOrSessionGuard</code> resolves project → <code>RateLimitGuard</code> checks 100/min → DTO validated</div>
 <div class="arrow">↓</div>
@@ -947,7 +1017,7 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 <div class="step"><span class="n">6</span> Logs <code>DELIVERED</code> (or <code>FAILED</code>, uncaught, no retry) → <code>resolveNotificationStatus</code> → final status written</div>
 </div>
 
-<h3 id="j-inapp">9.3 — Send → in-app, live in a connected browser</h3>
+<h3 id="j-inapp">10.3 — Send → in-app, live in a connected browser</h3>
 <div class="flow vertical">
 <div class="step"><span class="n">Pre</span> Widget already connected: <code>POST /v1/widget/token</code> minted server-side → <code>socket.io-client</code> connects <code>/widget</code> with <code>{auth:{token}}</code> → JWT verified → socket joins <code>room:{userId}</code></div>
 <div class="arrow">↓</div>
@@ -962,10 +1032,10 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 <div class="step"><span class="n">8</span> User clicks it → optimistic local <code>markRead</code> → <code>emitMarkRead</code> → server <code>updateMany</code> (scoped, no-ops if spoofed) → ack</div>
 </div>
 
-<h3 id="j-scheduled">9.4 — Scheduled / delayed send</h3>
+<h3 id="j-scheduled">10.4 — Scheduled / delayed send</h3>
 <p><code>scheduledAt</code> a future ISO timestamp → <code>delayMs = Math.max(0, target - now)</code> → BullMQ holds the job in its delayed set, invisible to any worker, until the delay elapses — the job payload itself carries <em>no</em> <code>scheduledAt</code> field; only the <code>Notification</code> row does. Once the delay passes, processing is identical to the happy path, unaware it was ever delayed. A past/omitted <code>scheduledAt</code> clamps to <code>delayMs=0</code> — immediate send, per the DTO's own documented semantics.</p>
 
-<h3 id="j-digest">9.5 — Digest batching, full trace</h3>
+<h3 id="j-digest">10.5 — Digest batching, full trace</h3>
 <div class="flow vertical">
 <div class="step"><span class="n">1</span> Preference: <code>(type='order.shipped', channel='inapp', frequency='DIGEST')</code></div>
 <div class="arrow">↓</div>
@@ -980,11 +1050,11 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 <div class="step"><span class="n">6</span> Summary re-enters <code>NotificationWorker</code> → <code>channelsOverride</code> forces immediate send → same in-app flow as 9.3 → one WebSocket push, one <code>DELIVERED</code> log against the <em>new</em> notification's ID</div>
 </div>
 
-<h3 id="j-dashboarduser">9.6 — Dashboard user: template + preference management</h3>
+<h3 id="j-dashboarduser">10.6 — Dashboard user: template + preference management</h3>
 <p><strong>Template</strong>: types <code>{{customerName}}</code> into the subject → <code>extractVariables()</code> live-updates the preview panel → submits → zod validates <code>name</code>/<code>type</code> non-empty → <code>toPayload()</code> drops any fully-blank channel section → <code>POST/PUT /v1/templates</code> → cache invalidated → redirected to the list, which now shows the new row.</p>
 <p><strong>Preferences</strong>: enters a userId, clicks Load → <code>GET /v1/preferences/:userId</code> → empty table → adds a row, sets frequency to Digest → clicks Save → blank rows filtered client-side → <code>PUT /v1/preferences/:userId {preferences:[...]}</code> → cache invalidated → table re-syncs from the server's own persisted echo, not the optimistic local state — proving durability, not just a plausible-looking UI.</p>
 
-<h3 id="j-edges">9.7 — Edge-case catalog (all confirmed in the real code)</h3>
+<h3 id="j-edges">10.7 — Edge-case catalog (all confirmed in the real code)</h3>
 <table>
 <tr><th>Trigger</th><th>Actual behavior</th></tr>
 <tr><td>Duplicate <code>idempotencyKey</code> within 24h</td><td>Cache hit → returns the existing notification with <code>duplicate:true</code>, no new row/job. Concurrent near-simultaneous duplicates can both miss the cache → second DB insert throws an uncaught unique-constraint error → <code>500</code>, not a clean duplicate response.</td></tr>
@@ -999,8 +1069,76 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 <tr><td>Unrecognized query param on any GET route</td><td><code>forbidNonWhitelisted:true</code> turns it into a hard <code>400 VALIDATION_ERROR</code>, not a silent strip.</td></tr>
 </table>
 
+<hr class="sep" id="incidents">
+<h2>11. Production Incidents</h2>
+<p>Two real incidents, nine days apart, on a service with two users and effectively zero traffic. Both were diagnosed by <strong>measurement rather than inference</strong>, and the second found a genuine bug in BullMQ's retry path.</p>
+
+<h3 id="inc-quota">11.1 — Upstash free tier exhausted by idle polling (2026-09-11)</h3>
+<p><strong>Symptom:</strong> Upstash emailed that the 500,000 commands/month limit was gone. Two users, both the developer's own, no real traffic. So the commands were not coming from users — something was polling.</p>
+<p><strong>Measured, not guessed.</strong> Ran the API against local Docker Redis, issued <strong>zero</strong> HTTP requests for 60 seconds, read <code>INFO commandstats</code>:</p>
+<pre><code>bzpopmin 24   zrangebyscore 24   zrange 24   zpopmin 24   rpoplpush 24
+hmget 24      del 24             evalsha 28   (+ six others at 4 each)
+-> 220 commands/minute, at complete idle
+</code></pre>
+<div class="box warn">
+<span class="tag">Red herring worth keeping</span>
+<p>The same dump showed <code>ping 12</code>. That is <strong>not the app</strong> — it is <code>docker-compose.yml</code>'s own Redis healthcheck (<code>interval: 5s</code>), which does not exist in production. Attributing it to the app would have inflated the estimate by ~518k/month on its own. Confirmed via <code>CLIENT LIST</code>: the ioredis connection that last ran <code>ping</code> showed <code>idle=204s</code>, so it plainly was not pinging on a timer.</p>
+</div>
+<p><strong>Root cause: BullMQ's default worker polling, doubled.</strong> Two <code>@Processor</code> workers run in the same always-on service (<code>NODE_ROLE</code> has never gated anything). BullMQ 5 defaults are <code>drainDelay: 5</code> — an idle worker re-issues its blocking <code>BZPOPMIN</code> every five seconds — and <code>stalledInterval: 30000</code>. Each idle cycle costs ~8.5 commands:</p>
+<pre><code>2 workers x 12 cycles/min x 8.5 = 220/min = ~9.5M commands/month
+                                   against a 500k budget = ~19x over
+</code></pre>
+<p><strong>UptimeRobot's actual role.</strong> The 10-minute <code>GET /v1/status</code> ping is <em>not</em> the direct cost — it does one <code>redis.ping()</code>, and Upstash explicitly excludes <code>PING</code> from billed commands. Its contribution is indirect and much larger: by keeping the Render instance from idling out, it guarantees the two workers poll 24/7 and never pause. <strong>The keep-alive strategy is what converts idle polling into a continuous monthly bill.</strong></p>
+<p><strong>Fix</strong> (<code>workers/worker-tuning.ts</code>): <code>drainDelay: 120</code>, <code>stalledInterval: 300_000</code>. Re-measured the same way: 8.0 commands/minute, a 27x reduction.</p>
+<p><strong>The obvious objection, verified rather than assumed.</strong> A worker blocked for 120s would seem to sit on a newly-enqueued job for up to two minutes. It does not — enqueueing writes the queue's marker key, which returns the blocked <code>BZPOPMIN</code> immediately. Measured end-to-end with a worker deliberately left in a 120s block: <strong>0.20s and 0.32s</strong>. <code>drainDelay</code> only bounds how long an <em>idle</em> worker waits before asking again when nothing arrived.</p>
+
+<h3 id="inc-outage">11.2 — Production outage (2026-09-18 → 2026-10-01), 12.5 days down</h3>
+<p><strong>Impact:</strong> <code>notifyre-api</code> suspended by Render after burning <strong>36.75 GB against a 5 GB/month</strong> free allowance. API fully down. No user data lost or exposed. <strong>Zero user traffic involved at any point.</strong></p>
+<table>
+<tr><th>When</th><th>What</th></tr>
+<tr><td>2026-09-11</td><td>Quota root-caused. Fix committed as v1.4.5 — <strong>never pushed</strong></td></tr>
+<tr><td>~09-16 evening</td><td>Upstash starts rejecting: <code>ERR max requests limit exceeded</code>. Bandwidth jumps from ~0 to a flat ~900 MB/hour</td></tr>
+<tr><td>09-16 → 09-18</td><td>~44 hours sustained. No deploy in the window — the trigger was external, not a code change</td></tr>
+<tr><td>09-18 18:07</td><td>Render suspends: "Suspended by Monthly Quota Exceeded"</td></tr>
+</table>
+<p><strong>Stage 1</strong> was the already-known quota exhaustion. <strong>Stage 2 is the real bug.</strong></p>
+<p>Crucially, Upstash did <strong>not</strong> refuse connections. It accepted them and replied with a <code>ReplyError</code>. The socket stayed healthy; individual commands failed. That distinction is the whole incident, because of this in BullMQ's <code>worker.js</code> (<code>retryIfFailed</code>, v5.81.3):</p>
+<pre><code>catch (err) {
+  if (isNotConnectionError(err)) {
+    this.emit('error', err);
+    if (opts.onlyEmitError) return;   // &lt;- returns immediately. NO delay.
+  } else {
+    await this.delay(opts.delayInMs);  // &lt;- the 15s backoff lives ONLY here
+  }
+}
+</code></pre>
+<p><code>isNotConnectionError()</code> returns <code>false</code> only for <code>ConnectionClosedError</code> and <code>ECONNREFUSED</code>. A quota <code>ReplyError</code> is neither, so it takes the top branch — and the main loop calls this with <code>onlyEmitError: true</code>. The worker therefore re-issued the rejected <code>evalsha</code> <strong>as fast as the network allowed, forever</strong>. The 15-second backoff exists, and applies only to the case that was not happening.</p>
+<p>Render and Upstash are both in Singapore (~2ms RTT), so each rejected round-trip — an <code>evalsha</code> carrying a SHA plus 11 key names, ~500 bytes out and ~150 back — completed almost instantly. That is the ~900 MB/hour plateau.</p>
+<p><strong>Reproduced rather than inferred:</strong> a Redis ACL user that connects normally but is denied <code>evalsha</code>/<code>eval</code> produces the same class of failure. Measured <strong>768 errors/second</strong>. Notably this was measured <em>with</em> v1.4.5's <code>drainDelay: 120</code> already applied, proving the two problems are independent — tuning stops you reaching the quota, but does nothing to bound the loop once any persistent command error occurs, because an erroring worker never reaches the blocking wait at all.</p>
+
+<h4>Fixes</h4>
+<p><strong>1. <code>workers/worker-circuit-breaker.ts</code> (new).</strong> Each worker feeds its BullMQ <code>'error'</code> events to a breaker: 20+ errors within 10s pauses that worker via <code>pause(true)</code> — <em>local state only, issuing no Redis commands, which matters precisely when Redis is the broken thing</em> — then resumes on exponential backoff (30s, doubling, capped at 5 min), resetting after 60s of quiet. Measured against the same reproduction: <strong>768 errors/sec → 0.03/sec, a ~23,000x reduction</strong>. Healthy operation is unaffected; jobs still deliver in 0.04–0.33s and the breaker never trips.</p>
+<p><strong>2. Tuning tightened:</strong> <code>drainDelay</code> 120s → 300s, <code>stalledInterval</code> 5min → 15min. The 346k/month projection from 09-11 was itself wrong — the measurement window was too short to include the 5-minute stalled scan, and the real figure was ~487k, i.e. <strong>97% of the quota</strong>. Sitting at 97% is what let the tier exhaust again.</p>
+<p><strong>3. Loud logging.</strong> The breaker logs <code>Circuit breaker OPEN for queue "..."</code> with the failing error. During the actual incident nothing in the logs said "I am in a retry storm".</p>
+
+<h4>Containment while suspended</h4>
+<p>Nothing can be deployed to a suspended service, so the only lever was removing what keeps it awake: <strong>the UptimeRobot monitor was paused.</strong> A Render free instance spins down after ~15 minutes with no inbound request, and a spun-down service runs no workers at all. Had the service resumed on the old code, the retry storm could only have run ~15 minutes at a time instead of indefinitely — the same lever that caused the incident, used in reverse to contain it.</p>
+
+<h4>Why it was not caught earlier</h4>
+<ul>
+<li><strong>The v1.4.5 fix was committed but never pushed.</strong> Production ran the old settings for nine more days. A fix that is not deployed is not a fix.</li>
+<li><strong>No monitoring.</strong> Both stages were discovered only because a third party sent an email. There is still no alerting on Redis command rate, bandwidth, or worker error rate.</li>
+<li><strong>The failure mode is invisible by construction</strong> — no user-facing errors, no slow requests, no crash. Just a quiet machine loop.</li>
+</ul>
+
+<div class="box interview">
+<span class="tag">Interview angle — the strongest story in this project</span>
+<p>Lead with the measurement, not the fix. The structure that lands is: symptom with no obvious cause → measured at idle → found a red herring and ruled it out → root cause in a library's source → reproduced the failure deliberately with a Redis ACL user → bounded it → measured the improvement.</p>
+<p>The generalisable lesson, now a standing rule in the repo's coding guidelines: <strong>any retry against an external service needs a bounded backoff, and "the connection is fine but every command fails" must be handled as its own case.</strong> Most retry logic — BullMQ's included — backs off only on <em>connection</em> failure, which silently omits quota exhaustion, permission errors and server-side rejection: exactly the cases that persist rather than resolve. On a metered free tier an unbounded retry loop is not a performance nuisance; it is a billing event that can take the service down via an unrelated provider.</p>
+</div>
+
 <hr class="sep" id="gotchas">
-<h2>10. Fragile Points &amp; Gotchas — Master List</h2>
+<h2>12. Fragile Points &amp; Gotchas — Master List</h2>
 <p>Every amber/red box from above, in one place, ranked roughly by how likely each is to actually bite in production:</p>
 <ol>
 <li><strong>Provider failures don't trigger BullMQ retries.</strong> <code>attempts:3</code> only guards infrastructure failures; a Resend rejection is logged <code>FAILED</code> on the first and only attempt.</li>
@@ -1016,7 +1154,7 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 </ol>
 
 <hr class="sep" id="interview">
-<h2>11. Interview Q&amp;A Prompts</h2>
+<h2>13. Interview Q&amp;A Prompts</h2>
 <p>Questions this codebase is genuinely well-suited to answer well, with the honest answer already worked out above:</p>
 
 <details><summary>"Walk me through what happens when a notification send fails."</summary><div class="inner">
@@ -1046,7 +1184,7 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 </div></details>
 
 <hr class="sep" id="glossary">
-<h2>12. Glossary &amp; Quick Reference</h2>
+<h2>14. Glossary &amp; Quick Reference</h2>
 
 <div class="grid2">
 <div>
