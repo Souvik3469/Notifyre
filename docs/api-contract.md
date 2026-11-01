@@ -1,7 +1,9 @@
 # API Contract — Notifyre
 
 **Version:** v1
-**Base URL:** `https://api.notifyre.dev/v1` (locally: `http://localhost:3001/v1`)
+**Base URL:** `https://notifyre-api.onrender.com/v1` (locally: `http://localhost:3001/v1`)
+> ⚠️ 2026-11-02: was `https://api.notifyre.dev/v1`, a Phase 0 placeholder that was never registered
+> (NXDOMAIN) — the deployment has no custom domain (see `deployment.md`).
 **Auth:** two mechanisms — `Authorization: Bearer <api_key>` and an httpOnly session cookie (see
 Authentication below) — never both trusted on a single request. Projects/API-key management
 (dashboard-only) accepts session auth exclusively; Notifications/Templates/Preferences/Analytics
@@ -668,7 +670,8 @@ Auth: API key (server-side call from developer's backend).
 
 ## WebSocket Events (Socket.io)
 
-**Connection:** `wss://api.notifyre.dev` (locally: `ws://localhost:3001`)
+**Connection:** `wss://notifyre-api.onrender.com` (locally: `ws://localhost:3001`) — ⚠️ was
+`wss://api.notifyre.dev` until 2026-11-02, never a real host
 **Namespace:** `/widget` — e.g. `io('http://localhost:3001/widget', { auth: { token } })`
 **Auth:** `{ auth: { token: "<widgetToken>" } }`
 

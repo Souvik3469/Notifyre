@@ -36,7 +36,7 @@ describe('connectSocket', () => {
       onPreferences: jest.fn(),
     })
 
-    expect(ioMock).toHaveBeenCalledWith('https://api.notifyre.dev/widget', { auth: { token: 'jwt-token' } })
+    expect(ioMock).toHaveBeenCalledWith('https://notifyre-api.onrender.com/widget', { auth: { token: 'jwt-token' } })
   })
 
   it('forwards a "notification" event to onNotification', () => {

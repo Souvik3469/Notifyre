@@ -96,9 +96,11 @@ defaults.
 | `NOTIFYRE_BASE_URL` | yes | absolute URL including `/v1` | `http://localhost:3001/v1` |
 
 The local API listens on port **3001** (3000 is the dashboard). The base URL is deliberately not
-defaulted: the SDK's built-in default (`https://api.notifyre.dev/v1`) is a host that does not exist,
-and defaulting to the author's production deployment would silently point a stranger at someone
-else's project.
+defaulted here, even though the SDK's own default is now the hosted API
+(`https://notifyre-api.onrender.com/v1`, since 2026-11-02 — before that it was `api.notifyre.dev`, a
+host that never existed): this server is mostly run against a local or self-hosted stack, and
+silently falling back to the hosted one would make a misconfigured agent fail with a confusing
+`401` from somebody else's server instead of a clear startup error naming the missing variable.
 
 Missing or malformed configuration fails at startup (exit code 1, nothing on stdout) with every
 problem listed on stderr, e.g.:
