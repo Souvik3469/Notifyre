@@ -69,7 +69,10 @@ and `ApiKeyOrSessionGuard` (Notifications/Templates/Preferences/Analytics accept
 or a session, never both on one route). `GuardsModule` (`@Global()`) exists purely so these guards
 can be real DI providers, since a guard injecting another guard needs standard Nest DI. Also not
 shown: `StatusModule` (`GET /v1/status`, Phase 3 2026-08-17) — a public, unauthenticated route
-checking Postgres + Redis in parallel, in the same "no project scope" category as `/health`.
+checking Postgres + Redis in parallel, in the same "no project scope" category as `GET /health`
+(added 2026-11-01, same module). `/health` reports the running build's version, git commit and
+uptime and deliberately calls neither Postgres nor Redis, so platform probes can poll it without
+spending metered Upstash commands; `/v1/status` carries the same block under `build`.
 
 ---
 

@@ -706,7 +706,7 @@ Checks whether the shared database and Redis are currently reachable. Added Phas
     "redis": { "status": "up", "latencyMs": 1 }
   },
   "build": {
-    "version": "1.4.6",
+    "version": "1.5.0",
     "commit": "4a00253",
     "startedAt": "2024-03-28T11:42:10.000Z",
     "uptimeSeconds": 1070
@@ -730,7 +730,7 @@ would burn quota continuously. Use `/v1/status` when you want the dependency sta
 ```json
 {
   "status": "ok",
-  "version": "1.4.6",
+  "version": "1.5.0",
   "commit": "4a00253",
   "startedAt": "2024-03-28T11:42:10.000Z",
   "uptimeSeconds": 1070
