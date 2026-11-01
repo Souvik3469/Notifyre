@@ -7,6 +7,22 @@ to either one bumps both and gets one shared tag.
 `packages/sdk` is versioned and released independently (npm-published) and is not covered by this
 file or by these tags.
 
+## [Unreleased]
+
+### Added
+- **Landing page: Quickstart section** — six steps from API key to confirmed delivery (send, embed
+  the bell, preferences, templates, delivery status), each with a working, copyable example and
+  Node.js/cURL tabs where both apply. Replaces the single code sample, which used a constructor
+  that doesn't exist, omitted the required `idempotencyKey`, and passed a `channels` override that
+  bypasses user preferences.
+- **Landing page: Agents section** — the MCP server (`packages/mcp`), shown as a labelled example
+  session.
+
+### Fixed
+- **SDK and widget default to the live API.** Both defaulted to `api.notifyre.dev`, which never
+  existed, so a client created without an explicit `baseUrl`/`wsUrl` failed with a DNS error. Now
+  `https://notifyre-api.onrender.com`. The widget bundle served from the dashboard was rebuilt.
+
 ## [1.5.0] - 2026-11-01
 
 ### Added
