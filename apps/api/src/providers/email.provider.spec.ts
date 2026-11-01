@@ -19,6 +19,7 @@ function makePayload(overrides: Partial<SendPayload> = {}): SendPayload {
     userId: 'usr_1',
     type: 'order.shipped',
     data: {},
+    projectMode: 'live',
     ...overrides,
   } as SendPayload;
 }
@@ -101,5 +102,62 @@ describe('EmailProvider', () => {
     await expect(
       provider.send(makePayload({ data: { email: 'user@example.com' } })),
     ).rejects.toThrow('Email requires subject and html content');
+  });
+
+  describe('test mode (security-audit.md #3)', () => {
+    it('does not call Resend for a test-mode project', async () => {
+      await provider.send(
+        makePayload({
+          projectMode: 'test',
+          data: { email: 'victim@example.com' },
+          template: { emailSubject: 'Hi', emailHtml: '<p>Hi</p>' } as never,
+        }),
+      );
+
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('marks the result sandboxed so delivery logs stay honest', async () => {
+      const result = await provider.send(
+        makePayload({
+          projectMode: 'test',
+          data: { email: 'victim@example.com' },
+          template: { emailSubject: 'Hi', emailHtml: '<p>Hi</p>' } as never,
+        }),
+      );
+
+      expect(result.sandboxed).toBe(true);
+      expect(result.messageId).toBe('test_notif_1');
+    });
+
+    it('still validates input, so test mode fails on what live would reject', async () => {
+      // A suppressed send must not become a way to skip validation — otherwise
+      // a payload that passes in test would surprise the caller in live.
+      await expect(
+        provider.send(
+          makePayload({
+            projectMode: 'test',
+            data: {},
+            template: { emailSubject: 'Hi', emailHtml: '<p>Hi</p>' } as never,
+          }),
+        ),
+      ).rejects.toThrow(/data.email/);
+
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('sends normally for a live project', async () => {
+      const result = await provider.send(
+        makePayload({
+          projectMode: 'live',
+          data: { email: 'real@example.com' },
+          template: { emailSubject: 'Hi', emailHtml: '<p>Hi</p>' } as never,
+        }),
+      );
+
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      expect(result.sandboxed).toBeUndefined();
+      expect(result.messageId).toBe('msg_1');
+    });
   });
 });

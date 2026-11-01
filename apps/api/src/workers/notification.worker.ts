@@ -114,6 +114,7 @@ export class NotificationWorker extends WorkerHost {
           type,
           data,
           template: notification.template,
+          projectMode: notification.project.mode,
           attempt: job.attemptsMade + 1,
         }),
       ),
@@ -138,6 +139,7 @@ export class NotificationWorker extends WorkerHost {
       emailHtml: string | null;
       emailText: string | null;
     } | null;
+    projectMode: string;
     attempt: number;
   }) {
     const { channel, notificationId, projectId, attempt } = params;

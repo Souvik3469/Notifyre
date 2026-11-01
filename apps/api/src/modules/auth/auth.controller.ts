@@ -18,6 +18,7 @@ import type { User } from '@notifyre/database';
 import { AppException } from '../../common/errors';
 import { AuthRateLimitGuard } from '../../common/guards/auth-rate-limit.guard';
 import { IpRateLimitGuard } from '../../common/guards/ip-rate-limit.guard';
+import { EmailRateLimitGuard } from '../../common/guards/email-rate-limit.guard';
 import {
   SessionGuard,
   SESSION_COOKIE_NAME,
@@ -41,7 +42,7 @@ export class AuthController {
   ) {}
 
   @Post('signup')
-  @UseGuards(IpRateLimitGuard)
+  @UseGuards(IpRateLimitGuard, EmailRateLimitGuard)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a dashboard account and start a session' })
   async signup(
@@ -54,7 +55,7 @@ export class AuthController {
   }
 
   @Post('login')
-  @UseGuards(AuthRateLimitGuard)
+  @UseGuards(AuthRateLimitGuard, EmailRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Log in and start a session' })
   async login(
