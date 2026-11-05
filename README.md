@@ -15,7 +15,7 @@ roadmap notes in `docs/decision-log.md` for what's deliberately parked.
 
 **Phase 1 — Foundation & Core Engine, complete.** Notifications,
 Projects/API-keys (self-service — see below), Templates, User Preferences, Widget Auth, and
-Analytics are all implemented and tested (155 unit tests + a real 19-test e2e suite + a
+Analytics are all implemented and tested (186 unit tests today + a real 19-test e2e suite + a
 30-request/51-assertion Postman/Newman run, CI on every push). See `docs/api-contract.md` for the
 full picture.
 
@@ -37,7 +37,7 @@ and settings (list/create/revoke API keys).
 serves a deployable demo, not full feature completeness — see `docs/decision-log.md`'s 2026-08-17
 entries for the reasoning and the full list of what got cut (push, SMS, webhooks, team roles)
 versus what got built:
-- `apps/dashboard` has a real Vitest test suite (29 tests at the time — now 34, see the testing
+- `apps/dashboard` has a real Vitest test suite (29 tests at the time — now 131, see the testing
   section below) — before this it had none.
 - **Scheduled/delayed sends**: `POST /v1/notifications` takes an optional `scheduledAt` (ISO 8601);
   `Notification.scheduledAt` had existed in the schema since Phase 0 but was never wired up until
@@ -233,11 +233,24 @@ around in the tool). Config + quickstart:
 [`docs/mcp.md`](docs/mcp.md). The design and what it got wrong before it was built:
 [`docs/mcp-design.md`](docs/mcp-design.md), and `docs/decision-log.md`'s 2026-10-27 entry.
 
+**Landing page quickstart + SDK defaults, 2026-11-02.** The landing page now shows *how* to use
+Notifyre, not just what it does: a six-step quickstart (API key → send → embed the bell →
+preferences → templates → delivery status), each step a copyable example with Node.js/cURL tabs,
+plus an "Agents" section for the MCP server. It replaced the page's only code sample, which used a
+constructor that doesn't exist, omitted the required `idempotencyKey`, and passed a `channels`
+override that bypasses preferences; the new spec walks every snippet and fails on any of those.
+Building it also surfaced that the SDK and the widget defaulted to `api.notifyre.dev`, a domain
+that was never registered — both now default to the live API. Unreleased in `CHANGELOG.md`; the
+reasoning, and one gap found but not fixed (email can't currently be reached while respecting
+preferences), is in `docs/decision-log.md`'s 2026-11-02 entry.
+
 ---
 
 ## Prerequisites
 
-- Node.js 20+
+- Node.js 24 — what CI, Render and Vercel run. The apps themselves start on 20.19+, but two API
+  test suites (`email.provider`, `notification.worker`) load an ESM-only dependency through Jest,
+  which needs 24 (see the comment in `.github/workflows/ci.yml`).
 - Docker Desktop (for local Postgres + Redis) — the **app**, not just the CLI, needs to be running.
   `docker compose` commands fail with `Cannot connect to the Docker daemon` if Docker Desktop itself
   isn't open, even if it's installed.
@@ -430,12 +443,12 @@ jobs:
     env: { DATABASE_URL, REDIS_URL, JWT_SECRET, ... }  # real process.env for every step below
     steps:
       1. checkout
-      2. setup-node@20, cache: npm             # caches node_modules between runs
+      2. setup-node@24, cache: npm             # 24, not 20 — Jest needs it for an ESM-only dep
       3. npm ci                                # clean install from package-lock.json
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 155 unit tests, mocked prisma
+      7. npm test --workspace=@notifyre/api           # 186 unit tests, mocked prisma
       8. npm run test:e2e --workspace=@notifyre/api   # 19 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
@@ -443,19 +456,22 @@ jobs:
       1-3. checkout / setup-node / npm ci (same as above)
       4. npm test --workspace=@notifyre/sdk           # 24 tests, mocked fetch
       5. npm run build --workspace=@notifyre/sdk
-      6. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
-      7. npm run typecheck --workspace=@notifyre/widget
-      8. npm run build --workspace=@notifyre/widget
-      9. npm test --workspace=@notifyre/dashboard      # 34 tests, Vitest + jsdom
-      10. npm run build --workspace=@notifyre/dashboard
+      6. npm test --workspace=@notifyre/mcp           # 118 tests, real MCP client, in-memory transport
+      7. npm run build --workspace=@notifyre/mcp
+      8. npm test --workspace=@notifyre/widget         # 48 tests, jsdom, mocked socket.io-client
+      9. npm run typecheck --workspace=@notifyre/widget
+      10. npm run build --workspace=@notifyre/widget
+      11. npm test --workspace=@notifyre/dashboard     # 131 tests, Vitest + jsdom
+      12. npm run build --workspace=@notifyre/dashboard
 ```
 `api`'s step 4 exists because `packages/database`'s `main` field points at compiled `dist/`, not raw
 `.ts` — without building it first, `apps/api` can't `require()` it. Step 5 uses `migrate deploy`
 specifically because `migrate dev` prompts for a migration name interactively and hangs forever in a
 non-interactive CI shell. `sdk-widget-dashboard` is a separate job (not more steps in `api`)
-specifically so it isn't gated behind Postgres/Redis health checks it doesn't need — all three
+specifically so it isn't gated behind Postgres/Redis health checks it doesn't need — all four
 suites are fully mocked (renamed from `sdk-and-widget` when the dashboard's Vitest suite was added,
-Phase 3, 2026-08-17).
+Phase 3, 2026-08-17; the MCP steps were added 2026-10-27, after the SDK build because MCP's tests
+resolve `@notifyre/sdk` through its built `dist/`).
 
 ---
 
@@ -463,7 +479,8 @@ Phase 3, 2026-08-17).
 
 ### Automated
 From `apps/api`:
-- `npm test` — 155 unit tests (services, guards, providers, the validation-error formatter, one
+- `npm test` — 186 unit tests across 28 suites (services, guards, providers, the validation-error
+  formatter, the security-headers and secret-strength checks added 2026-11-01, `/health`, one
   controller (`auth.controller.ts`, the only one with real branching logic) — mocked DB/Redis)
 - `npm run test:e2e` — 19 e2e tests against **real** Postgres + Redis (signup → create-project →
   send-notification flow, signup/login/session/logout, multi-project switching, Google OAuth
@@ -475,6 +492,10 @@ From `packages/sdk`: `npm test` — 24 unit tests (mocked `fetch`/`HttpClient`) 
 resource method, URL building, retry/backoff, and error normalization. ⚠️ Down from 28 (2026-08-18)
 — `createProject()`, `apiKeys.*`, and `projects.rename()` were removed along with the auth rewrite,
 see the note near the top of this file.
+
+From `packages/mcp`: `npm test` — 118 tests across 12 suites. Every tool is driven through a real
+MCP `Client` over an in-memory transport with a stubbed SDK client, so input validation and
+`outputSchema` checks run exactly as they would for a real agent. See `docs/mcp.md`.
 
 From `apps/widget`: `npm test` — 48 unit tests (jsdom) covering the store, the preferences store,
 the socket wrapper (mocked `socket.io-client`), DOM construction (bell/panel/preferences-view,
@@ -499,14 +520,21 @@ the socket's own echo. Pushed the gzipped bundle from 14.8KB to 15.5KB, a touch 
 glyphs instead of SVG icons for the in-panel toggle, no push/sms rows) and why the remaining
 overage was accepted rather than chased further.
 
-From `apps/dashboard`: `npm test` — 34 Vitest tests (jsdom) covering the pure logic
-(`template-variables`, `error-message`) and five component tests, all via the same
-`render-with-providers` helper (`QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mocking
-`GET /v1/auth/me`): `protected-route.spec.tsx` (redirect-when-logged-out), `profile-menu.spec.tsx`
-(open/reveal/logout), `landing-page.spec.tsx`/`login-page.spec.tsx` (added 2026-08-31 — CTAs and
-redirect behavior actually reflect real auth state, not just the logged-out case), and
-`project-switcher.spec.tsx` (added 2026-09-08 with the create-form popover fix — default state,
-open/Escape-close, and the full create → switch-project → close flow).
+From `apps/dashboard`: `npm test` — 131 Vitest tests (jsdom) across 19 files:
+- **Pure logic:** `template-variables`, `error-message`, and `tokens` (the design-token contrast
+  gate from the 2026-10-18 redesign).
+- **Components:** `protected-route`, `profile-menu`, `project-switcher` (create-form popover,
+  2026-09-08), `layout` (the sidebar shell and its drawer), and the `page-header`/`status-chip` UI
+  primitives.
+- **Pages:** `login-page` and `landing-page` (CTAs and redirects reflect real auth state), plus
+  `notifications-page`, `analytics-page` and `template-form-page`.
+- **Landing sections:** `hero`, `schematic` and `proof-band` (no fabricated figures; the delivery
+  log is labelled as example data), `quickstart-section` (opens every step and tab, and fails on a
+  wrong SDK constructor, a send without `idempotencyKey`, or a `channels` override), and
+  `agents-section`.
+
+Auth-aware specs use the shared `render-with-providers` helper
+(`QueryClientProvider`/`MemoryRouter`/`AuthProvider`, mocking `GET /v1/auth/me`).
 `npm run test:watch` for local dev. Added Phase 3 (2026-08-17) — before this, `apps/dashboard` had
 no automated tests at all. It briefly dropped to 24 on 2026-08-18, when `auth-storage.spec.ts` was
 deleted along with `auth-storage.ts` itself as the dashboard moved to real session-cookie auth.
