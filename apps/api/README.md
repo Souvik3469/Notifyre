@@ -11,7 +11,7 @@ the running version and commit.
 ## Run it
 
 Postgres and Redis come from the repo root's `docker compose up -d`; full setup, including env
-vars, migrations and seeding an API key, is in the [root README](../../README.md#setup).
+vars, migrations and seeding an API key, is in the [development guide](../../docs/development.md#setup).
 
 ```bash
 npm run start:dev     # http://localhost:3001, Swagger at /docs
