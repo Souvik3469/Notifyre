@@ -10,7 +10,7 @@ Live at [`notifyre.vercel.app`](https://notifyre.vercel.app). It also serves the
 
 ## Run it
 
-Start `apps/api` first (see the [root README](../../README.md#setup)); the dev server proxies
+Start `apps/api` first (see the [development guide](../../docs/development.md#setup)); the dev server proxies
 `/api/*` to it, so the session cookie works without any CORS setup.
 
 ```bash
