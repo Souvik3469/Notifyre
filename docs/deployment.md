@@ -334,9 +334,12 @@ Written after the 2026-09-18 outage. Work top to bottom.
 7. **"It's up" ≠ "the fix is live."** A resumed service can come back on the last *built image*,
    not your latest commit. Check which code is actually running before trusting it:
    ```bash
-   curl -s https://notifyre-api.onrender.com/docs-json | grep -o '"version":"[^"]*"' | head -1
+   curl -s https://notifyre-api.onrender.com/health   # compare "commit" to git rev-parse --short HEAD
    ```
-   If it isn't the version you expect, trigger a **Manual Deploy → latest commit**. (Saving any
+   Compare the **commit**, not the version: a fix pushed without a version bump reports the same
+   version as the broken build it replaced. (⚠️ Before v1.5.0 this step read the version from
+   `/docs-json`, the only identity the API exposed then.) If the commit isn't the one you expect,
+   trigger a **Manual Deploy → latest commit**. (Saving any
    env-var change also forces a fresh build from the latest commit.) Re-enable UptimeRobot only
    **after** that check passes.
 8. **Verify with a billable operation, not a health check.** `GET /v1/status` only runs
