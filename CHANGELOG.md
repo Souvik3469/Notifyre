@@ -19,6 +19,13 @@ file or by these tags.
   session.
 
 ### Fixed
+- **Digests no longer keep the database awake.** The digest scheduler queried Postgres every 5
+  minutes even with nothing pending, which is exactly Neon's scale-to-zero threshold, so the
+  database never slept and the free plan's monthly compute ran out by the 15th. Deferring a
+  notification to a digest now schedules one delayed job for that user, type and channel, firing
+  at the end of the current window, plus a one-off sweep at startup for leftover items. An idle
+  API makes no database queries. Delivery timing is unchanged, and running more than one API
+  instance no longer risks processing a digest twice. Removed the `@nestjs/schedule` dependency.
 - **SDK and widget default to the live API.** Both defaulted to `api.notifyre.dev`, which never
   existed, so a client created without an explicit `baseUrl`/`wsUrl` failed with a DNS error. Now
   `https://notifyre-api.onrender.com`. The widget bundle served from the dashboard was rebuilt.
