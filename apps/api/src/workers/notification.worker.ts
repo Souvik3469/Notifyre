@@ -14,6 +14,7 @@ import {
 import { RoutingService } from '../modules/routing/routing.service';
 import { DeliveryService } from '../modules/delivery/delivery.service';
 import { ProviderFactory } from '../providers/provider.factory';
+import { DigestSchedulerService } from '../modules/digest/digest-scheduler.service';
 
 @Processor(QUEUE_NAMES.NOTIFICATION, WORKER_OPTIONS)
 export class NotificationWorker extends WorkerHost {
@@ -26,6 +27,7 @@ export class NotificationWorker extends WorkerHost {
     private readonly routingService: RoutingService,
     private readonly deliveryService: DeliveryService,
     private readonly providerFactory: ProviderFactory,
+    private readonly digestScheduler: DigestSchedulerService,
   ) {
     super();
   }
@@ -88,6 +90,15 @@ export class NotificationWorker extends WorkerHost {
           data: data as Prisma.InputJsonValue,
         })),
       });
+      // Scheduled after the rows commit, so the digest job can never run before they exist.
+      for (const channel of digest) {
+        await this.digestScheduler.schedule({
+          projectId,
+          userId,
+          notificationType: type,
+          channel,
+        });
+      }
       this.logger.log(
         `Deferred ${digest.length} channel(s) to digest for notification ${notificationId}`,
       );

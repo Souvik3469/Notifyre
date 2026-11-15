@@ -15,7 +15,7 @@ section below before you deploy the dashboard, or login will silently fail.
 
 | Piece | Platform | Why |
 |---|---|---|
-| `apps/api` | **Render** (free, dedicated account, kept alive via an external ping) | Needs to be always-on for WebSocket + BullMQ workers + the digest scheduler — a sleeping instance drops every open socket |
+| `apps/api` | **Render** (free, dedicated account, kept alive via an external ping) | Needs to be always-on for WebSocket + BullMQ workers — a sleeping instance drops every open socket |
 | Postgres | **Neon** (free) | Persistent, doesn't expire like Render's free Postgres does |
 | Redis | **Upstash** (free) | Persistent, standard Redis protocol — works with BullMQ/ioredis as-is, independent of whichever platform hosts the api |
 | `apps/dashboard` + widget bundle | **Vercel** (free) | Static SPA, no server runtime needed; the widget's `dist/notifyre-widget.js` ships alongside it |
@@ -93,7 +93,9 @@ example — swap all three if you're closer to one of the others.
    never sets, so the service wouldn't have bound to the right port).
 6. Deploy. Grab the service's `https://notifyre-api.onrender.com` URL once it's live.
 7. **Set up the keep-alive ping** — in UptimeRobot (or similar), add an HTTP(S) monitor hitting
-   `https://notifyre-api.onrender.com/v1/status` every **10 minutes** (must stay under Render's
+   `https://notifyre-api.onrender.com/health` every **10 minutes** (⚠️ **not** `/v1/status` — that
+   runs `SELECT 1` against Neon on every ping, see the Neon gotcha below; `/health` touches neither
+   Postgres nor Redis) (must stay under Render's
    15-minute idle threshold). This is what keeps the service — and every open WebSocket connection
    on it — from being torn down. Confirm it's actually firing (check the monitor's history) rather
    than assuming; a silently broken monitor means the service sleeps anyway with nothing telling you.
@@ -215,14 +217,25 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
   immediately (measured 0.20-0.33s end-to-end against a worker parked mid-block). If you add a
   third queue/worker, budget for it — every extra always-on worker is roughly another
   2 commands/minute at these settings, ~85k/month.
-- **UptimeRobot's keep-alive ping is free in Redis terms but expensive in consequence.** The
-  `GET /v1/status` check runs one `redis.ping()`, and Upstash doesn't bill `PING` at all — so its
-  direct cost is zero. What it actually does is keep the Render instance awake 24/7, which is
+- **UptimeRobot's keep-alive ping is free in Redis terms but expensive in consequence.** It should
+  hit `GET /health`, which makes no Redis or Postgres call at all (it was `GET /v1/status` until
+  2026-11-15 — one `redis.ping()`, which Upstash doesn't bill, plus a `SELECT 1`, which Neon does
+  bill in compute time; see below) — so its direct cost is zero. What it actually does is keep the Render instance awake 24/7, which is
   precisely what lets the worker polling above run continuously instead of pausing whenever the
   service idles out. It also spends ~720 of Render's 750 free instance-hours/month. If Redis
   commands (or instance-hours) ever get tight again, dropping or slowing this ping is the biggest
-  single lever — paid for in ~50s cold starts and a digest scheduler that stops ticking while the
-  service sleeps.
+  single lever — paid for in ~50s cold starts, and delayed digest jobs that wait for the next wake
+  instead of firing on time.
+- 🔥 **Neon only scales to zero after 5 minutes with no queries, and anything that queries at
+  least that often keeps it awake 24/7 — this actually happened (Nov 2026).** The free plan is
+  100 CU-hours/month; an always-awake database at the minimum 0.25 CU costs 6 CU-hours/day, so it
+  runs out around day 16-17 (the 2026-11 allowance was gone by the 15th). The culprit was the
+  digest scheduler, an `@Interval` that ran a `groupBy` every 300s — exactly the suspend threshold
+  — with the UptimeRobot ping's `SELECT 1` on top. Fixed by making the digest event-driven (no
+  Postgres query while idle; measured 0 queries in 60s idle locally) and moving the ping to
+  `/health`. **Before adding anything on a timer, ask whether it touches Postgres.** If it does
+  and its period is under ~5 minutes, Neon never sleeps. When the quota is gone, every database
+  call fails until the monthly reset; `/v1/status` will report `database: down`.
 
 - **A duplicate `DATABASE_URL`/`REDIS_URL` line in your local `.env` silently wins over the local
   one, with no error at all.** dotenv keeps the *last* declaration when a key repeats within one
@@ -251,10 +264,9 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
   URL and that the request is actually going out `withCredentials: true`.
 - **One Render account, one always-on free service.** See "The stack" note above — don't add a
   second always-on free service to the same Render account without re-checking the 750-hour math.
-- **Single-instance only for the digest scheduler.** `digest-scheduler.service.ts`'s `@Interval`
-  runs per-process. If `apps/api` is ever scaled to 2+ instances, each would tick independently and
-  could double-process the same digest batch. Not a concern on a single free instance; revisit
-  before scaling horizontally.
+- **Digest scheduling is safe across instances** (⚠️ since 2026-11-15 — it was single-instance
+  only while it was an `@Interval`). Each digest job ID is derived from its group and time window,
+  so two instances scheduling the same group produce one job.
 - **`trust proxy`** is already set for `NODE_ENV=production` in `main.ts` (one hop, matching
   Render's single edge proxy) — this is what makes `IpRateLimitGuard`/`AuthRateLimitGuard` see real
   client IPs instead of Render's proxy IP. Don't remove it if you ever move off Render to a
@@ -271,6 +283,12 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 ---
 
 ✅ **Status: live** (re-confirmed 2026-10-01, running v1.4.6).
+
+⚠️ **2026-11-15: Neon's monthly compute allowance (100 CU-hours) is exhausted**, so the API is up
+but every database call fails until the allowance resets at the start of the next month. Cause and
+fix: the Neon gotcha below and `decision-log.md`'s 2026-11-15 entry. The fix
+(`fix/digest-no-polling`) needs deploying, and the UptimeRobot monitor needs re-pointing to
+`/health`, before the reset — otherwise December runs out the same way.
 
 ⚠️ **This service was suspended 2026-09-18 → 2026-10-01 (~12.5 days)** by Render's bandwidth quota,
 caused by a Redis-quota retry storm — see the Gotchas entry below, the Runbook at the bottom, and
@@ -312,7 +330,8 @@ deploy (`NODE_ENV=production` stripping devDependencies — see the Gotchas entr
 Written after the 2026-09-18 outage. Work top to bottom.
 
 1. **Identify which quota.** Render suspension → check *Bandwidth*. Upstash email → check
-   *commands*. Neon → compute hours.
+   *commands*. Neon → compute hours (Neon console → project → Usage; anything querying at least
+   every 5 minutes keeps it awake — see the Neon gotcha above).
 2. **Rule out users immediately.** In Render's bandwidth breakdown, `HTTP Responses` and
    `Websocket Responses` are user-facing traffic; `Service-Initiated` is your app calling out.
    If the first two are ~0 and the third is large, **it is a background loop, not traffic** —
@@ -343,7 +362,7 @@ Written after the 2026-09-18 outage. Work top to bottom.
    env-var change also forces a fresh build from the latest commit.) Re-enable UptimeRobot only
    **after** that check passes.
 8. **Verify with a billable operation, not a health check.** `GET /v1/status` only runs
-   `redis.ping()`, and Upstash doesn't bill `PING` — it can answer fine while every real command
+   `redis.ping()` (and a `SELECT 1`), and Upstash doesn't bill `PING` — it can answer fine while every real command
    is rejected. Hit something that does a genuine read/write (a failed login exercises
    `cache.get` + `cache.set`; a 401 means Redis is really working, a 500 means it isn't).
 9. **Check the *other* providers.** These failures cascade: the Redis quota caused the Render

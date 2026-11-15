@@ -6,7 +6,7 @@ stack first: see [`development.md`](development.md).
 
 ## Automated
 From `apps/api`:
-- `npm test` — 186 unit tests across 28 suites (services, guards, providers, the validation-error
+- `npm test` — 192 unit tests across 28 suites (services, guards, providers, the validation-error
   formatter, the security-headers and secret-strength checks added 2026-11-01, `/health`, one
   controller (`auth.controller.ts`, the only one with real branching logic) — mocked DB/Redis)
 - `npm run test:e2e` — 19 e2e tests against **real** Postgres + Redis (signup → create-project →
