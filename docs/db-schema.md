@@ -241,7 +241,8 @@ pending_digest_items
   processed_at      TIMESTAMPTZ                     -- NULL = not yet folded into a digest summary
 
 INDEX: pending_digest_items(project_id, user_id, notification_type, channel, processed_at)
-  -- the digest scheduler's own grouping query (WHERE processed_at IS NULL)
+  -- DigestWorker's per-group fetch, and the once-per-boot sweep for orphaned items
+  -- (WHERE processed_at IS NULL)
 ```
 
 ---

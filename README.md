@@ -120,7 +120,7 @@ and delivery status the same way. The SDK and widget aren't published to npm yet
 
 | Package | Tests | Against |
 |---|---|---|
-| `apps/api` | 186 unit + 19 e2e | e2e runs on real Postgres and Redis |
+| `apps/api` | 192 unit + 19 e2e | e2e runs on real Postgres and Redis |
 | `packages/mcp` | 118 | a real MCP client over an in-memory transport |
 | `apps/dashboard` | 131 | Vitest and jsdom; includes a WCAG contrast check on the design tokens |
 | `apps/widget` | 48 | jsdom, mocked socket.io-client |

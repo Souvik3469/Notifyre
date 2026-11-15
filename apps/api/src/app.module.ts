@@ -3,7 +3,6 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { BullModule } from '@nestjs/bullmq';
 import { CacheModule } from '@nestjs/cache-manager';
 import { JwtModule } from '@nestjs/jwt';
-import { ScheduleModule } from '@nestjs/schedule';
 import { RedisModule } from '@nestjs-modules/ioredis';
 import { Keyv } from 'keyv';
 import KeyvRedis from '@keyv/redis';
@@ -29,7 +28,6 @@ import { WebsocketModule } from './websocket/websocket.module';
   imports: [
     // Infrastructure — global, available everywhere
     ConfigModule.forRoot({ isGlobal: true, load: [configuration], validate }),
-    ScheduleModule.forRoot(),
     RedisModule.forRootAsync({
       useFactory: (configService: ConfigService) => ({
         type: 'single',
