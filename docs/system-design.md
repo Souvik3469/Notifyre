@@ -91,8 +91,10 @@ spending metered Upstash commands; `/v1/status` carries the same block under `bu
    - Attaches project to request: req.project = { id, name, ... }
 
 3. RateLimitGuard
-   - Checks sliding window counter in Redis for this API key
-   - Key: ratelimit:{projectId}:{windowStart}
+   - Atomically increments a fixed-window counter in Redis for this project (one Lua script:
+     INCR + PEXPIRE, `common/redis/atomic-counter.ts`), then compares. Not a read-then-write: two
+     requests can never see the same count
+   - Key: ratelimit:global:{projectId}:{windowStart}
    - Over limit → 429 Too Many Requests
    - Applied to every project-scoped route (Notifications, Templates, Preferences, Widget) — the
      one exception is `POST /v1/projects`, which has no project yet at request time and uses a
@@ -103,9 +105,12 @@ spending metered Upstash commands; `/v1/status` carries the same block under `bu
    - Calls notification.service.create()
 
 5. notification.service.create()
-   - Checks idempotency: GET Redis key nfy:dedup:{projectId}:{idempotencyKey}
+   - Checks idempotency: GET Redis key nfy:dedup:{projectId}:{idempotencyKey} (fast path only)
    - If exists → return existing notificationId (no duplicate)
-   - Creates Notification record in DB (status: QUEUED)
+   - Creates Notification record in DB (status: QUEUED). The unique index on
+     (projectId, idempotencyKey) is the real dedup guard: if it refuses the insert (a concurrent
+     identical send won, or the 24h cache entry expired), the existing row is returned as a
+     duplicate and nothing is enqueued
    - Sets dedup key in Redis with 24h TTL
    - Adds job to notification.queue: { notificationId, projectId, userId, type, data, templateId }
    - Returns { notificationId }
@@ -221,7 +226,7 @@ auth:apikey:{hashedKey}                     → JSON(Project)           TTL: 5 m
 # Idempotency / deduplication
 nfy:dedup:{projectId}:{idempotencyKey}      → notificationId           TTL: 24h
 
-# Rate limiting (sliding window)
+# Rate limiting (fixed window, atomic INCR + PEXPIRE; see security-audit.md #11)
 ratelimit:global:{projectId}:{windowTs}     → count                    TTL: 1 min window
 ratelimit:ip:{ip}:{windowTs}                → count                    TTL: 15 min window
                                              (POST /v1/auth/signup only — ⚠️ moved here 2026-08-18
@@ -241,8 +246,11 @@ session:{token}:project                     → projectId                TTL: 7 
                                               the session's currently *active* project; falls back
                                               to the account's first-owned project if unset/stale;
                                               deleted alongside session:{token} on logout)
-authfail:{ip}                               → count                    TTL: 15 min window
-                                             (failed /v1/auth/login attempts only, not all requests)
+authfail:{ip}                               → count                    TTL: 15 min, refreshed per attempt
+                                             (/v1/auth/login attempts since the last success: the
+                                              guard increments before the password check, a success
+                                              deletes it. Changed 2026-11-22 from "service increments
+                                              on failure", which let a parallel burst past the limit)
 oauth:google:state:{state}                  → '1'                      TTL: 10 min
                                              (⚠️ added 2026-08-30 — one-time-use CSRF guard for the
                                               Google login redirect flow, written by GET

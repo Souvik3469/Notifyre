@@ -701,7 +701,8 @@ SHA-256 API-key pattern, which has no salt/work-factor and was never appropriate
 `inapp.provider.ts`), sliding the TTL (7 days) on every validated request. `AuthRateLimitGuard`
 implements the guideline's already-documented "10 failed attempts per IP per 15 min" rule — a
 `authfail:{ip}` counter the guard checks and `AuthService` increments only on a wrong password,
-clearing it on success.
+clearing it on success. (⚠️ 2026-11-22: the guard now does the increment, before the password
+check, because check-here, increment-later let a parallel burst past the limit. See that entry.)
 
 **A real gap this surfaced, found only by actually running the flow in a browser, not by reasoning
 about it up front:** Notifications/Templates/Preferences/Analytics are still, correctly,
@@ -2055,3 +2056,67 @@ pass.
 day); "Opt-outs are respected" rather than "can't be bypassed" (not re-enabling a preference is an
 instruction to the agent, not something the server enforces); no GitHub link while the repo isn't
 public.
+
+## 2026-11-22 — Seven check-then-act races, and why a sequential test suite never saw them
+
+**What was wrong.** Seven places followed the same shape: read shared state, decide, then write in
+a separate step. Each one was correct as long as requests arrived one at a time.
+
+- **Dedup** (`NotificationsService.send`): `GET` the Redis entry, `create` the row, `SET` the entry.
+  Two identical sends could both miss the cache. The second `create` hit
+  `@@unique([projectId, idempotencyKey])` and, with nothing catching `P2002`, returned a 500. The
+  24h-expiry bug recorded on 2026-10-27 is the same failure, reached by time instead of overlap.
+- **Rate limiters** (`RateLimitGuard`, `IpRateLimitGuard`, `EmailRateLimitGuard`): `get` the count,
+  compare, `set` count + 1. Overlapping requests all read the same count, so the limit lost updates.
+- **Login lockout**: the guard read `authfail:{ip}`, and `AuthService` incremented it only after the
+  password check failed. A parallel burst all read 9 and all got through.
+- **Signup and template create**: `findUnique` then `create`, so concurrent duplicates got 500s
+  where they should have got 409s.
+
+**Measured before the fix**, with new e2e tests that fire real parallel HTTP requests at real
+Postgres and Redis: 14 of 20 identical sends got 500; 9 of 10 identical template creates got 500;
+120 of 120 requests passed a 100/min limit; 15 of 15 parallel wrong logins reached the password
+check against a lockout of 10. After the fix: all 202 with one row; one 201 and nine 409; 100/20;
+10/5. All five tests fail on the old code and pass on the new, and they passed in four runs in a row.
+
+**The fix: let the shared store make the decision in one step.**
+- Dedup: the unique index *is* the lock. Catch `P2002` (`common/prisma-errors.ts`), look up the
+  row by `(projectId, idempotencyKey)`, return it as `duplicate: true`, refill the cache. Only the
+  request whose insert succeeded enqueues, so a key can never deliver twice. The Redis entry stays
+  as a fast path only. Chosen over a Redis `SET NX` reservation, which would add a second lock
+  that could disagree with the database (for example, a reservation left behind by a crash).
+- Counters: one Lua script, `INCR` then `PEXPIRE` (`common/redis/atomic-counter.ts`). Redis runs a
+  script as one indivisible step, and `INCR` hands every caller a distinct number. The guards now
+  increment first, then compare. They moved from `cache-manager` to the raw ioredis client, because
+  `cache-manager` has no increment.
+- Lockout: the guard counts the attempt before the password check, and a success deletes the key.
+  The count now means "attempts since the last success". One visible change: a login that fails
+  DTO validation now counts too, since the guard runs before the pipe.
+- Signup and template create: catch `P2002` and return the 409 the earlier check would have.
+
+**Why it went unnoticed for months.**
+1. *Node hid the cheap version.* One process runs one callback at a time, so a race needs two
+   requests to interleave at an `await`. Under light, mostly sequential traffic that almost never
+   happens, so nothing ever showed up in local use or in the demo.
+2. *Every test was sequential.* The unit tests mocked the cache and checked call arguments
+   ("`set` was called with 43"), which describes the read-then-write rather than testing it. The
+   e2e suite sent one request at a time. No test ever had two requests in flight together, the
+   one condition these bugs need.
+3. *The fast path looked like the guard.* "Check Redis, then insert" reads like dedup is handled. The
+   permanent unique index, the thing actually enforcing it, had no error handling because it was
+   never meant to fire.
+4. *It was found and recorded, not fixed.* The 24h case was reproduced on 2026-10-27 and worked
+   around in the MCP adapter (date in the derived key, a caveat in the error text), because the API
+   change was out of that task's scope. The 2026-11-07 portfolio audit flagged both the dedup and
+   rate-limiter races. Each time it was written down and left for later.
+5. *Running more than one API instance makes all of these routine*, because overlap is then true
+   parallelism, not a lucky interleaving at an `await`. Fixed in the store itself, so it holds for
+   any number of instances.
+
+**Rule going forward:** a read followed by a write to shared state is a lock only if the store does
+both in one operation (a unique index, `INCR`, a conditional update, a transaction). Any new guard
+or create path gets a parallel e2e test, not just a sequential one.
+
+**Still open:** the fixed-window boundary burst (`security-audit.md` #11) is unchanged. A send whose
+row was created but whose enqueue then failed still answers `duplicate: true` to a retry, so that
+notification is never queued. That needs a status-aware retry or an outbox and is left for its own pass.

@@ -19,6 +19,19 @@ file or by these tags.
   session.
 
 ### Fixed
+- **Duplicate sends no longer return 500.** Two identical `POST /v1/notifications` at the same
+  moment both missed the Redis dedup entry, and every one after the first hit the database's unique
+  constraint and got `500 INTERNAL_ERROR`. The same happened, permanently, to any key replayed after
+  its 24h cache entry expired. The unique constraint violation is now caught and the original
+  notification returned as `duplicate: true`. Signup and template create had the same
+  check-then-create gap and now answer `409`, not `500`.
+- **Rate limits and the login lockout hold under parallel requests.** Every counter read the count
+  and wrote it back as a separate step, so overlapping requests all saw the same number: 120
+  parallel requests all passed the 100/min limit, and 15 parallel wrong-password logins all reached
+  the password check. Counters now increment atomically in Redis, and the lockout counts the attempt
+  before the password check.
+- **MCP:** the explicit-`idempotencyKey` "rejected after 24 hours" caveat is gone from
+  `send_notification`'s errors and description, since the API no longer does that.
 - **SDK and widget default to the live API.** Both defaulted to `api.notifyre.dev`, which never
   existed, so a client created without an explicit `baseUrl`/`wsUrl` failed with a DNS error. Now
   `https://notifyre-api.onrender.com`. The widget bundle served from the dashboard was rebuilt.
