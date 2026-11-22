@@ -1,21 +1,26 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  Injectable,
-  Inject,
-} from '@nestjs/common';
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import type { Cache } from 'cache-manager';
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { InjectRedis } from '@nestjs-modules/ioredis';
+import type Redis from 'ioredis';
 import type { Request } from 'express';
 import { RateLimitError } from '../errors';
+import { incrementWithTtl } from '../redis/atomic-counter';
 import type { Project } from '@notifyre/database';
 
-const WINDOW_MS = 60 * 1000; // 1-minute sliding window
-const MAX_REQUESTS = 100; // per API key per window
+// Fixed 1-minute window, not sliding: a burst straddling a window boundary can reach
+// about 2x the limit (security-audit.md #11).
+const WINDOW_MS = 60 * 1000;
+const MAX_REQUESTS = 100; // per project per window
+
+export function globalRateLimitKey(
+  projectId: string,
+  windowStart: number,
+): string {
+  return `ratelimit:global:${projectId}:${windowStart}`;
+}
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
-  constructor(@Inject(CACHE_MANAGER) private readonly cache: Cache) {}
+  constructor(@InjectRedis() private readonly redis: Redis) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context
@@ -27,12 +32,17 @@ export class RateLimitGuard implements CanActivate {
     if (!project) return true;
 
     const windowStart = Math.floor(Date.now() / WINDOW_MS);
-    const key = `ratelimit:global:${project.id}:${windowStart}`;
-
-    const current = (await this.cache.get<number>(key)) ?? 0;
-    if (current >= MAX_REQUESTS) throw new RateLimitError();
-
-    await this.cache.set(key, current + 1, WINDOW_MS);
+    const count = await incrementWithTtl(
+      this.redis,
+      globalRateLimitKey(project.id, windowStart),
+      WINDOW_MS,
+    );
+    if (count > MAX_REQUESTS) throw new RateLimitError();
     return true;
   }
 }
+
+export {
+  WINDOW_MS as GLOBAL_RATE_LIMIT_WINDOW_MS,
+  MAX_REQUESTS as GLOBAL_RATE_LIMIT_MAX_REQUESTS,
+};

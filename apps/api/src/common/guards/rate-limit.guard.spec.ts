@@ -10,52 +10,64 @@ function makeContext(project?: Project): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
+// Stands in for the atomic INCR script: every call gets the next number for its key.
+function fakeCounterRedis() {
+  const counts = new Map<string, number>();
+  return {
+    counts,
+    eval: jest.fn((_script: string, _n: number, key: string) => {
+      const next = (counts.get(key) ?? 0) + 1;
+      counts.set(key, next);
+      return Promise.resolve(next);
+    }),
+  };
+}
+
 describe('RateLimitGuard', () => {
-  const mockCache = { get: jest.fn(), set: jest.fn() };
+  let redis: ReturnType<typeof fakeCounterRedis>;
   let guard: RateLimitGuard;
+  const project = { id: 'proj_1' } as Project;
 
   beforeEach(() => {
-    jest.clearAllMocks();
-    guard = new RateLimitGuard(mockCache as never);
+    redis = fakeCounterRedis();
+    guard = new RateLimitGuard(redis as never);
   });
 
   it('passes through when no project is attached (ApiKeyGuard runs first and would already reject)', async () => {
     await expect(guard.canActivate(makeContext(undefined))).resolves.toBe(true);
-    expect(mockCache.get).not.toHaveBeenCalled();
+    expect(redis.eval).not.toHaveBeenCalled();
   });
 
-  it('allows the request when under the limit and increments the counter', async () => {
-    mockCache.get.mockResolvedValue(42);
+  it('counts each request against a per-project, per-minute key', async () => {
+    await expect(guard.canActivate(makeContext(project))).resolves.toBe(true);
 
-    const result = await guard.canActivate(
-      makeContext({ id: 'proj_1' } as Project),
-    );
+    const [, , key, ttl] = redis.eval.mock.calls[0] as unknown[];
+    expect(key).toMatch(/^ratelimit:global:proj_1:\d+$/);
+    expect(ttl).toBe(60_000);
+  });
 
-    expect(result).toBe(true);
-    expect(mockCache.set).toHaveBeenCalledWith(
-      expect.stringContaining('ratelimit:global:proj_1:'),
-      43,
-      60_000,
+  it('allows the 100th request and rejects the 101st', async () => {
+    for (let i = 0; i < 100; i++) {
+      await expect(guard.canActivate(makeContext(project))).resolves.toBe(true);
+    }
+    await expect(guard.canActivate(makeContext(project))).rejects.toThrow(
+      RateLimitError,
     );
   });
 
-  it('throws RateLimitError once the window is at the cap', async () => {
-    mockCache.get.mockResolvedValue(100);
+  it('lets exactly 100 of 150 simultaneous requests through', async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: 150 }, () =>
+        guard.canActivate(makeContext(project)),
+      ),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(100);
+  });
 
+  it('counts projects separately', async () => {
+    for (let i = 0; i < 100; i++) await guard.canActivate(makeContext(project));
     await expect(
-      guard.canActivate(makeContext({ id: 'proj_1' } as Project)),
-    ).rejects.toThrow(RateLimitError);
-    expect(mockCache.set).not.toHaveBeenCalled();
-  });
-
-  it('treats a cache miss as zero requests so far', async () => {
-    mockCache.get.mockResolvedValue(undefined);
-
-    const result = await guard.canActivate(
-      makeContext({ id: 'proj_2' } as Project),
-    );
-
-    expect(result).toBe(true);
-    expect(mockCache.set).toHaveBeenCalledWith(expect.any(String), 1, 60_000);
+      guard.canActivate(makeContext({ id: 'proj_2' } as Project)),
+    ).resolves.toBe(true);
   });
 });

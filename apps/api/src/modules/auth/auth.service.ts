@@ -1,8 +1,6 @@
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRedis } from '@nestjs-modules/ioredis';
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import type { Cache } from 'cache-manager';
 import type Redis from 'ioredis';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
@@ -14,10 +12,8 @@ import {
   UnauthorizedError,
   UnprocessableError,
 } from '../../common/errors';
-import {
-  authFailureCacheKey,
-  AUTH_RATE_LIMIT_WINDOW_MS,
-} from '../../common/guards/auth-rate-limit.guard';
+import { authFailureCacheKey } from '../../common/guards/auth-rate-limit.guard';
+import { isUniqueViolation } from '../../common/prisma-errors';
 import {
   SESSION_TTL_SECONDS,
   activeProjectKey,
@@ -60,7 +56,6 @@ export class AuthService {
 
   constructor(
     @InjectRedis() private readonly redis: Redis,
-    @Inject(CACHE_MANAGER) private readonly cache: Cache,
     private readonly configService: ConfigService,
   ) {}
 
@@ -72,9 +67,19 @@ export class AuthService {
       throw new DuplicateError('An account with this email already exists');
 
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
-    const user = await prisma.user.create({
-      data: { email: dto.email, name: dto.name, passwordHash },
-    });
+    let user: User;
+    try {
+      user = await prisma.user.create({
+        data: { email: dto.email, name: dto.name, passwordHash },
+      });
+    } catch (err) {
+      // Two signups for one address can both pass the check above; the unique index
+      // on email refuses the second. Give it the same 409 the check would have.
+      if (isUniqueViolation(err)) {
+        throw new DuplicateError('An account with this email already exists');
+      }
+      throw err;
+    }
 
     const token = await this.createSession(user.id);
     return { token, user: toPublicUser(user) };
@@ -86,12 +91,13 @@ export class AuthService {
       ? await bcrypt.compare(dto.password, user.passwordHash)
       : false;
 
+    // AuthRateLimitGuard already counted this attempt before it reached here, so a
+    // failure needs no extra bookkeeping. A success clears the count.
     if (!user || !passwordMatches) {
-      await this.recordFailedAttempt(ip);
       throw new InvalidCredentialsError();
     }
 
-    await this.cache.del(authFailureCacheKey(ip));
+    await this.redis.del(authFailureCacheKey(ip));
     const token = await this.createSession(user.id);
     return { token, user: toPublicUser(user) };
   }
@@ -264,12 +270,6 @@ export class AuthService {
       SESSION_TTL_SECONDS,
     );
     return this.me(user, token);
-  }
-
-  private async recordFailedAttempt(ip: string): Promise<void> {
-    const key = authFailureCacheKey(ip);
-    const current = (await this.cache.get<number>(key)) ?? 0;
-    await this.cache.set(key, current + 1, AUTH_RATE_LIMIT_WINDOW_MS);
   }
 
   private async createSession(userId: string): Promise<string> {

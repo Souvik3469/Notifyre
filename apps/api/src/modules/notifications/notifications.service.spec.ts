@@ -186,6 +186,58 @@ describe('NotificationsService', () => {
       expect(prisma.notification.create).toHaveBeenCalled();
     });
 
+    // The cache is a fast path, not the lock. Two identical sends can both miss it, and
+    // it expires after 24h while the row lives forever. In both cases the unique index
+    // refuses the insert, and the caller must get the original, not a 500.
+    it('returns the original when the unique index refuses the insert (lost race or expired cache)', async () => {
+      (prisma.notification.create as jest.Mock).mockRejectedValue(
+        Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+      );
+      (prisma.notification.findUnique as jest.Mock).mockResolvedValue({
+        id: 'notif_original',
+        status: 'QUEUED',
+        channelsResolved: ['inapp'],
+        scheduledAt: null,
+      });
+
+      const result = await service.send(project, makeDto());
+
+      expect(result).toEqual({
+        notificationId: 'notif_original',
+        status: 'queued',
+        channels: ['inapp'],
+        duplicate: true,
+        scheduledAt: null,
+      });
+      expect(prisma.notification.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            projectId_idempotencyKey: {
+              projectId: 'proj_1',
+              idempotencyKey: 'key-1',
+            },
+          },
+        }),
+      );
+      // Only the request that created the row may enqueue, or the key sends twice.
+      expect(queue.add).not.toHaveBeenCalled();
+      // The fast path is refilled so the next replay skips the failed insert.
+      expect(cache.set).toHaveBeenCalledWith(
+        'nfy:dedup:proj_1:key-1',
+        'notif_original',
+        24 * 60 * 60 * 1000,
+      );
+    });
+
+    it('rethrows a create failure that is not a unique violation, without enqueuing', async () => {
+      (prisma.notification.create as jest.Mock).mockRejectedValue(
+        new Error('db down'),
+      );
+
+      await expect(service.send(project, makeDto())).rejects.toThrow('db down');
+      expect(queue.add).not.toHaveBeenCalled();
+    });
+
     it('throws UnprocessableError when templateId does not exist for this project', async () => {
       (prisma.template.findFirst as jest.Mock).mockResolvedValue(null);
 

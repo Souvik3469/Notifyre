@@ -33,20 +33,14 @@ const GOOGLE_CONFIG: Record<string, string> = {
 
 describe('AuthService', () => {
   let redis: { get: jest.Mock; set: jest.Mock; del: jest.Mock };
-  let cache: { get: jest.Mock; set: jest.Mock; del: jest.Mock };
   let configService: { get: jest.Mock };
   let service: AuthService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     redis = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
-    cache = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
     configService = { get: jest.fn((key: string) => GOOGLE_CONFIG[key]) };
-    service = new AuthService(
-      redis as never,
-      cache as never,
-      configService as never,
-    );
+    service = new AuthService(redis as never, configService as never);
   });
 
   describe('signup', () => {
@@ -63,6 +57,37 @@ describe('AuthService', () => {
         }),
       ).rejects.toThrow(DuplicateError);
       expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('turns a lost race on the email unique index into the same 409, not a 500', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
+      (prisma.user.create as jest.Mock).mockRejectedValue(
+        Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+      );
+
+      await expect(
+        service.signup({
+          email: 'dev@example.com',
+          password: 'password123',
+          name: 'Dev',
+        }),
+      ).rejects.toThrow(DuplicateError);
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it('rethrows a create failure that is not a unique violation', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
+      (prisma.user.create as jest.Mock).mockRejectedValue(new Error('db down'));
+
+      await expect(
+        service.signup({
+          email: 'dev@example.com',
+          password: 'password123',
+          name: 'Dev',
+        }),
+      ).rejects.toThrow('db down');
     });
 
     it('hashes the password, creates the user, and starts a session', async () => {
@@ -104,7 +129,6 @@ describe('AuthService', () => {
   describe('login', () => {
     it('rejects an unknown email without revealing that it is unknown', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
-      cache.get.mockResolvedValue(0);
 
       await expect(
         service.login(
@@ -112,20 +136,16 @@ describe('AuthService', () => {
           '1.2.3.4',
         ),
       ).rejects.toThrow(InvalidCredentialsError);
-      expect(cache.set).toHaveBeenCalledWith(
-        'authfail:1.2.3.4',
-        1,
-        15 * 60 * 1000,
-      );
     });
 
-    it('rejects a wrong password and records the failed attempt', async () => {
+    // AuthRateLimitGuard counted the attempt before login() ran, so a failure must
+    // leave that count alone. Clearing it here would undo the lockout.
+    it("rejects a wrong password and leaves the guard's attempt count in place", async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: 'user_1',
         passwordHash: 'hashed',
       });
       (bcrypt.compare as jest.Mock).mockResolvedValue(false);
-      cache.get.mockResolvedValue(2);
 
       await expect(
         service.login(
@@ -133,11 +153,7 @@ describe('AuthService', () => {
           '1.2.3.4',
         ),
       ).rejects.toThrow(InvalidCredentialsError);
-      expect(cache.set).toHaveBeenCalledWith(
-        'authfail:1.2.3.4',
-        3,
-        15 * 60 * 1000,
-      );
+      expect(redis.del).not.toHaveBeenCalled();
       expect(redis.set).not.toHaveBeenCalled();
     });
 
@@ -156,7 +172,7 @@ describe('AuthService', () => {
         '1.2.3.4',
       );
 
-      expect(cache.del).toHaveBeenCalledWith('authfail:1.2.3.4');
+      expect(redis.del).toHaveBeenCalledWith('authfail:1.2.3.4');
       expect(redis.set).toHaveBeenCalled();
       expect(result.user.id).toBe('user_1');
     });
