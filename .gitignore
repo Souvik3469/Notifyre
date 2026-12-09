@@ -13,3 +13,6 @@ notifyre-dev-dump.sql
 # Local planning/spec notes — not published
 docs/superpowers/
 .vscode/
+
+# Security audit stays local (not published)
+docs/security-audit.md

@@ -28,5 +28,4 @@ of `sanitize-html`, and Render runs 24 too.
 - Endpoint reference: [`docs/api-contract.md`](../../docs/api-contract.md)
 - How a send flows through the system: [`docs/system-design.md`](../../docs/system-design.md)
 - Why things are the way they are: [`docs/decision-log.md`](../../docs/decision-log.md)
-- Security posture and open findings: [`docs/security-audit.md`](../../docs/security-audit.md)
 - Production runbook: [`docs/deployment.md`](../../docs/deployment.md)
