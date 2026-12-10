@@ -184,7 +184,7 @@ describe('send_notification', () => {
     expect(out.text).not.toMatch(/cannot send it twice/i)
   })
 
-  test('a 500 on a send with an explicit key carries the at-most-once / 24-hour caveat through the protocol', async () => {
+  test('a 500 on a send with an explicit key gets the same advice as a derived key, with no 24-hour caveat', async () => {
     const send = jest
       .fn()
       .mockRejectedValue(new NotifyreApiError(500, 'INTERNAL_ERROR', 'An unexpected error occurred'))
@@ -193,8 +193,8 @@ describe('send_notification', () => {
     })
     expect(send).toHaveBeenCalledTimes(1)
     expect(out.isError).toBe(true)
-    expect(out.text).toMatch(/more than 24 hours ago/)
-    expect(out.text).toMatch(/retry at most once/i)
+    expect(out.text).toMatch(/outcome of this attempt is uncertain/i)
+    expect(out.text).not.toMatch(/24 hours/)
     expect(out.text).not.toMatch(/retry later/i)
   })
 

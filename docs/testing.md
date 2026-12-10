@@ -6,12 +6,16 @@ stack first: see [`development.md`](development.md).
 
 ## Automated
 From `apps/api`:
-- `npm test` — 186 unit tests across 28 suites (services, guards, providers, the validation-error
+- `npm test` — 199 unit tests across 30 suites (services, guards, providers, the validation-error
   formatter, the security-headers and secret-strength checks added 2026-11-01, `/health`, one
   controller (`auth.controller.ts`, the only one with real branching logic) — mocked DB/Redis)
-- `npm run test:e2e` — 19 e2e tests against **real** Postgres + Redis (signup → create-project →
+- `npm run test:e2e` — 24 e2e tests against **real** Postgres + Redis (signup → create-project →
   send-notification flow, signup/login/session/logout, multi-project switching, Google OAuth
-  redirect failure paths, auth rejection, validation, templates)
+  redirect failure paths, auth rejection, validation, templates, and **concurrency**: parallel
+  identical sends, a key replayed after its cache entry is gone, parallel identical template
+  creates, a 120-request burst against the 100/min limit, and a parallel login burst against the
+  lockout). The concurrency block listens on a real port first; supertest's per-request servers
+  reset connections under a 120-request burst
 
 Both also run in CI on every push/PR to `main`.
 

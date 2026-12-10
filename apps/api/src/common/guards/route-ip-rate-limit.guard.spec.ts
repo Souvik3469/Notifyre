@@ -79,7 +79,15 @@ describe('RouteIpRateLimitGuard', () => {
   it("never touches signup's IpRateLimitGuard budget", async () => {
     await exhaust(googleFrom('1.1.1.1'), 30);
 
-    const signupGuard = new IpRateLimitGuard(cache as never);
+    // IpRateLimitGuard counts atomically in Redis; back its fake with the same store.
+    const signupRedis = {
+      eval: jest.fn((_script: string, _n: number, key: string) => {
+        const next = (store.get(key) ?? 0) + 1;
+        store.set(key, next);
+        return Promise.resolve(next);
+      }),
+    };
+    const signupGuard = new IpRateLimitGuard(signupRedis as never);
     const signup = {
       switchToHttp: () => ({ getRequest: () => ({ ip: '1.1.1.1' }) }),
     } as unknown as ExecutionContext;

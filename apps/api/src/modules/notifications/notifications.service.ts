@@ -4,7 +4,7 @@ import { Queue } from 'bullmq';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Inject } from '@nestjs/common';
 import type { Cache } from 'cache-manager';
-import type { Project } from '@notifyre/database';
+import type { Notification, Project } from '@notifyre/database';
 import { prisma, Prisma } from '@notifyre/database';
 import {
   QUEUE_NAMES,
@@ -12,9 +12,32 @@ import {
   type SendNotificationJobPayload,
 } from '@notifyre/types';
 import { NotFoundError, UnprocessableError } from '../../common/errors';
+import { isUniqueViolation } from '../../common/prisma-errors';
 import type { SendNotificationDto } from './dto/send-notification.dto';
 
 const DEDUP_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+const DUPLICATE_SELECT = {
+  id: true,
+  status: true,
+  channelsResolved: true,
+  scheduledAt: true,
+} as const;
+
+function toDuplicateResponse(n: {
+  id: string;
+  status: string;
+  channelsResolved: string[];
+  scheduledAt: Date | null;
+}) {
+  return {
+    notificationId: n.id,
+    status: n.status.toLowerCase(),
+    channels: n.channelsResolved,
+    duplicate: true,
+    scheduledAt: n.scheduledAt?.toISOString() ?? null,
+  };
+}
 
 @Injectable()
 export class NotificationsService {
@@ -28,29 +51,20 @@ export class NotificationsService {
   ) {}
 
   async send(project: Project, dto: SendNotificationDto) {
-    // 1. Deduplication check
+    // 1. Deduplication fast path. The Redis entry only saves a database round trip;
+    // it is not what makes dedup correct. Two identical requests can both miss it,
+    // and it expires after 24h while the row stays forever. The unique index on
+    // (projectId, idempotencyKey) is the real guard: see the catch around step 4.
     const dedupKey = `nfy:dedup:${project.id}:${dto.idempotencyKey}`;
     const existing = await this.cache.get<string>(dedupKey);
 
     if (existing) {
       const existingNotification = await prisma.notification.findUnique({
         where: { id: existing },
-        select: {
-          id: true,
-          status: true,
-          channelsResolved: true,
-          scheduledAt: true,
-        },
+        select: DUPLICATE_SELECT,
       });
-      if (existingNotification) {
-        return {
-          notificationId: existingNotification.id,
-          status: existingNotification.status.toLowerCase(),
-          channels: existingNotification.channelsResolved,
-          duplicate: true,
-          scheduledAt: existingNotification.scheduledAt?.toISOString() ?? null,
-        };
-      }
+      if (existingNotification)
+        return toDuplicateResponse(existingNotification);
     }
 
     // 2. Validate template exists if provided
@@ -68,20 +82,30 @@ export class NotificationsService {
       ? Math.max(0, scheduledAt.getTime() - Date.now())
       : 0;
 
-    // 4. Create notification record
-    const notification = await prisma.notification.create({
-      data: {
-        projectId: project.id,
-        userId: dto.userId,
-        type: dto.type,
-        templateId: dto.templateId ?? null,
-        idempotencyKey: dto.idempotencyKey,
-        data: dto.data as Prisma.InputJsonValue,
-        channelsResolved: dto.channels ?? project.defaultChannels,
-        status: 'QUEUED',
-        scheduledAt,
-      },
-    });
+    // 4. Create notification record. If the unique index refuses it, this key was
+    // already used: either a concurrent identical request created the row first, or
+    // the cache entry expired. Either way, answer with the original, exactly as the
+    // fast path does. Only the request that created the row goes on to enqueue, so
+    // a key can never be delivered twice.
+    let notification: Notification;
+    try {
+      notification = await prisma.notification.create({
+        data: {
+          projectId: project.id,
+          userId: dto.userId,
+          type: dto.type,
+          templateId: dto.templateId ?? null,
+          idempotencyKey: dto.idempotencyKey,
+          data: dto.data as Prisma.InputJsonValue,
+          channelsResolved: dto.channels ?? project.defaultChannels,
+          status: 'QUEUED',
+          scheduledAt,
+        },
+      });
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      return this.existingForKey(project.id, dto.idempotencyKey, dedupKey);
+    }
 
     // 5. Set dedup key
     await this.cache.set(dedupKey, notification.id, DEDUP_TTL_MS);
@@ -118,6 +142,27 @@ export class NotificationsService {
       duplicate: false,
       scheduledAt: scheduledAt ? scheduledAt.toISOString() : null,
     };
+  }
+
+  private async existingForKey(
+    projectId: string,
+    idempotencyKey: string,
+    dedupKey: string,
+  ) {
+    const original = await prisma.notification.findUnique({
+      where: { projectId_idempotencyKey: { projectId, idempotencyKey } },
+      select: DUPLICATE_SELECT,
+    });
+    // The index just refused a row for this key, so it exists. Being deleted in the
+    // instant between the two queries is the only way to land here.
+    if (!original) {
+      throw new Error(
+        `Unique violation on idempotency key ${idempotencyKey}, but no row found`,
+      );
+    }
+    // Refill the fast path so the next replay skips the failed insert.
+    await this.cache.set(dedupKey, original.id, DEDUP_TTL_MS);
+    return toDuplicateResponse(original);
   }
 
   async findAll(

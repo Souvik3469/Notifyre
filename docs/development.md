@@ -207,8 +207,8 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 186 unit tests, mocked prisma
-      8. npm run test:e2e --workspace=@notifyre/api   # 19 e2e tests, REAL postgres+redis services
+      7. npm test --workspace=@notifyre/api           # 199 unit tests, mocked prisma
+      8. npm run test:e2e --workspace=@notifyre/api   # 24 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
     steps:

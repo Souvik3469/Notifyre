@@ -189,7 +189,7 @@ asynchronously on the project's default channels, filtered by the recipient's pr
 | `data` | object (string keys, any values) | yes | With `templateId`: values for the template's `{{variables}}`. Without `templateId`: inline content using the keys `emailSubject`, `emailHtml` (email) and `inappTitle`, `inappBody` (in-app). `email`: recipient address, required for email delivery. Whole request must stay under 100 KB. `{}` is valid. |
 | `templateId` | string | no | Id from `list_templates`. Omit to send inline content. |
 | `scheduledAt` | string | no | Full ISO 8601 date-time **with** `Z` or a `±HH:MM` offset, e.g. `2026-11-01T09:00:00Z`. Date-only values (`2026-11-01`) and offset-less values are rejected. A time in the past means "send now". |
-| `idempotencyKey` | string | no | 1–255 characters. Omit it in almost all cases — one is derived (§6.1). Pass one only for a real business identifier (e.g. an order id). **Never reuse a key for a different notification, and never reuse one after 24 hours** (§7.1). |
+| `idempotencyKey` | string | no | 1–255 characters. Omit it in almost all cases — one is derived (§6.1). Pass one only for a real business identifier (e.g. an order id). **Never reuse a key for a different notification**: a reused key returns the original and sends nothing. |
 
 There is **no `channels` field**, by design (§6.2); a call that includes one is rejected with
 `Unrecognized key: "channels"`.
@@ -661,19 +661,13 @@ The mapping, as implemented in `packages/mcp/src/errors.ts`, is by the API's err
 > delivery. An identical retry (exactly the same arguments) is safe, because the idempotency key
 > deduplicates it.
 
-followed, when `idempotencyKey` was **derived** (omitted by the caller), by:
+followed by:
 
 > If an identical retry fails the same way, stop and tell the user the service is having problems.
 
-or, when the caller supplied an **explicit** `idempotencyKey`, by:
-
-> You supplied an explicit idempotencyKey: if this key was already used for a send more than 24
-> hours ago, the API rejects it on every attempt. So retry at most once; if it fails again, stop and
-> report the failure to the user. Choose a new key only if this is genuinely a different
-> notification.
-
-The adapter keys this on whether the caller chose the key, because the API's 500 body is always the
-generic `An unexpected error occurred` and cannot be told apart from a real outage (§7.1).
+Derived and explicit keys get the same text. Until 2026-11-22 an explicit key got an extra
+"retry at most once, a key used more than 24 hours ago is rejected on every attempt" caveat,
+because of the API defect in §7.1. The defect is fixed, so the caveat was removed.
 
 **The network send caveat** (appended to network failures on `send_notification`): *"This was a
 send, so the notification may or may not have been delivered. Retrying with exactly the same
@@ -732,9 +726,9 @@ Consequences:
 - To deliberately re-send identical content on the same day, change something meaningful or pass an
   explicit key.
 - An **explicit** key must identify exactly one notification, forever: never reuse it for a
-  different notification, and never replay it more than 24 hours after first use (§7.1 explains
-  why that fails permanently). The derived key cannot hit that failure, because a UTC day is never
-  longer than the API's 24-hour dedup window.
+  different notification, because the API returns the original as a duplicate and sends nothing.
+  (Until 2026-11-22, replaying a key more than 24 hours later also returned a permanent 500; see
+  §7.1.)
 
 ### 6.2 Delivery always follows the recipient's preferences
 
@@ -799,11 +793,17 @@ is no read-merge-write in the adapter because none is needed.
 ## 7. Known issues in the underlying API
 
 These are defects in `apps/api`, found while building and validating this server. They are recorded
-here because they change how a caller should use the tools. None is fixed in the API (changing it
-was out of scope); §7.1 is mitigated by the derived key and the send error text, §7.2 is worked
-around inside the tool, and §7.3 simply means the filter does not exist.
+here because they change how a caller should use the tools. §7.1 was fixed in the API on
+2026-11-22; §7.2 is worked around inside the tool, and §7.3 simply means the filter does not exist.
 
-### 7.1 Reusing an explicit `idempotencyKey` after 24 hours fails permanently with a 500
+### 7.1 Reusing an explicit `idempotencyKey` after 24 hours fails permanently with a 500 (FIXED 2026-11-22)
+
+**Fixed.** `NotificationsService.send()` now catches Prisma `P2002` and returns the existing
+notification as `duplicate: true`. The same catch also fixed a second way to reach it: two identical
+sends at the same moment both missed the cache, and every one but the first got a 500 (14 of 20 in a
+parallel e2e test before the fix). The tool's explicit-key caveat was removed with it. The original
+report follows.
+
 
 The API's dedup lookup is a Redis entry with a **24-hour TTL**, but the database also has a
 **permanent** unique constraint on `(projectId, idempotencyKey)`, and nothing catches the

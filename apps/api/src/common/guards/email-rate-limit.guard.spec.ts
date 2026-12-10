@@ -9,23 +9,26 @@ function makeContext(body: unknown) {
 
 describe('EmailRateLimitGuard', () => {
   let store: Map<string, number>;
-  let cache: { get: jest.Mock; set: jest.Mock };
+  let redis: { eval: jest.Mock };
   let guard: EmailRateLimitGuard;
 
   beforeEach(() => {
     store = new Map();
-    cache = {
-      get: jest.fn((k: string) => Promise.resolve(store.get(k))),
-      set: jest.fn((k: string, v: number) => {
-        store.set(k, v);
-        return Promise.resolve();
+    // Stands in for the atomic INCR script: each call gets the next number for its key.
+    redis = {
+      eval: jest.fn((_script: string, _n: number, key: string) => {
+        const next = (store.get(key) ?? 0) + 1;
+        store.set(key, next);
+        return Promise.resolve(next);
       }),
     };
-    guard = new EmailRateLimitGuard(cache as never);
+    guard = new EmailRateLimitGuard(redis as never);
   });
 
   it('allows the first attempt for an address', async () => {
-    await expect(guard.canActivate(makeContext({ email: 'a@b.com' }))).resolves.toBe(true);
+    await expect(
+      guard.canActivate(makeContext({ email: 'a@b.com' })),
+    ).resolves.toBe(true);
   });
 
   it('blocks once the per-address ceiling is reached', async () => {
@@ -68,9 +71,20 @@ describe('EmailRateLimitGuard', () => {
     ).resolves.toBe(true);
   });
 
+  it('lets only 10 of 30 simultaneous attempts on one address through', async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: 30 }, () =>
+        guard.canActivate(makeContext({ email: 'a@b.com' })),
+      ),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(10);
+  });
+
   it('passes through when there is no usable email, leaving it to DTO validation', async () => {
     await expect(guard.canActivate(makeContext({}))).resolves.toBe(true);
-    await expect(guard.canActivate(makeContext({ email: 42 }))).resolves.toBe(true);
+    await expect(guard.canActivate(makeContext({ email: 42 }))).resolves.toBe(
+      true,
+    );
     await expect(guard.canActivate(makeContext(undefined))).resolves.toBe(true);
   });
 });
