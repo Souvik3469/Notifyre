@@ -7,17 +7,24 @@ import type { App } from 'supertest/types';
 import { prisma } from '@notifyre/database';
 import { AppModule } from '../src/app.module';
 import { createGlobalValidationPipe } from '../src/common/global-validation-pipe';
+import { PwnedPasswordService } from '../src/modules/auth/pwned-password.service';
 
 // Real integration test — hits a real Postgres + Redis (docker compose locally, service
 // containers in CI), per guidelines/coding.md: "Integration tests: API routes hit a real
 // test DB and real Redis — no mocked infrastructure."
 describe('Notifyre API (e2e)', () => {
   let app: INestApplication<App>;
+  // HaveIBeenPwned is a third party: never called from tests. Every signup here passes the
+  // check unless a test says otherwise.
+  const pwnedPasswords = { isPwned: jest.fn().mockResolvedValue(false) };
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(PwnedPasswordService)
+      .useValue(pwnedPasswords)
+      .compile();
 
     app = moduleFixture.createNestApplication();
     app.use(cookieParser(process.env.SESSION_SECRET));
@@ -78,6 +85,20 @@ describe('Notifyre API (e2e)', () => {
         .post('/v1/projects')
         .send({ name: 'Should Not Be Created' })
         .expect(401);
+    });
+
+    it('rejects signup with a breached password as a 422, without creating the account', async () => {
+      const breachedEmail = `e2e-breached-${Date.now()}@example.com`;
+      pwnedPasswords.isPwned.mockResolvedValueOnce(true);
+
+      const res = await request(app.getHttpServer())
+        .post('/v1/auth/signup')
+        .send({ email: breachedEmail, password, name: 'Breached' })
+        .expect(422);
+      expect(res.body.error.code).toBe('PASSWORD_BREACHED');
+      expect(
+        await prisma.user.findUnique({ where: { email: breachedEmail } }),
+      ).toBeNull();
     });
 
     it('signs up, starts a session, and resolves via /v1/auth/me', async () => {

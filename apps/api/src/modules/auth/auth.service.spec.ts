@@ -2,6 +2,7 @@ import { prisma } from '@notifyre/database';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import {
+  BreachedPasswordError,
   DuplicateError,
   ForbiddenError,
   InvalidCredentialsError,
@@ -35,6 +36,7 @@ describe('AuthService', () => {
   let redis: { get: jest.Mock; set: jest.Mock; del: jest.Mock };
   let cache: { get: jest.Mock; set: jest.Mock; del: jest.Mock };
   let configService: { get: jest.Mock };
+  let pwnedPasswords: { isPwned: jest.Mock };
   let service: AuthService;
 
   beforeEach(() => {
@@ -42,10 +44,12 @@ describe('AuthService', () => {
     redis = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
     cache = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
     configService = { get: jest.fn((key: string) => GOOGLE_CONFIG[key]) };
+    pwnedPasswords = { isPwned: jest.fn().mockResolvedValue(false) };
     service = new AuthService(
       redis as never,
       cache as never,
       configService as never,
+      pwnedPasswords as never,
     );
   });
 
@@ -63,6 +67,40 @@ describe('AuthService', () => {
         }),
       ).rejects.toThrow(DuplicateError);
       expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    // security-audit.md #14
+    it('rejects a password found in a known breach, before hashing or creating anything', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      pwnedPasswords.isPwned.mockResolvedValue(true);
+
+      await expect(
+        service.signup({
+          email: 'dev@example.com',
+          password: 'password123',
+          name: 'Dev',
+        }),
+      ).rejects.toThrow(BreachedPasswordError);
+      expect(pwnedPasswords.isPwned).toHaveBeenCalledWith('password123');
+      expect(bcrypt.hash).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    // #4 is accepted risk: a taken email must answer exactly as before, whatever the password.
+    it('still answers a taken email with the duplicate error, without checking the password', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'existing',
+      });
+      pwnedPasswords.isPwned.mockResolvedValue(true);
+
+      await expect(
+        service.signup({
+          email: 'dev@example.com',
+          password: 'password123',
+          name: 'Dev',
+        }),
+      ).rejects.toThrow(DuplicateError);
+      expect(pwnedPasswords.isPwned).not.toHaveBeenCalled();
     });
 
     it('hashes the password, creates the user, and starts a session', async () => {

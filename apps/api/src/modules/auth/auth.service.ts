@@ -8,6 +8,7 @@ import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { prisma, type User } from '@notifyre/database';
 import {
+  BreachedPasswordError,
   DuplicateError,
   ForbiddenError,
   InvalidCredentialsError,
@@ -22,6 +23,7 @@ import {
   SESSION_TTL_SECONDS,
   activeProjectKey,
 } from '../../common/guards/session.guard';
+import { PwnedPasswordService } from './pwned-password.service';
 import type { SignupDto } from './dto/signup.dto';
 import type { LoginDto } from './dto/login.dto';
 
@@ -62,6 +64,7 @@ export class AuthService {
     @InjectRedis() private readonly redis: Redis,
     @Inject(CACHE_MANAGER) private readonly cache: Cache,
     private readonly configService: ConfigService,
+    private readonly pwnedPasswords: PwnedPasswordService,
   ) {}
 
   async signup(dto: SignupDto) {
@@ -70,6 +73,11 @@ export class AuthService {
     });
     if (existing)
       throw new DuplicateError('An account with this email already exists');
+
+    // After the duplicate check on purpose: a taken email answers exactly as it did before
+    // (security-audit.md #4 is accepted risk, and this must not change what signup reveals).
+    if (await this.pwnedPasswords.isPwned(dto.password))
+      throw new BreachedPasswordError();
 
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
     const user = await prisma.user.create({
