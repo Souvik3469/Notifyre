@@ -1,5 +1,9 @@
 import { EmailRateLimitGuard } from './email-rate-limit.guard';
 import { RateLimitError } from '../errors';
+import {
+  fakeSlidingWindowRedis,
+  type FakeSlidingWindowRedis,
+} from '../../test-support/fake-sliding-window-redis';
 
 function makeContext(body: unknown) {
   return {
@@ -8,21 +12,42 @@ function makeContext(body: unknown) {
 }
 
 describe('EmailRateLimitGuard', () => {
-  let store: Map<string, number>;
-  let redis: { eval: jest.Mock };
+  let redis: FakeSlidingWindowRedis;
   let guard: EmailRateLimitGuard;
 
   beforeEach(() => {
-    store = new Map();
-    // Stands in for the atomic INCR script: each call gets the next number for its key.
-    redis = {
-      eval: jest.fn((_script: string, _n: number, key: string) => {
-        const next = (store.get(key) ?? 0) + 1;
-        store.set(key, next);
-        return Promise.resolve(next);
-      }),
-    };
+    redis = fakeSlidingWindowRedis();
     guard = new EmailRateLimitGuard(redis as never);
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  it('uses a per-address sliding window of 10 per 15 minutes', async () => {
+    await guard.canActivate(makeContext({ email: 'A@b.com' }));
+    const [, , key, , windowMs, limit, , flag] = redis.eval.mock
+      .calls[0] as unknown[];
+    expect(key).toBe('ratelimit:email:a@b.com');
+    expect(windowMs).toBe(15 * 60 * 1000);
+    expect(limit).toBe(10);
+    expect(flag).toBe('0');
+  });
+
+  it('holds any 15 minutes to 10 attempts, even across the old window boundary', async () => {
+    const window = 15 * 60 * 1000;
+    jest.useFakeTimers({ now: window - 100 });
+    for (let i = 0; i < 10; i++) {
+      await guard.canActivate(makeContext({ email: 'a@b.com' }));
+    }
+
+    jest.setSystemTime(window + 100);
+    await expect(
+      guard.canActivate(makeContext({ email: 'a@b.com' })),
+    ).rejects.toThrow(RateLimitError);
+
+    jest.setSystemTime(2 * window - 99);
+    await expect(
+      guard.canActivate(makeContext({ email: 'a@b.com' })),
+    ).resolves.toBe(true);
   });
 
   it('allows the first attempt for an address', async () => {

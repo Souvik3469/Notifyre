@@ -13,6 +13,7 @@ import type Redis from 'ioredis';
 import { AppModule } from '../src/app.module';
 import { createGlobalValidationPipe } from '../src/common/global-validation-pipe';
 import { PwnedPasswordService } from '../src/modules/auth/pwned-password.service';
+import { admitInSlidingWindow } from '../src/common/redis/sliding-window';
 
 // Real integration test — hits a real Postgres + Redis (docker compose locally, service
 // containers in CI), per guidelines/coding.md: "Integration tests: API routes hit a real
@@ -522,6 +523,57 @@ describe('Notifyre API (e2e)', () => {
       expect(statuses.filter((s) => s === 429)).toHaveLength(5);
 
       await redis.del(`authfail:${ip}`, `authfail:127.0.0.1`);
+    });
+  });
+
+  // security-audit.md #11: the sliding-window Lua script against the real Redis. Times are
+  // synthetic (nowMs), so the window edges are exact and the test takes no wall-clock time.
+  describe('sliding-window rate limit script (real Redis)', () => {
+    let redis: Redis;
+    let key: string;
+
+    beforeEach(() => {
+      redis = app.get<Redis>(getRedisConnectionToken());
+      key = `e2e:sliding:${Date.now()}:${Math.random()}`;
+    });
+
+    afterEach(async () => {
+      await redis.del(key);
+    });
+
+    const admit = (nowMs: number, countRejected = false) =>
+      admitInSlidingWindow(redis, key, 3, 1000, { nowMs, countRejected });
+
+    it('holds any window to the limit across the old boundary, then lets entries age out', async () => {
+      expect([await admit(900), await admit(950), await admit(990)]).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(await admit(1100)).toBe(false); // a fixed window would have reset at 1000
+      expect(await redis.zcard(key)).toBe(3); // the refusal was not recorded
+      expect(await admit(1899)).toBe(false); // 900 is 999 ms old: still inside the window
+      expect(await admit(1900)).toBe(true); // a full window old: aged out
+      expect(await redis.pttl(key)).toBeGreaterThan(0);
+    });
+
+    it('with countRejected, records refusals but keeps only the newest `limit`', async () => {
+      for (const t of [0, 1, 2]) expect(await admit(t, true)).toBe(true);
+      for (let t = 3; t < 50; t++) expect(await admit(t, true)).toBe(false);
+
+      expect(await redis.zcard(key)).toBe(3);
+      const scores = await redis.zrange(key, 0, -1, 'WITHSCORES');
+      expect(scores.filter((_, i) => i % 2 === 1).map(Number)).toEqual([
+        47, 48, 49,
+      ]);
+    });
+
+    it('admits exactly `limit` of 50 parallel calls in the same millisecond', async () => {
+      const results = await Promise.all(
+        Array.from({ length: 50 }, () => admit(5000)),
+      );
+      expect(results.filter(Boolean)).toHaveLength(3);
+      expect(await redis.zcard(key)).toBe(3);
     });
   });
 });

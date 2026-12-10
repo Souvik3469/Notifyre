@@ -3,13 +3,13 @@ import { InjectRedis } from '@nestjs-modules/ioredis';
 import type Redis from 'ioredis';
 import type { Request } from 'express';
 import { RateLimitError } from '../errors';
-import { incrementWithTtl } from '../redis/atomic-counter';
+import { admitInSlidingWindow } from '../redis/sliding-window';
 
-const WINDOW_MS = 15 * 60 * 1000; // matches the IP limiters' window
+const WINDOW_MS = 15 * 60 * 1000; // sliding, matches the IP limiters' window
 const MAX_ATTEMPTS = 10; // per email address per window, regardless of source IP
 
-export function emailRateLimitKey(email: string, windowStart: number): string {
-  return `ratelimit:email:${email}:${windowStart}`;
+export function emailRateLimitKey(email: string): string {
+  return `ratelimit:email:${email}`;
 }
 
 /**
@@ -40,11 +40,13 @@ export class EmailRateLimitGuard implements CanActivate {
     if (typeof raw !== 'string' || raw.length === 0) return true;
 
     const email = raw.trim().toLowerCase();
-    const windowStart = Math.floor(Date.now() / WINDOW_MS);
-    const key = emailRateLimitKey(email, windowStart);
-
-    const count = await incrementWithTtl(this.redis, key, WINDOW_MS);
-    if (count > MAX_ATTEMPTS) {
+    const admitted = await admitInSlidingWindow(
+      this.redis,
+      emailRateLimitKey(email),
+      MAX_ATTEMPTS,
+      WINDOW_MS,
+    );
+    if (!admitted) {
       throw new RateLimitError(
         'Too many attempts for this email address — try again later',
       );

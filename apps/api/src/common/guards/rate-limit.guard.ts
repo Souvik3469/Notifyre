@@ -3,19 +3,15 @@ import { InjectRedis } from '@nestjs-modules/ioredis';
 import type Redis from 'ioredis';
 import type { Request } from 'express';
 import { RateLimitError } from '../errors';
-import { incrementWithTtl } from '../redis/atomic-counter';
+import { admitInSlidingWindow } from '../redis/sliding-window';
 import type { Project } from '@notifyre/database';
 
-// Fixed 1-minute window, not sliding: a burst straddling a window boundary can reach
-// about 2x the limit (security-audit.md #11).
+// Sliding 1-minute window: at most 100 requests in any 60 seconds (security-audit.md #11).
 const WINDOW_MS = 60 * 1000;
 const MAX_REQUESTS = 100; // per project per window
 
-export function globalRateLimitKey(
-  projectId: string,
-  windowStart: number,
-): string {
-  return `ratelimit:global:${projectId}:${windowStart}`;
+export function globalRateLimitKey(projectId: string): string {
+  return `ratelimit:global:${projectId}`;
 }
 
 @Injectable()
@@ -31,13 +27,13 @@ export class RateLimitGuard implements CanActivate {
     // ApiKeyGuard must run before this — if no project attached, skip (ApiKeyGuard will reject)
     if (!project) return true;
 
-    const windowStart = Math.floor(Date.now() / WINDOW_MS);
-    const count = await incrementWithTtl(
+    const admitted = await admitInSlidingWindow(
       this.redis,
-      globalRateLimitKey(project.id, windowStart),
+      globalRateLimitKey(project.id),
+      MAX_REQUESTS,
       WINDOW_MS,
     );
-    if (count > MAX_REQUESTS) throw new RateLimitError();
+    if (!admitted) throw new RateLimitError();
     return true;
   }
 }

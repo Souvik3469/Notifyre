@@ -149,7 +149,7 @@ it's outside Nest's lifecycle, which is exactly why `NotificationsGateway` needs
    req.project from the session's active-project pointer (falls back to the account's first
    project) — the SDK/curl path and the dashboard's session-cookie path both end up at the same
    req.project, never both checked on one request
-2. RateLimitGuard: Redis INCR on ratelimit:global:{projectId}:{windowStart}, 100/min cap
+2. RateLimitGuard: sliding-window Lua script on ratelimit:global:{projectId}, 100 per any 60s
 3. Controller: ValidationPipe validates SendNotificationDto (whitelist, forbid unknown fields)
 4. NotificationsService.send():
    - dedup check: Redis get nfy:dedup:{projectId}:{idempotencyKey}

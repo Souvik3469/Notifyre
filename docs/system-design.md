@@ -91,10 +91,11 @@ spending metered Upstash commands; `/v1/status` carries the same block under `bu
    - Attaches project to request: req.project = { id, name, ... }
 
 3. RateLimitGuard
-   - Atomically increments a fixed-window counter in Redis for this project (one Lua script:
-     INCR + PEXPIRE, `common/redis/atomic-counter.ts`), then compares. Not a read-then-write: two
-     requests can never see the same count
-   - Key: ratelimit:global:{projectId}:{windowStart}
+   - Sliding 1-minute window in Redis for this project: one Lua script drops entries older
+     than the window, counts the rest, and records the request only if under 100
+     (`common/redis/sliding-window.ts`, since 2026-12-11; was a fixed-window INCR). Atomic, so two
+     requests can never both take the last slot
+   - Key: ratelimit:global:{projectId} (sorted set, one member per admitted request)
    - Over limit → 429 Too Many Requests
    - Applied to every project-scoped route (Notifications, Templates, Preferences, Widget) — the
      one exception is `POST /v1/projects`, which has no project yet at request time and uses a
@@ -226,13 +227,18 @@ auth:apikey:{hashedKey}                     → JSON(Project)           TTL: 5 m
 # Idempotency / deduplication
 nfy:dedup:{projectId}:{idempotencyKey}      → notificationId           TTL: 24h
 
-# Rate limiting (fixed window, atomic INCR + PEXPIRE; see security-audit.md #11)
-ratelimit:global:{projectId}:{windowTs}     → count                    TTL: 1 min window
-ratelimit:ip:{ip}:{windowTs}                → count                    TTL: 15 min window
+# Rate limiting (sliding-window log since 2026-12-11: a sorted set scored by request time in ms,
+# trimmed and counted in one Lua script, common/redis/sliding-window.ts; was a fixed-window INCR)
+ratelimit:global:{projectId}                → zset of admitted requests TTL: 1 min after last admit
+ratelimit:ip:{ip}                           → zset                     TTL: 15 min after last admit
                                              (POST /v1/auth/signup only — ⚠️ moved here 2026-08-18
                                               from the old public POST /v1/projects, which it no
                                               longer guards since project creation now requires a
                                               logged-in session; not in the original design)
+ratelimit:email:{email}                     → zset                     TTL: 15 min (signup + login, per address)
+ratelimit:ip:{route}:{ip}                   → zset                     TTL: the route's window
+                                             (RouteIpRateLimitGuard: status 60/min, google 30/15 min —
+                                              each route its own key, never ratelimit:ip:{ip})
 ratelimit:user:{projectId}:{userId}:{channel}:{windowTs} → count       TTL: 1h window
                                              ⚠️ not implemented — design intent only
 
@@ -246,17 +252,19 @@ session:{token}:project                     → projectId                TTL: 7 
                                               the session's currently *active* project; falls back
                                               to the account's first-owned project if unset/stale;
                                               deleted alongside session:{token} on logout)
-authfail:{ip}                               → count                    TTL: 15 min, refreshed per attempt
+authfail:{ip}                               → zset of attempts         TTL: 15 min, refreshed per attempt
                                              (/v1/auth/login attempts since the last success: the
-                                              guard increments before the password check, a success
-                                              deletes it. Changed 2026-11-22 from "service increments
-                                              on failure", which let a parallel burst past the limit)
+                                              guard records the attempt before the password check, a
+                                              success deletes it. Changed 2026-11-22 from "service
+                                              increments on failure", which let a parallel burst past
+                                              the limit. Sliding since 2026-12-11; refused attempts
+                                              are recorded too, so sustained guessing stays locked out)
 oauth:google:state:{state}                  → '1'                      TTL: 10 min
                                              (⚠️ added 2026-08-30 — one-time-use CSRF guard for the
                                               Google login redirect flow, written by GET
                                               /v1/auth/google, verified-then-deleted by the
                                               callback; deliberately not sharing IpRateLimitGuard's
-                                              ratelimit:ip:{ip}:{windowStart} key — see
+                                              ratelimit:ip:{ip} key — see
                                               security-audit.md finding #15 for why that would have
                                               been wrong)
 

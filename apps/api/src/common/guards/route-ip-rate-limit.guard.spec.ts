@@ -3,6 +3,10 @@ import { Reflector } from '@nestjs/core';
 import { RouteIpRateLimitGuard } from './route-ip-rate-limit.guard';
 import { IpRateLimitGuard } from './ip-rate-limit.guard';
 import { RateLimitError } from '../errors';
+import {
+  fakeSlidingWindowRedis,
+  type FakeSlidingWindowRedis,
+} from '../../test-support/fake-sliding-window-redis';
 import { StatusController } from '../../modules/status/status.controller';
 import { AuthController } from '../../modules/auth/auth.controller';
 
@@ -26,21 +30,15 @@ const googleFrom = (ip: string) =>
   contextFor(ip, AuthController, AuthController.prototype.googleLogin);
 
 describe('RouteIpRateLimitGuard', () => {
-  let store: Map<string, number>;
-  let cache: { get: jest.Mock; set: jest.Mock };
+  let redis: FakeSlidingWindowRedis;
   let guard: RouteIpRateLimitGuard;
 
   beforeEach(() => {
-    store = new Map();
-    cache = {
-      get: jest.fn((k: string) => Promise.resolve(store.get(k))),
-      set: jest.fn((k: string, v: number) => {
-        store.set(k, v);
-        return Promise.resolve();
-      }),
-    };
-    guard = new RouteIpRateLimitGuard(new Reflector(), cache as never);
+    redis = fakeSlidingWindowRedis();
+    guard = new RouteIpRateLimitGuard(new Reflector(), redis as never);
   });
+
+  afterEach(() => jest.useRealTimers());
 
   async function exhaust(ctx: ExecutionContext, times: number) {
     for (let i = 0; i < times; i++) {
@@ -62,6 +60,19 @@ describe('RouteIpRateLimitGuard', () => {
     );
   });
 
+  it('slides: GET /v1/status refuses a straddling burst, then admits once it ages out', async () => {
+    jest.useFakeTimers({ now: 59_900 });
+    await exhaust(statusFrom('1.1.1.1'), 60);
+
+    jest.setSystemTime(60_100);
+    await expect(guard.canActivate(statusFrom('1.1.1.1'))).rejects.toThrow(
+      RateLimitError,
+    );
+
+    jest.setSystemTime(59_900 + 60_000 + 1);
+    await expect(guard.canActivate(statusFrom('1.1.1.1'))).resolves.toBe(true);
+  });
+
   it('counts each IP separately', async () => {
     await exhaust(googleFrom('1.1.1.1'), 30);
     await expect(guard.canActivate(googleFrom('2.2.2.2'))).resolves.toBe(true);
@@ -70,24 +81,17 @@ describe('RouteIpRateLimitGuard', () => {
   it("gives each route its own counter: exhausting one leaves the other's budget alone", async () => {
     await exhaust(googleFrom('1.1.1.1'), 30);
     await expect(guard.canActivate(statusFrom('1.1.1.1'))).resolves.toBe(true);
-    expect([...store.keys()].sort()).toEqual([
-      expect.stringMatching(/^ratelimit:ip:google:1\.1\.1\.1:\d+$/),
-      expect.stringMatching(/^ratelimit:ip:status:1\.1\.1\.1:\d+$/),
+    expect([...redis.sets.keys()].sort()).toEqual([
+      'ratelimit:ip:google:1.1.1.1',
+      'ratelimit:ip:status:1.1.1.1',
     ]);
   });
 
   it("never touches signup's IpRateLimitGuard budget", async () => {
     await exhaust(googleFrom('1.1.1.1'), 30);
 
-    // IpRateLimitGuard counts atomically in Redis; back its fake with the same store.
-    const signupRedis = {
-      eval: jest.fn((_script: string, _n: number, key: string) => {
-        const next = (store.get(key) ?? 0) + 1;
-        store.set(key, next);
-        return Promise.resolve(next);
-      }),
-    };
-    const signupGuard = new IpRateLimitGuard(signupRedis as never);
+    // Same Redis for both guards, as in production.
+    const signupGuard = new IpRateLimitGuard(redis as never);
     const signup = {
       switchToHttp: () => ({ getRequest: () => ({ ip: '1.1.1.1' }) }),
     } as unknown as ExecutionContext;
