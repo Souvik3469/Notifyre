@@ -105,7 +105,7 @@ export class NotificationsGateway
     try {
       const token = socket.handshake.auth['token'] as string | undefined;
       if (!token) {
-        socket.disconnect();
+        this.rejectConnection(socket, 'no token');
         return;
       }
 
@@ -116,9 +116,22 @@ export class NotificationsGateway
 
       await socket.join(`room:${payload.userId}`);
       this.logger.log(`Widget connected: userId=${payload.userId}`);
-    } catch {
-      socket.disconnect();
+    } catch (err) {
+      // The error's name (TokenExpiredError, JsonWebTokenError, ...) is the signal worth
+      // aggregating. Never the token, and never the message: jsonwebtoken can echo token
+      // contents in it (e.g. "jwt malformed" variants).
+      this.rejectConnection(
+        socket,
+        err instanceof Error ? err.name : 'unknown error',
+      );
     }
+  }
+
+  // security-audit.md #10: a rejected connection used to leave no trace, so token probing or a
+  // forged-token run was invisible. Logged at warn so it can be counted and alerted on.
+  private rejectConnection(socket: Socket, reason: string): void {
+    this.logger.warn(`Widget connection rejected: ${reason}`);
+    socket.disconnect();
   }
 
   handleDisconnect(socket: Socket) {
