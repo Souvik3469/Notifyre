@@ -15,8 +15,8 @@ vars, migrations and seeding an API key, is in the [development guide](../../doc
 
 ```bash
 npm run start:dev     # http://localhost:3001, Swagger at /docs
-npm test              # 186 unit tests, mocked Postgres/Redis
-npm run test:e2e      # 19 e2e tests against real Postgres + Redis
+npm test              # 272 unit tests, mocked Postgres/Redis
+npm run test:e2e      # 28 e2e tests against real Postgres + Redis
 npm run lint
 ```
 

@@ -1,0 +1,1096 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notifyre User Journeys</title>
+<meta name="description" content="How to use and manually test every Notifyre feature, journey by journey, with a built-in results tracker.">
+<style>
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ec;
+  --text: #1c1c1a;
+  --muted: #5d5d58;
+  --border: #e2e2dc;
+  --accent: #0f766e;
+  --accent-soft: #e6f4f2;
+  --code-bg: #1e1f22;
+  --code-text: #e8e8e3;
+  --pass: #15803d;
+  --pass-soft: #e7f5ec;
+  --fail: #b91c1c;
+  --fail-soft: #fbeaea;
+  --skip: #8a6d0b;
+  --skip-soft: #fbf4dc;
+  --warn-soft: #fff7e0;
+  --warn-border: #e9c46a;
+  --radius: 10px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141413; --surface: #1c1c1b; --surface-2: #252524; --text: #ececea; --muted: #a3a39d;
+    --border: #33332f; --accent: #2dd4bf; --accent-soft: #123631; --code-bg: #0e0e0d; --code-text: #e8e8e3;
+    --pass: #4ade80; --pass-soft: #12301d; --fail: #f87171; --fail-soft: #3a1717; --skip: #facc15;
+    --skip-soft: #332a0b; --warn-soft: #2e2710; --warn-border: #8a6d0b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141413; --surface: #1c1c1b; --surface-2: #252524; --text: #ececea; --muted: #a3a39d;
+  --border: #33332f; --accent: #2dd4bf; --accent-soft: #123631; --code-bg: #0e0e0d; --code-text: #e8e8e3;
+  --pass: #4ade80; --pass-soft: #12301d; --fail: #f87171; --fail-soft: #3a1717; --skip: #facc15;
+  --skip-soft: #332a0b; --warn-soft: #2e2710; --warn-border: #8a6d0b;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--sans); }
+a { color: var(--accent); }
+code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+h1, h2, h3, h4 { line-height: 1.25; margin: 0; }
+
+.shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
+nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 24px 16px 40px; border-right: 1px solid var(--border); font-size: 13.5px; }
+nav.toc .brand { font-weight: 700; font-size: 16px; margin-bottom: 4px; }
+nav.toc .sub { color: var(--muted); font-size: 12.5px; margin-bottom: 16px; }
+nav.toc h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 6px; }
+nav.toc ol, nav.toc ul { list-style: none; margin: 0; padding: 0; }
+nav.toc a { display: flex; gap: 8px; align-items: baseline; padding: 3px 6px; border-radius: 6px; color: var(--text); text-decoration: none; }
+nav.toc a:hover { background: var(--surface-2); }
+nav.toc .n { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 18px; }
+nav.toc .dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; background: transparent; }
+nav.toc .dot.pass { background: var(--pass); } nav.toc .dot.fail { background: var(--fail); } nav.toc .dot.skip { background: var(--skip); }
+
+main { padding: 32px 40px 80px; min-width: 0; }
+.hero h1 { font-size: 30px; letter-spacing: -0.02em; }
+.hero p { color: var(--muted); max-width: 70ch; font-size: 16px; margin: 10px 0 0; }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 20px 0 0; }
+button, .btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme="dark"] button.primary { color: #062a26; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.primary { color: #062a26; } }
+
+.progress { margin-top: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.bar { flex: 1 1 200px; height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; display: flex; }
+.bar span { display: block; height: 100%; }
+.bar .p { background: var(--pass); } .bar .f { background: var(--fail); } .bar .s { background: var(--skip); }
+.counts { font-size: 13px; color: var(--muted); display: flex; gap: 14px; }
+.counts b { color: var(--text); }
+
+section.block { margin-top: 48px; }
+section.block > h2 { font-size: 22px; margin-bottom: 6px; letter-spacing: -0.01em; }
+section.block > p.lead { color: var(--muted); margin: 0 0 16px; max-width: 75ch; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.grid2 .card h4 { font-size: 15px; margin-bottom: 4px; }
+.grid2 .card p { margin: 0; color: var(--muted); font-size: 14px; }
+.pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); margin-right: 4px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { background: var(--surface-2); font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+.table-wrap { overflow-x: auto; }
+
+.flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; margin: 8px 0 4px; }
+.flow .step { flex: 1 1 130px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; position: relative; margin: 6px 22px 6px 0; }
+.flow .step b { display: block; font-size: 13.5px; }
+.flow .step span { color: var(--muted); }
+.flow .step:not(:last-child)::after { content: "→"; position: absolute; right: -18px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.flow .step.hl { border-color: var(--accent); background: var(--accent-soft); }
+
+.callout { border: 1px solid var(--warn-border); background: var(--warn-soft); border-radius: var(--radius); padding: 12px 16px; margin: 12px 0; font-size: 14px; }
+.callout ul { margin: 6px 0 0; padding-left: 18px; }
+
+.env { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }
+.env label { font-size: 12.5px; color: var(--muted); display: block; margin-bottom: 4px; font-weight: 600; }
+.env input, .env select { width: 100%; font: 13px var(--mono); padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); }
+.env .hint { font-size: 12.5px; color: var(--muted); grid-column: 1 / -1; margin: 0; }
+
+pre { position: relative; background: var(--code-bg); color: var(--code-text); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font: 12.8px/1.55 var(--mono); margin: 10px 0; }
+pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+pre .copy { position: absolute; top: 8px; right: 8px; font-size: 11.5px; padding: 3px 8px; background: #2c2d31; color: #d6d6d0; border-color: #3a3b40; opacity: .85; }
+pre .copy:hover { opacity: 1; border-color: #6b6b66; }
+
+.journey { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-top: 18px; overflow: hidden; }
+.journey.pass { border-left: 4px solid var(--pass); } .journey.fail { border-left: 4px solid var(--fail); } .journey.skip { border-left: 4px solid var(--skip); }
+.jhead { display: flex; gap: 14px; align-items: flex-start; padding: 18px 20px 6px; }
+.jnum { flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 15px; }
+.jhead h3 { font-size: 18px; }
+.jtags { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.jtags span { font-size: 11.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 99px; padding: 1px 8px; }
+.jtags .local { color: var(--skip); border-color: var(--warn-border); }
+.jbody { padding: 4px 20px 16px 68px; }
+.goal { margin: 4px 0 12px; color: var(--muted); }
+.cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; }
+.cols h4, .extra h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 6px 0 6px; }
+.cols ol, .cols ul, .extra ul { margin: 0; padding-left: 20px; }
+.cols li, .extra li { margin: 4px 0; }
+.expect { background: var(--pass-soft); border-radius: 8px; padding: 10px 14px 12px; align-self: start; }
+.expect h4 { color: var(--pass); }
+.extra { margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 8px; }
+.result { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 20px 14px 68px; background: var(--surface-2); border-top: 1px solid var(--border); }
+.result .lbl { font-size: 12.5px; font-weight: 600; color: var(--muted); margin-right: 4px; }
+.result button[aria-pressed="true"].pass { background: var(--pass); border-color: var(--pass); color: #fff; }
+.result button[aria-pressed="true"].fail { background: var(--fail); border-color: var(--fail); color: #fff; }
+.result button[aria-pressed="true"].skip { background: var(--skip); border-color: var(--skip); color: #fff; }
+.result textarea { flex: 1 1 260px; min-height: 34px; font: 13px var(--sans); padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); resize: vertical; }
+
+.menu-btn { display: none; }
+@media (max-width: 900px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  nav.toc { position: fixed; inset: 0 30% 0 0; z-index: 20; background: var(--bg); transform: translateX(-105%); transition: transform .2s; box-shadow: 0 0 40px rgba(0,0,0,.25); }
+  nav.toc.open { transform: none; }
+  .menu-btn { display: inline-block; position: sticky; top: 8px; z-index: 10; }
+  main { padding: 16px 16px 60px; }
+  .jbody, .result { padding-left: 20px; }
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  .menu-btn { margin-bottom: 12px; }
+  .table-wrap table { min-width: 560px; }
+  .flow .step { flex-basis: 100%; margin-right: 0; margin-bottom: 18px; }
+  .flow .step:not(:last-child)::after { content: "↓"; right: auto; left: 50%; top: auto; bottom: -19px; transform: none; }
+  .hero h1 { font-size: 24px; }
+}
+@media print {
+  nav.toc, .toolbar, .menu-btn, pre .copy, .envcard { display: none !important; }
+  .shell { display: block; } main { padding: 0; }
+  .journey { break-inside: avoid; }
+  body { background: #fff; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<nav class="toc" id="toc" aria-label="Contents">
+  <div class="brand">Notifyre</div>
+  <div class="sub">User journeys &amp; manual test guide</div>
+  <h4>Understand</h4>
+  <ul>
+    <li><a href="#overview">What Notifyre is</a></li>
+    <li><a href="#surfaces">The five surfaces</a></li>
+    <li><a href="#lifecycle">Life of a notification</a></li>
+    <li><a href="#statuses">Statuses explained</a></li>
+    <li><a href="#feature-map">Feature → journey map</a></li>
+  </ul>
+  <h4>Prepare</h4>
+  <ul>
+    <li><a href="#setup">Before you start</a></li>
+  </ul>
+  <h4>Journeys</h4>
+  <ol id="toc-journeys"></ol>
+  <h4>Finish</h4>
+  <ul>
+    <li><a href="#troubleshooting">Troubleshooting</a></li>
+    <li><a href="#automated">Automated test suites</a></li>
+    <li><a href="#reporting">Reporting a problem</a></li>
+  </ul>
+</nav>
+
+<main>
+<button class="menu-btn" id="menu-btn" aria-controls="toc" aria-expanded="false">☰ Contents</button>
+
+<header class="hero" id="top">
+  <h1>Notifyre — user journeys &amp; manual test guide</h1>
+  <p>Every feature Notifyre has, written as something a person actually sets out to do: how to use it,
+  step by step, and what you should see when it works. You need a browser, a terminal that can run
+  <code>curl</code>, and about an hour to go through everything. Mark each journey Pass / Fail / Skip
+  as you go; your results are saved in this browser.</p>
+  <div class="toolbar">
+    <button id="theme-btn" title="Switch light/dark">◐ Theme</button>
+    <button id="export-btn" class="primary">Copy results as Markdown</button>
+    <button id="reset-btn">Clear results</button>
+  </div>
+  <div class="progress" aria-live="polite">
+    <div class="bar" id="bar"><span class="p"></span><span class="f"></span><span class="s"></span></div>
+    <div class="counts" id="counts"></div>
+  </div>
+</header>
+
+<!-- ============================ UNDERSTAND ============================ -->
+<section class="block" id="overview">
+  <h2>What Notifyre is</h2>
+  <p class="lead">Notification infrastructure as a service. A developer's backend makes <strong>one API
+  call</strong>; Notifyre decides which channels to use (in-app, email), respects each end user's
+  preferences, removes duplicates, queues and retries the send, records every step, and pushes in-app
+  notifications live to a bell icon embedded in the developer's own app with a single
+  <code>&lt;script&gt;</code> tag.</p>
+  <div class="grid2">
+    <div class="card"><h4>Visitor</h4><p>Lands on the marketing page, reads how it works, checks system status. No account needed.</p></div>
+    <div class="card"><h4>Developer (customer)</h4><p>Signs up, creates projects, gets API keys, sends notifications, manages templates and preferences, reads analytics.</p></div>
+    <div class="card"><h4>End user</h4><p>A user of the developer's app. Sees the bell, reads and marks notifications, and opts out of channels from inside the bell.</p></div>
+    <div class="card"><h4>AI agent</h4><p>Claude Desktop / Claude Code using Notifyre's MCP server to send and check notifications on the developer's behalf.</p></div>
+  </div>
+</section>
+
+<section class="block" id="surfaces">
+  <h2>The five surfaces</h2>
+  <p class="lead">Everything you'll test lives in one of these.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Surface</th><th>Where</th><th>What it's for</th></tr>
+    <tr><td><strong>Landing page</strong></td><td><a href="https://notifyre.vercel.app">notifyre.vercel.app</a></td><td>Public: what Notifyre does, a six-step quickstart, the agents section, links to log in and to status.</td></tr>
+    <tr><td><strong>Dashboard</strong></td><td><a href="https://notifyre.vercel.app/notifications">notifyre.vercel.app/notifications</a> (after login)</td><td>The control plane: Notifications, Templates, Preferences, Analytics, Settings, project switcher, profile menu, theme toggle. Plus the public <code>/status</code> page.</td></tr>
+    <tr><td><strong>REST API</strong></td><td><code>https://notifyre-api.onrender.com/v1</code> · Swagger at <a href="https://notifyre-api.onrender.com/docs">/docs</a></td><td>What a developer's backend calls with an API key: send, list, get, templates, preferences, analytics, widget tokens.</td></tr>
+    <tr><td><strong>Bell widget</strong></td><td><code>&lt;script src="https://notifyre.vercel.app/notifyre-widget.js"&gt;</code></td><td>Embedded in the developer's app; shows live in-app notifications and an end-user preference center (gear icon).</td></tr>
+    <tr><td><strong>MCP server</strong></td><td><code>packages/mcp</code> (runs locally over stdio)</td><td>Eight tools that let an AI agent send, check and inspect notifications. Deliberately cannot mint keys, create projects or write templates.</td></tr>
+  </table></div>
+</section>
+
+<section class="block" id="lifecycle">
+  <h2>Life of a notification</h2>
+  <p class="lead">What happens between your <code>curl</code> and the bell lighting up. Knowing this makes
+  every "You should see" below make sense.</p>
+  <div class="flow">
+    <div class="step"><b>POST /v1/notifications</b><span>API key checked, 100 req/min per project</span></div>
+    <div class="step"><b>Validate + dedup</b><span>Same idempotencyKey → same notification, <code>duplicate: true</code></span></div>
+    <div class="step hl"><b>202 queued</b><span>Accepted, not yet delivered</span></div>
+    <div class="step"><b>Worker picks it up</b><span>Immediately, or at <code>scheduledAt</code></span></div>
+    <div class="step"><b>Routing</b><span>Preferences decide: send now, defer to digest, or skip (opted out)</span></div>
+    <div class="step hl"><b>Deliver</b><span>In-app → WebSocket → bell. Email → Resend (sandboxed in test mode)</span></div>
+    <div class="step"><b>Delivery log</b><span>Every step recorded → detail timeline + analytics</span></div>
+  </div>
+  <div class="callout"><strong>Channels.</strong> New projects send <strong>in-app only</strong> by default.
+  Email is used only when a send passes <code>"channels": ["email"]</code> explicitly — and an explicit
+  <code>channels</code> list <em>bypasses</em> the user's preferences (a known gap, decision-log 2026-11-02).
+  Push and SMS are not built.</div>
+</section>
+
+<section class="block" id="statuses">
+  <h2>Statuses explained</h2>
+  <p class="lead">Shown in the Notifications list and the detail page. Two of them look like problems but aren't.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Status</th><th>Means</th><th>Watch out for</th></tr>
+    <tr><td><strong>queued</strong></td><td>Accepted, waiting for the worker.</td><td>Stays <em>queued forever</em> if every channel was deferred to a digest — the summary notification is its delivery (journey 10). Also queued until a <code>scheduledAt</code> time passes (journey 11).</td></tr>
+    <tr><td><strong>sending</strong></td><td>Worker is delivering right now.</td><td>Usually too brief to see.</td></tr>
+    <tr><td><strong>delivered</strong></td><td>Every resolved channel succeeded.</td><td>For test-mode email, "delivered" means validated and recorded; nothing reaches an inbox.</td></tr>
+    <tr><td><strong>partially delivered</strong></td><td>Some channels succeeded, some failed.</td><td>Check the detail page's per-channel error (journey 13).</td></tr>
+    <tr><td><strong>failed</strong></td><td>Nothing was delivered.</td><td><strong>Failed with an empty delivery timeline = the user opted out.</strong> Correct behaviour, not a bug (journey 8).</td></tr>
+  </table></div>
+</section>
+
+<section class="block" id="feature-map">
+  <h2>Feature → journey map</h2>
+  <p class="lead">Every feature, and the journey that exercises it.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Area</th><th>Feature</th><th>Journey</th></tr>
+    <tr><td>Public</td><td>Landing page, quickstart, agents section, dark mode</td><td><a href="#j1">1</a></td></tr>
+    <tr><td>Accounts</td><td>Email/password signup, first-project gate, duplicate email, signup rate limits</td><td><a href="#j2">2</a></td></tr>
+    <tr><td>Accounts</td><td>Login, logout, 7-day session, <code>/login</code> redirect, Google sign-in, login rate limit</td><td><a href="#j3">3</a></td></tr>
+    <tr><td>Projects</td><td>API keys (shown once), project rename</td><td><a href="#j4">4</a></td></tr>
+    <tr><td>Projects</td><td>Multiple projects, isolation, server-remembered active project</td><td><a href="#j15">15</a></td></tr>
+    <tr><td>Projects</td><td>Key revocation</td><td><a href="#j16">16</a></td></tr>
+    <tr><td>Sending</td><td>Send, status, delivery timeline</td><td><a href="#j5">5</a></td></tr>
+    <tr><td>Sending</td><td>Idempotency / deduplication</td><td><a href="#j6">6</a></td></tr>
+    <tr><td>Sending</td><td>Scheduled sends</td><td><a href="#j11">11</a></td></tr>
+    <tr><td>Sending</td><td>Templates with <code>{{variables}}</code>, live preview, delete-in-use guard</td><td><a href="#j12">12</a></td></tr>
+    <tr><td>Sending</td><td>Email channel, test-mode sandbox, partial delivery</td><td><a href="#j13">13</a></td></tr>
+    <tr><td>Real time</td><td>Embeddable bell, live badge, mark as read, per-user isolation</td><td><a href="#j7">7</a></td></tr>
+    <tr><td>Preferences</td><td>Per-type / per-channel opt-out, <code>*</code> wildcard, specific-beats-wildcard</td><td><a href="#j8">8</a></td></tr>
+    <tr><td>Preferences</td><td>End-user preference center in the bell</td><td><a href="#j9">9</a></td></tr>
+    <tr><td>Preferences</td><td>Digest batching</td><td><a href="#j10">10</a></td></tr>
+    <tr><td>Insight</td><td>Analytics cards, chart, per-channel breakdown</td><td><a href="#j14">14</a></td></tr>
+    <tr><td>Ops</td><td>Status page, <code>/health</code>, build/commit identity</td><td><a href="#j17">17</a></td></tr>
+    <tr><td>Robustness</td><td>Validation, auth and not-found errors, unsafe link stripping</td><td><a href="#j18">18</a></td></tr>
+    <tr><td>Robustness</td><td>Per-project rate limit</td><td><a href="#j19">19</a></td></tr>
+    <tr><td>Agents</td><td>MCP server tools, opt-out respected, exclusions</td><td><a href="#j20">20</a></td></tr>
+    <tr><td>Developer docs</td><td>Swagger API reference</td><td><a href="#j21">21</a></td></tr>
+  </table></div>
+</section>
+
+<!-- ============================ PREPARE ============================ -->
+<section class="block" id="setup">
+  <h2>Before you start</h2>
+  <div class="callout">
+    <strong>Three things worth knowing first</strong>
+    <ul>
+      <li><strong>The API sleeps when idle.</strong> It runs on Render's free tier, so the first request after a quiet spell can take 30 seconds or more. That's a cold start, not a failure; repeat the request.</li>
+      <li><strong>New projects are in test mode, so email never leaves.</strong> An email send is processed, validated and recorded as delivered, but nothing reaches a real inbox. In-app works normally.</li>
+      <li><strong>Run the rate-limit test locally, never against the live API.</strong> The live Redis is on a metered free tier; hammering it on purpose spends the monthly allowance (journey 19).</li>
+    </ul>
+  </div>
+
+  <div class="card envcard" style="margin-top:14px">
+    <h4 style="margin-bottom:10px">Fill in your environment — every command on this page updates to match</h4>
+    <div class="env">
+      <div>
+        <label for="env-target">Target</label>
+        <select id="env-target">
+          <option value="live">Live deployment</option>
+          <option value="local">Local stack</option>
+        </select>
+      </div>
+      <div>
+        <label for="env-key">Your API key (from journey 4)</label>
+        <input id="env-key" placeholder="nfy_test_…" autocomplete="off" spellcheck="false">
+      </div>
+      <p class="hint">The key stays in this page's memory only; it is never saved. Leave it blank and the commands
+      use <code>$API</code> / <code>$KEY</code> shell variables instead — set them once with the block below.</p>
+    </div>
+  </div>
+
+  <div class="table-wrap" style="margin-top:14px"><table>
+    <tr><th></th><th>Live</th><th>Local (see <code>docs/development.md</code>)</th></tr>
+    <tr><td>Dashboard &amp; landing</td><td><a href="https://notifyre.vercel.app">https://notifyre.vercel.app</a></td><td><code>http://localhost:3000</code></td></tr>
+    <tr><td>API</td><td><code>https://notifyre-api.onrender.com/v1</code></td><td><code>http://localhost:3001/v1</code></td></tr>
+    <tr><td>Status page</td><td><a href="https://notifyre.vercel.app/status">/status</a></td><td><code>http://localhost:3000/status</code></td></tr>
+  </table></div>
+
+  <p>If you'd rather use shell variables, run this once in the terminal you'll use (after journey 4 gives you a key):</p>
+  <pre data-raw><code>export API=https://notifyre-api.onrender.com/v1
+export KEY=nfy_test_paste_your_key_here</code></pre>
+  <p>Use made-up end-user IDs like <code>usr_alice</code>. They're your app's users, not Notifyre accounts, and don't need to exist anywhere first.</p>
+</section>
+
+<!-- ============================ JOURNEYS ============================ -->
+<section class="block" id="journeys">
+  <h2>The journeys</h2>
+  <p class="lead">Do them in order — later journeys reuse the key, users and templates from earlier ones.</p>
+
+  <!-- 1 -->
+  <article class="journey" id="j1" data-j="1" data-title="Explore the landing page">
+    <div class="jhead"><div class="jnum">1</div><div><h3>Explore the landing page</h3><div class="jtags"><span>Visitor</span><span>Browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">A visitor understands what Notifyre does and how to use it without signing up.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Open <a href="https://notifyre.vercel.app">notifyre.vercel.app</a>.</li>
+          <li>Click <strong>How it works</strong>, <strong>Features</strong>, <strong>Quickstart</strong> and <strong>Agents</strong> in the top navigation.</li>
+          <li>In Quickstart, click each of the six steps on the left, then the <strong>Node.js</strong> / <strong>cURL</strong> tabs on step 2. Click the copy icon on any example.</li>
+          <li>Click the sun/moon icon (top right) to switch theme, then reload.</li>
+          <li>Click <strong>Status</strong> in the navigation.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>Each navigation link scrolls to its section.</li>
+          <li>The code panel changes with each step; the copy icon briefly turns into a tick.</li>
+          <li>The theme switches immediately and survives the reload.</li>
+          <li>The Agents section and the delivery log are labelled <strong>Example</strong> — illustrative, not live data.</li>
+          <li><strong>Status</strong> opens without asking you to log in.</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 2 -->
+  <article class="journey" id="j2" data-j="2" data-title="Sign up and create a first project">
+    <div class="jhead"><div class="jnum">2</div><div><h3>Sign up and create a first project</h3><div class="jtags"><span>Developer</span><span>Browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">A new developer gets from zero to a working project.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>On the landing page, click <strong>Get started</strong>.</li>
+          <li>Switch to <strong>Sign up</strong>, enter a name, email and password, click <strong>Sign up</strong>.</li>
+          <li>On <strong>Create your project</strong>, enter a name (e.g. <code>My Shop</code>) and click <strong>Create project</strong>.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>After signing up you must create a project before you can see anything else.</li>
+          <li>Then you land on <strong>Notifications</strong>, empty ("No notifications yet").</li>
+          <li>Your initials appear in the profile button, top right.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Also try</h4><ul>
+        <li>Sign up again with the <strong>same email</strong> → rejected ("An account with this email already exists").</li>
+        <li>Make 10 sign-up attempts within 15 minutes → the next is refused with a rate-limit message. The limit applies per IP and per email address.</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <!-- 3 -->
+  <article class="journey" id="j3" data-j="3" data-title="Log out, log back in, and sign in with Google">
+    <div class="jhead"><div class="jnum">3</div><div><h3>Log out, log back in, and sign in with Google</h3><div class="jtags"><span>Developer</span><span>Browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">Sessions behave the way a user expects.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Click your initials (top right). Check your name and email are shown, then click <strong>Log out</strong>.</li>
+          <li>Go to <a href="https://notifyre.vercel.app/login">/login</a>, enter the same email and password, click <strong>Log in</strong>.</li>
+          <li>Reload the page.</li>
+          <li>While still logged in, open <code>/login</code> directly.</li>
+          <li>Log out, click <strong>Continue with Google</strong>, and complete Google's sign-in.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>Logout returns you to login; visiting <code>/notifications</code> sends you to login again.</li>
+          <li>Logging back in shows the <strong>same project and data</strong>.</li>
+          <li>A reload keeps you logged in (sessions last 7 days, renewed as you use them).</li>
+          <li><code>/login</code> while logged in takes you straight to Notifications.</li>
+          <li>Google sign-in lands on Notifications — in your existing account if the email matches, otherwise a new one.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Also try</h4><ul>
+        <li>A wrong password shows a generic error that doesn't say whether the email or the password was wrong.</li>
+        <li>After 10 failed attempts in 15 minutes, login is refused with a rate-limit message.</li>
+        <li>Cancel on Google's screen → back on <code>/login</code> with "Google sign-in was cancelled."</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <!-- 4 -->
+  <article class="journey" id="j4" data-j="4" data-title="Get an API key and rename the project">
+    <div class="jhead"><div class="jnum">4</div><div><h3>Get an API key and rename the project</h3><div class="jtags"><span>Developer</span><span>Browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">The developer gets the credential their backend will use.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Go to <strong>Settings</strong>.</li>
+          <li>Under <strong>API keys</strong>, enter a name such as <code>Testing</code> and click <strong>Create key</strong>.</li>
+          <li>Copy the key — it starts with <code>nfy_test_</code>. Paste it into <a href="#setup">Before you start</a>.</li>
+          <li>Click <strong>Done</strong>, then reload the page.</li>
+          <li>Under <strong>Project name</strong>, change the name and click <strong>Save</strong>.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The full key is shown once: "Copy this key now — it won't be shown again."</li>
+          <li>After <strong>Done</strong> or a reload, the table shows only the key's prefix.</li>
+          <li>The new project name appears in the project switcher straight away, without a reload.</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 5 -->
+  <article class="journey" id="j5" data-j="5" data-title="Send a first notification and follow it">
+    <div class="jhead"><div class="jnum">5</div><div><h3>Send a first notification and follow it</h3><div class="jtags"><span>Developer</span><span>Terminal + browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">The core loop: one API call, delivered, and visible in the dashboard.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Send an in-app notification:
+<pre><code>curl -s -X POST $API/notifications \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "userId": "usr_alice", "type": "order.shipped", "idempotencyKey": "test-001",
+        "data": { "inappTitle": "Your order has shipped", "inappBody": "Order #1234 is on its way." } }'</code></pre></li>
+          <li>Open <strong>Notifications</strong> in the dashboard.</li>
+          <li>Type <code>usr_alice</code> into <strong>Filter by userId…</strong>.</li>
+          <li>Click the notification.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The API replies at once with a <code>notificationId</code>, <code>"status": "queued"</code> and <code>"duplicate": false</code> — acceptance, not delivery.</li>
+          <li>Within a second or two it shows in the list as <strong>delivered</strong>, channel <code>inapp</code>.</li>
+          <li>The detail page's <strong>Delivery timeline</strong> shows a <em>sending</em> row, then a <em>delivered</em> row.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Also try</h4><ul>
+        <li>Fetch it from the terminal:
+<pre><code>curl -s $API/notifications/PASTE_NOTIFICATION_ID -H "Authorization: Bearer $KEY"</code></pre></li>
+        <li>Leave out <code>inappTitle</code>: the bell uses the notification's <code>type</code> as its title.</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <!-- 6 -->
+  <article class="journey" id="j6" data-j="6" data-title="Retry safely without sending twice">
+    <div class="jhead"><div class="jnum">6</div><div><h3>Retry safely without sending twice</h3><div class="jtags"><span>Developer</span><span>Terminal</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">A network retry never turns into a duplicate notification.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Run the exact send from journey 5 again, same <code>"idempotencyKey": "test-001"</code>.</li>
+          <li>Refresh <strong>Notifications</strong> in the dashboard.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The reply has <code>"duplicate": true</code> and the <strong>same</strong> <code>notificationId</code>.</li>
+          <li>Still only one notification for <code>usr_alice</code>.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Good to know</h4><ul>
+        <li>The key only needs to be unique per real-world event — an order ID plus the event name is typical. Dedup lasts 24 hours.</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <!-- 7 -->
+  <article class="journey" id="j7" data-j="7" data-title="See notifications arrive live in the bell">
+    <div class="jhead"><div class="jnum">7</div><div><h3>See notifications arrive live in the bell</h3><div class="jtags"><span>Developer + end user</span><span>Terminal + browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">The end user sees a notification the moment it's sent, inside your app.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Mint a token for one end user (in real use your server does this for whoever is logged in). Copy the <code>token</code> — valid for one hour.
+<pre><code>curl -s -X POST $API/widget/token \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "userId": "usr_alice" }'</code></pre></li>
+          <li>Save this as <code>bell.html</code>, paste the token in, and open it in a browser:
+<pre data-raw><code>&lt;!doctype html&gt;
+&lt;html&gt;
+  &lt;body&gt;
+    &lt;h1&gt;My app&lt;/h1&gt;
+    &lt;script src="https://notifyre.vercel.app/notifyre-widget.js"&gt;&lt;/script&gt;
+    &lt;script&gt;
+      NotifyreWidget.initNotifyre({ userId: 'usr_alice', token: 'PASTE_TOKEN_HERE' })
+    &lt;/script&gt;
+  &lt;/body&gt;
+&lt;/html&gt;</code></pre></li>
+          <li><strong>Keep that page open</strong> and send a new notification to <code>usr_alice</code>:
+<pre><code>curl -s -X POST $API/notifications \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "userId": "usr_alice", "type": "order.shipped", "idempotencyKey": "test-002",
+        "data": { "inappTitle": "Second order shipped", "inappBody": "Order #1235 is on its way." } }'</code></pre></li>
+          <li>Click the bell, then click the notification.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>A bell on the page. On send, an unread badge appears <strong>without reloading</strong>.</li>
+          <li>The panel shows title and body. Clicking an item marks it read and the badge drops.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Good to know</h4><ul>
+        <li>The bell only shows notifications that arrive <strong>while the page is open</strong>; it doesn't load history, so a reload starts empty. The full history is in the dashboard.</li>
+        <li>A notification for a <strong>different</strong> user ID never appears in this bell — try sending to <code>usr_bob</code>.</li>
+        <li>When the token expires after an hour, mint a new one.</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <!-- 8 -->
+  <article class="journey" id="j8" data-j="8" data-title="Respect a user's preferences">
+    <div class="jhead"><div class="jnum">8</div><div><h3>Respect a user's preferences</h3><div class="jtags"><span>Developer</span><span>Browser + terminal</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">A user who opted out of something doesn't get it, and you can see why.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Go to <strong>Preferences</strong>, enter <code>usr_bob</code>, click <strong>Load</strong>. It shows "No rules yet".</li>
+          <li>Click <strong>Add rule</strong> (a new rule starts as channel <code>email</code>, not enabled). Set <strong>Notification type</strong> to <code>promo.offer</code>, <strong>Channel</strong> to <code>inapp</code>, leave <strong>Enabled</strong> unticked, click <strong>Save changes</strong>.</li>
+          <li>Send Bob a promotion:
+<pre><code>curl -s -X POST $API/notifications \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "userId": "usr_bob", "type": "promo.offer", "idempotencyKey": "promo-001",
+        "data": { "inappTitle": "20% off this weekend" } }'</code></pre></li>
+          <li>Send Bob a different type:
+<pre><code>curl -s -X POST $API/notifications \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "userId": "usr_bob", "type": "order.shipped", "idempotencyKey": "bob-order-001",
+        "data": { "inappTitle": "Your order has shipped" } }'</code></pre></li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The promotion is accepted (<code>queued</code>), then shows <strong>failed</strong> with an <strong>empty delivery timeline</strong> — nothing was attempted because Bob opted out. Correct, not an error.</li>
+          <li>The <code>order.shipped</code> one is delivered normally; the rule only covers <code>promo.offer</code>.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Also try the wildcard</h4><ul>
+        <li>Add a rule type <code>*</code> (every type), channel <code>inapp</code>, <strong>Enabled</strong> unticked; save. Now <code>order.shipped</code> is blocked too (use a new idempotency key).</li>
+        <li>Add a specific <code>order.shipped</code> rule with <strong>Enabled</strong> ticked. Specific beats <code>*</code>, so order updates get through while everything else stays blocked.</li>
+        <li><strong>Remove</strong> a rule and <strong>Save changes</strong>: the next send behaves as if it never existed.</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <!-- 9 -->
+  <article class="journey" id="j9" data-j="9" data-title="Let end users choose from inside the bell">
+    <div class="jhead"><div class="jnum">9</div><div><h3>Let end users choose from inside the bell</h3><div class="jtags"><span>End user</span><span>Browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">An end user manages their own notifications without you building a settings page.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Open <code>bell.html</code> from journey 7 (mint a fresh token if an hour has passed).</li>
+          <li>Open the bell and click the <strong>gear</strong> icon in the panel header.</li>
+          <li>Switch <strong>In-app</strong> off.</li>
+          <li>In the dashboard, go to <strong>Preferences</strong> and load <code>usr_alice</code>.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The gear shows toggles for <strong>Email</strong> and <strong>In-app</strong>, both on by default.</li>
+          <li>The dashboard now shows a rule for <code>usr_alice</code>: type <code>*</code>, channel <code>inapp</code>, not enabled. Bell and dashboard write the same preferences.</li>
+          <li>An in-app send to <code>usr_alice</code> now fails with an empty timeline, as in journey 8.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Then</h4><ul><li>Switch In-app back on before continuing.</li></ul></div>
+    </div>
+  </article>
+
+  <!-- 10 -->
+  <article class="journey" id="j10" data-j="10" data-title="Batch notifications into a digest">
+    <div class="jhead"><div class="jnum">10</div><div><h3>Batch notifications into a digest</h3><div class="jtags"><span>Developer</span><span>Browser + terminal</span><span>~5 min wait</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">A burst of notifications becomes one summary instead of spamming the user.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>In <strong>Preferences</strong>, load <code>usr_carol</code>, add a rule: type <code>comment.mention</code>, channel <code>inapp</code>, <strong>Enabled</strong> ticked, <strong>Frequency</strong> <strong>Digest</strong>. Save.</li>
+          <li>Send three mentions:
+<pre><code>for i in 1 2 3; do
+  curl -s -X POST $API/notifications \
+    -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+    -d "{ \"userId\": \"usr_carol\", \"type\": \"comment.mention\", \"idempotencyKey\": \"mention-$i\",
+          \"data\": { \"inappTitle\": \"You were mentioned ($i)\" } }"
+done</code></pre></li>
+          <li>Filter <strong>Notifications</strong> by <code>usr_carol</code>, wait about <strong>5 minutes</strong>, refresh.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>At first all three are <strong>queued</strong> — waiting for the digest, not stuck.</li>
+          <li>At the end of the 5-minute window, one new notification appears and is delivered: <strong>"3 new comment.mention updates"</strong>.</li>
+          <li>The three originals stay <strong>queued</strong> permanently; the summary is their delivery.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Good to know</h4><ul><li>Locally, set <code>DIGEST_INTERVAL_SECONDS=15</code> in <code>.env</code> to see it within seconds.</li></ul></div>
+    </div>
+  </article>
+
+  <!-- 11 -->
+  <article class="journey" id="j11" data-j="11" data-title="Schedule a notification for later">
+    <div class="jhead"><div class="jnum">11</div><div><h3>Schedule a notification for later</h3><div class="jtags"><span>Developer</span><span>Terminal</span><span>~2 min wait</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">Send now, deliver at a set time.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>This picks a time two minutes from now (macOS; on Linux use <code>date -u -d '+2 min' +%Y-%m-%dT%H:%M:%SZ</code>) and sends with it:
+<pre><code>WHEN=$(date -u -v+2M +%Y-%m-%dT%H:%M:%SZ)
+curl -s -X POST $API/notifications \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d "{ \"userId\": \"usr_alice\", \"type\": \"reminder\", \"idempotencyKey\": \"remind-001\",
+        \"scheduledAt\": \"$WHEN\", \"data\": { \"inappTitle\": \"Your meeting starts soon\" } }"</code></pre></li>
+          <li>Open the notification in the dashboard straight away, then again after the scheduled time.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The reply echoes <code>scheduledAt</code>; the detail page shows "Scheduled for …" and status <strong>queued</strong>.</li>
+          <li>After the time passes it becomes <strong>delivered</strong> (and pops into an open bell for <code>usr_alice</code>).</li>
+          <li>A <code>scheduledAt</code> in the past is treated as "send now".</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 12 -->
+  <article class="journey" id="j12" data-j="12" data-title="Write content once with templates">
+    <div class="jhead"><div class="jnum">12</div><div><h3>Write content once with templates</h3><div class="jtags"><span>Developer</span><span>Browser + terminal</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">Keep notification wording in one place and fill in details per send.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Go to <strong>Templates</strong> → <strong>New template</strong>.</li>
+          <li>Fill in <strong>Name</strong> <code>Order shipped</code>, <strong>Type</strong> <code>order.shipped</code>; In-app <strong>Title</strong> <code>Order {{orderNumber}} shipped</code>, <strong>Body</strong> <code>Arriving {{eta}}.</code></li>
+          <li>Under <strong>Preview variables</strong>, type values for <code>orderNumber</code> and <code>eta</code>; watch the preview.</li>
+          <li>Click <strong>Save template</strong>, reopen it from the list, and copy its ID from the address bar (<code>/templates/&lt;id&gt;</code>).</li>
+          <li>Send using the template:
+<pre><code>curl -s -X POST $API/notifications \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "userId": "usr_alice", "type": "order.shipped", "idempotencyKey": "tmpl-001",
+        "templateId": "PASTE_TEMPLATE_ID", "data": { "orderNumber": "1234", "eta": "Thursday" } }'</code></pre></li>
+          <li>Back in the template, click <strong>Delete template</strong> and confirm.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>An input appears for every <code>{{variable}}</code>, and the preview fills in as you type.</li>
+          <li>The sent notification reads "Order 1234 shipped" / "Arriving Thursday." (check in an open bell).</li>
+          <li>Deleting a template that's been used is <strong>refused</strong> ("in use"). A never-sent template deletes fine.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Good to know</h4><ul>
+        <li>A variable you don't supply renders as an empty gap, not an error — check the preview.</li>
+        <li>Values are HTML-escaped, so <code>&lt;b&gt;hi&lt;/b&gt;</code> shows as literal text.</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <!-- 13 -->
+  <article class="journey" id="j13" data-j="13" data-title="Send email">
+    <div class="jhead"><div class="jnum">13</div><div><h3>Send email</h3><div class="jtags"><span>Developer</span><span>Terminal + browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">Check the email channel end to end without sending real email.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>A complete email send:
+<pre><code>curl -s -X POST $API/notifications \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "userId": "usr_alice", "type": "welcome", "idempotencyKey": "email-001",
+        "channels": ["email"],
+        "data": { "email": "alice@example.com", "emailSubject": "Welcome!",
+                  "emailHtml": "&lt;p&gt;Thanks for joining.&lt;/p&gt;" } }'</code></pre></li>
+          <li>Email + in-app together, recipient address missing:
+<pre><code>curl -s -X POST $API/notifications \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "userId": "usr_alice", "type": "welcome", "idempotencyKey": "email-002",
+        "channels": ["email", "inapp"],
+        "data": { "emailSubject": "Welcome!", "emailHtml": "&lt;p&gt;Hi&lt;/p&gt;", "inappTitle": "Welcome!" } }'</code></pre></li>
+          <li>Open both in the dashboard.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The first is <strong>delivered</strong> — recorded as sent, but in test mode nothing goes out.</li>
+          <li>The second is <strong>partially delivered</strong>: in-app delivered, email failed, with an error saying the email channel requires <code>data.email</code>.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Good to know</h4><ul><li>Explicit <code>channels</code> skips the user's preferences — a known gap (decision-log 2026-11-02).</li></ul></div>
+    </div>
+  </article>
+
+  <!-- 14 -->
+  <article class="journey" id="j14" data-j="14" data-title="Read delivery analytics">
+    <div class="jhead"><div class="jnum">14</div><div><h3>Read delivery analytics</h3><div class="jtags"><span>Developer</span><span>Browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">See at a glance how much was sent and how much got through.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol><li>Go to <strong>Analytics</strong> after working through the journeys above.</li></ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>Four cards: <strong>Sent</strong>, <strong>Delivered</strong>, <strong>Failed</strong>, <strong>Delivery rate</strong>. They count delivery <em>attempts</em> per channel — an opted-out send (journeys 8–9) doesn't appear, a failed email attempt (journey 13) does.</li>
+          <li>A <strong>Delivery over time</strong> chart and a <strong>By channel</strong> breakdown (in-app and email separately).</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 15 -->
+  <article class="journey" id="j15" data-j="15" data-title="Run several projects from one account">
+    <div class="jhead"><div class="jnum">15</div><div><h3>Run several projects from one account</h3><div class="jtags"><span>Developer</span><span>Browser + terminal</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">Keep separate apps separate, under one login.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Open the project switcher and choose <strong>New project</strong>. Name it <code>Second app</code> and create it.</li>
+          <li>Look at <strong>Notifications</strong>, <strong>Templates</strong> and <strong>Settings</strong>.</li>
+          <li>Create an API key for this project in <strong>Settings</strong>.</li>
+          <li>Try to read the first project's notification (journey 5) with the <strong>second</strong> project's key:
+<pre data-raw><code>curl -s https://notifyre-api.onrender.com/v1/notifications/PASTE_ID_FROM_JOURNEY_5 \
+  -H "Authorization: Bearer PASTE_SECOND_PROJECT_KEY"</code></pre></li>
+          <li>Switch back to the first project with the switcher, then reload.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The new project is active immediately and its pages are empty — nothing from the first project shows through.</li>
+          <li>The second project's key gets <strong>404 Not Found</strong> for the first project's notification.</li>
+          <li>After switching back and reloading you're still on the first project — remembered by the server, not just the tab.</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 16 -->
+  <article class="journey" id="j16" data-j="16" data-title="Revoke a leaked API key">
+    <div class="jhead"><div class="jnum">16</div><div><h3>Revoke a leaked API key</h3><div class="jtags"><span>Developer</span><span>Browser + terminal</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">A key that leaks can be shut off without affecting the others.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>In <strong>Settings</strong>, create a key called <code>Leaked</code> and copy it.</li>
+          <li>Confirm it works:
+<pre data-raw><code>curl -s https://notifyre-api.onrender.com/v1/notifications -H "Authorization: Bearer PASTE_LEAKED_KEY"</code></pre></li>
+          <li>Click <strong>Revoke</strong> next to it and confirm.</li>
+          <li>Wait 5 minutes, then repeat step 2.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The key stays in the table, marked <strong>Revoked</strong>, rather than disappearing.</li>
+          <li>Requests with it get <strong>401 Unauthorized</strong>. Your other keys keep working.</li>
+        </ul></div>
+      </div>
+      <div class="extra"><h4>Good to know</h4><ul><li>Keys are cached for up to 5 minutes, so a revoked key can keep working briefly — a known, documented issue (<code>security-audit.md</code> finding #7).</li></ul></div>
+    </div>
+  </article>
+
+  <!-- 17 -->
+  <article class="journey" id="j17" data-j="17" data-title="Check system status and which build is live">
+    <div class="jhead"><div class="jnum">17</div><div><h3>Check system status and which build is live</h3><div class="jtags"><span>Anyone</span><span>Browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">Anyone can tell whether Notifyre is up, and exactly which version is running.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Open <a href="https://notifyre.vercel.app/status">/status</a>, logged in or not.</li>
+          <li>Open <a href="https://notifyre-api.onrender.com/health">notifyre-api.onrender.com/health</a>.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li><strong>Database</strong> and <strong>Queue &amp; cache (Redis)</strong> checks, refreshing every 10 seconds.</li>
+          <li>At the bottom, version and commit for both <strong>API</strong> and <strong>Dashboard</strong>.</li>
+          <li><code>/health</code> shows the same API version and commit. After a deploy the commit changes and <code>uptimeSeconds</code> restarts near zero.</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 18 -->
+  <article class="journey" id="j18" data-j="18" data-title="Get clear errors for bad requests">
+    <div class="jhead"><div class="jnum">18</div><div><h3>Get clear errors for bad requests</h3><div class="jtags"><span>Developer</span><span>Terminal</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">Mistakes come back as a clear, consistent error — never a silent failure. Every error is shaped <code>{ "error": { "code", "message", "details" } }</code>.</p>
+      <div class="table-wrap"><table>
+        <tr><th>Try this</th><th>Expected</th></tr>
+        <tr><td>Send with <code>userId</code> left out</td><td><code>400</code> <code>VALIDATION_ERROR</code>, naming the missing field</td></tr>
+        <tr><td>Send with an extra field, e.g. <code>"priority": "high"</code></td><td><code>400</code> <code>VALIDATION_ERROR</code> — unknown fields rejected, not ignored</td></tr>
+        <tr><td>Any request with <code>Authorization: Bearer nfy_test_wrong</code></td><td><code>401</code> <code>UNAUTHORIZED</code></td></tr>
+        <tr><td>Any request with no <code>Authorization</code> header and no login</td><td><code>401</code> <code>UNAUTHORIZED</code></td></tr>
+        <tr><td><code>GET …/notifications/00000000-0000-0000-0000-000000000000</code></td><td><code>404</code> <code>NOT_FOUND</code></td></tr>
+        <tr><td>An <code>inappActionUrl</code> of <code>javascript:alert(1)</code></td><td>Delivered, but without the link — only <code>http(s)</code> links are kept</td></tr>
+      </table></div>
+      <p style="margin-bottom:0">Ready-made commands for the first two rows:</p>
+<pre><code>curl -s -X POST $API/notifications -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "type": "x", "idempotencyKey": "err-1", "data": {} }'
+
+curl -s -X POST $API/notifications -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{ "userId": "usr_alice", "type": "x", "idempotencyKey": "err-2", "data": {}, "priority": "high" }'
+
+curl -s $API/notifications/00000000-0000-0000-0000-000000000000 -H "Authorization: Bearer $KEY"</code></pre>
+    </div>
+  </article>
+
+  <!-- 19 -->
+  <article class="journey" id="j19" data-j="19" data-title="Hit the rate limits (local only)">
+    <div class="jhead"><div class="jnum">19</div><div><h3>Hit the rate limits</h3><div class="jtags"><span>Developer</span><span>Terminal</span><span class="local">Local only</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">A runaway client gets throttled. <strong>Local stack only</strong> — on live it would burn the metered Redis allowance.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>With the local API running, send 101 requests in under a minute:
+<pre data-raw><code>for i in $(seq 1 101); do
+  curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3001/v1/notifications -H "Authorization: Bearer $KEY"
+done | sort | uniq -c</code></pre></li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>100 × <code>200</code> and the rest <code>429</code> (<code>RATE_LIMITED</code>).</li>
+          <li>The limit is 100 requests per minute per project and resets the next minute.</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 20 -->
+  <article class="journey" id="j20" data-j="20" data-title="Let an AI agent send notifications (local)">
+    <div class="jhead"><div class="jnum">20</div><div><h3>Let an AI agent send notifications</h3><div class="jtags"><span>Developer</span><span>Claude Desktop / Claude Code</span><span class="local">Local</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">An AI assistant sends and checks notifications through Notifyre's MCP server.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Follow <code>packages/mcp/README.md</code> to run the local stack and connect the server to your client.</li>
+          <li>Ask: <em>"Tell user demo-1 their build finished, then check it arrived."</em></li>
+          <li>Turn off in-app for <code>demo-2</code> (as in journey 8), then ask: <em>"Send demo-2 the same message and tell me whether they got it."</em></li>
+          <li>Ask for something impossible: <em>"Create a new API key."</em></li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>The agent calls <code>send_notification</code>, then <code>get_notification</code> once, and reports <strong>delivered</strong>.</li>
+          <li>For <code>demo-2</code> it reports the user <strong>opted out</strong> and doesn't try to turn their preference back on.</li>
+          <li>It explains it can't create API keys — that tool deliberately doesn't exist (<code>docs/mcp.md</code> lists every exclusion).</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 21 -->
+  <article class="journey" id="j21" data-j="21" data-title="Browse the API reference">
+    <div class="jhead"><div class="jnum">21</div><div><h3>Browse the API reference</h3><div class="jtags"><span>Developer</span><span>Browser</span></div></div></div>
+    <div class="jbody">
+      <p class="goal">A developer can explore and try every endpoint without reading code.</p>
+      <div class="cols">
+        <div><h4>Steps</h4><ol>
+          <li>Open <a href="https://notifyre-api.onrender.com/docs">notifyre-api.onrender.com/docs</a>.</li>
+          <li>Click <strong>Authorize</strong>, paste your API key, expand <code>POST /v1/notifications</code> and use <strong>Try it out</strong>.</li>
+        </ol></div>
+        <div class="expect"><h4>You should see</h4><ul>
+          <li>Every endpoint grouped by area, with request and response examples.</li>
+          <li>A real <code>202</code> response when you try a send. The written reference is <code>docs/api-contract.md</code>.</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ============================ FINISH ============================ -->
+<section class="block" id="troubleshooting">
+  <h2>Troubleshooting</h2>
+  <div class="table-wrap"><table>
+    <tr><th>You see</th><th>Likely reason</th></tr>
+    <tr><td>First request hangs ~30 s, or times out</td><td>Render cold start. Repeat the request.</td></tr>
+    <tr><td>Notification <strong>failed</strong>, delivery timeline empty</td><td>The user opted out of that type/channel. Check Preferences for that userId (including <code>*</code> rules and the bell's gear toggles).</td></tr>
+    <tr><td>Notification stuck in <strong>queued</strong></td><td>A Digest rule deferred it (look for the summary notification), or <code>scheduledAt</code> hasn't passed yet.</td></tr>
+    <tr><td>Bell empty after reload</td><td>Expected — the bell shows only what arrives while the page is open.</td></tr>
+    <tr><td>Bell never connects</td><td>Token expired (1 hour) or minted for a different userId than <code>initNotifyre</code> was given.</td></tr>
+    <tr><td><code>duplicate: true</code> when you expected a new send</td><td>You reused an idempotencyKey within 24 hours. Change the key.</td></tr>
+    <tr><td>Revoked key still works</td><td>The 5-minute key cache. Wait and retry.</td></tr>
+    <tr><td>Sign-up or login refused with a rate-limit message</td><td>10 attempts per 15 min per IP / email. Wait 15 minutes.</td></tr>
+  </table></div>
+</section>
+
+<section class="block" id="automated">
+  <h2>Automated test suites</h2>
+  <p class="lead">The manual journeys above test the product the way a user would. These suites test the code, and all run in CI on every push and PR to <code>main</code>. Start the stack first per <code>docs/development.md</code>.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Package</th><th>Command</th><th>Covers</th></tr>
+    <tr><td><code>apps/api</code></td><td><code>npm test</code></td><td>Unit tests: services, guards, providers, validation, security headers, secret strength, <code>/health</code> (mocked DB/Redis)</td></tr>
+    <tr><td><code>apps/api</code></td><td><code>npm run test:e2e</code></td><td>Against <strong>real</strong> Postgres + Redis: signup → project → send, sessions, project switching, Google OAuth failure paths, validation, templates</td></tr>
+    <tr><td><code>apps/dashboard</code></td><td><code>npm test</code></td><td>Vitest: pages, components, landing sections, design-token contrast gate</td></tr>
+    <tr><td><code>apps/widget</code></td><td><code>npm test</code></td><td>Store, preferences store, socket wrapper, DOM construction (no script injection), <code>initNotifyre()</code> wiring</td></tr>
+    <tr><td><code>packages/sdk</code></td><td><code>npm test</code></td><td>Every resource method, URL building, retry/backoff, error normalization</td></tr>
+    <tr><td><code>packages/mcp</code></td><td><code>npm test</code></td><td>Each tool through a real MCP client over an in-memory transport</td></tr>
+  </table></div>
+  <p>Run API tests via <code>npm test</code> (Node 24; it sets <code>--experimental-vm-modules</code>), not bare <code>npx jest</code>. For a database-level walkthrough with Postman and Prisma Studio, see <code>docs/testing.md</code>.</p>
+</section>
+
+<section class="block" id="reporting">
+  <h2>Reporting a problem</h2>
+  <p class="lead">If something doesn't match what's described, note the journey number, what you did and what you saw. The notification's ID and the commit from <code>/health</code> make it much faster to track down. Add those in the journey's notes box, then use <strong>Copy results as Markdown</strong> at the top to paste the whole run into an issue.</p>
+</section>
+</main>
+</div>
+
+<script>
+(function () {
+  var STORE_KEY = 'notifyre:journeys:v1';
+  var THEME_KEY = 'notifyre:journeys:theme';
+  var LIVE_API = 'https://notifyre-api.onrender.com/v1';
+  var LOCAL_API = 'http://localhost:3001/v1';
+
+  function load(key, fallback) {
+    try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
+  }
+  function save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage unavailable: results stay in memory */ }
+  }
+
+  // Theme
+  var root = document.documentElement;
+  var theme = load(THEME_KEY, null);
+  if (theme) root.setAttribute('data-theme', theme);
+  document.getElementById('theme-btn').addEventListener('click', function () {
+    var dark = root.getAttribute('data-theme') === 'dark' ||
+      (!root.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches);
+    var next = dark ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    save(THEME_KEY, next);
+  });
+
+  // Mobile menu
+  var toc = document.getElementById('toc');
+  var menuBtn = document.getElementById('menu-btn');
+  menuBtn.addEventListener('click', function () {
+    var open = toc.classList.toggle('open');
+    menuBtn.setAttribute('aria-expanded', String(open));
+  });
+  toc.addEventListener('click', function (e) {
+    if (e.target.closest('a')) { toc.classList.remove('open'); menuBtn.setAttribute('aria-expanded', 'false'); }
+  });
+
+  // Code blocks: copy buttons + environment substitution
+  var envTarget = document.getElementById('env-target');
+  var envKey = document.getElementById('env-key');
+  envTarget.value = load('notifyre:journeys:target', 'live');
+  var blocks = Array.prototype.slice.call(document.querySelectorAll('pre'));
+  blocks.forEach(function (pre) {
+    var code = pre.querySelector('code');
+    code.dataset.src = code.textContent;
+    var btn = document.createElement('button');
+    btn.className = 'copy';
+    btn.type = 'button';
+    btn.textContent = 'Copy';
+    btn.addEventListener('click', function () {
+      var text = code.textContent;
+      var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+      else { fallbackCopy(text); done(); }
+    });
+    pre.appendChild(btn);
+  });
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) { /* nothing else to try */ }
+    document.body.removeChild(ta);
+  }
+  function applyEnv() {
+    var api = envTarget.value === 'local' ? LOCAL_API : LIVE_API;
+    var key = envKey.value.trim();
+    save('notifyre:journeys:target', envTarget.value);
+    blocks.forEach(function (pre) {
+      var code = pre.querySelector('code');
+      var src = code.dataset.src;
+      if (pre.hasAttribute('data-raw')) {
+        if (envTarget.value === 'local') src = src.split(LIVE_API).join(LOCAL_API);
+        if (key) src = src.replace(/\$KEY\b/g, key);
+        code.textContent = src;
+        return;
+      }
+      if (key) {
+        src = src.replace(/\$API\b/g, api).replace(/\$KEY\b/g, key);
+      } else if (envTarget.value === 'local') {
+        src = src.replace(/\$API\b/g, api);
+      }
+      code.textContent = src;
+    });
+  }
+  envTarget.addEventListener('change', applyEnv);
+  envKey.addEventListener('input', applyEnv);
+  applyEnv();
+
+  // Results tracker
+  var results = load(STORE_KEY, {});
+  var journeys = Array.prototype.slice.call(document.querySelectorAll('.journey'));
+  var tocList = document.getElementById('toc-journeys');
+
+  journeys.forEach(function (art) {
+    var j = art.dataset.j;
+    var li = document.createElement('li');
+    li.innerHTML = '<a href="#j' + j + '"><span class="n">' + j + '</span><span></span><span class="dot"></span></a>';
+    li.querySelector('span:nth-child(2)').textContent = art.dataset.title;
+    tocList.appendChild(li);
+
+    var bar = document.createElement('div');
+    bar.className = 'result';
+    bar.innerHTML = '<span class="lbl">Result</span>' +
+      '<button type="button" class="pass" data-v="pass" aria-pressed="false">✓ Pass</button>' +
+      '<button type="button" class="fail" data-v="fail" aria-pressed="false">✗ Fail</button>' +
+      '<button type="button" class="skip" data-v="skip" aria-pressed="false">– Skip</button>' +
+      '<textarea rows="1" placeholder="Notes: what you saw, notification ID, /health commit…" aria-label="Notes for journey ' + j + '"></textarea>';
+    art.appendChild(bar);
+
+    var ta = bar.querySelector('textarea');
+    ta.value = (results[j] && results[j].note) || '';
+    bar.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-v]');
+      if (!b) return;
+      var cur = results[j] || {};
+      cur.status = cur.status === b.dataset.v ? null : b.dataset.v;
+      results[j] = cur;
+      save(STORE_KEY, results);
+      render();
+    });
+    ta.addEventListener('input', function () {
+      var cur = results[j] || {};
+      cur.note = ta.value;
+      results[j] = cur;
+      save(STORE_KEY, results);
+    });
+  });
+
+  function render() {
+    var c = { pass: 0, fail: 0, skip: 0 };
+    journeys.forEach(function (art) {
+      var j = art.dataset.j;
+      var s = results[j] && results[j].status;
+      art.classList.remove('pass', 'fail', 'skip');
+      if (s) { art.classList.add(s); c[s]++; }
+      art.querySelectorAll('.result button[data-v]').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.dataset.v === s));
+      });
+      var dot = tocList.querySelector('a[href="#j' + j + '"] .dot');
+      dot.className = 'dot' + (s ? ' ' + s : '');
+    });
+    var total = journeys.length;
+    var bar = document.getElementById('bar');
+    bar.querySelector('.p').style.width = (c.pass / total * 100) + '%';
+    bar.querySelector('.f').style.width = (c.fail / total * 100) + '%';
+    bar.querySelector('.s').style.width = (c.skip / total * 100) + '%';
+    var left = total - c.pass - c.fail - c.skip;
+    document.getElementById('counts').innerHTML =
+      '<span><b>' + c.pass + '</b> passed</span><span><b>' + c.fail + '</b> failed</span>' +
+      '<span><b>' + c.skip + '</b> skipped</span><span><b>' + left + '</b> to go</span>';
+  }
+  render();
+
+  document.getElementById('export-btn').addEventListener('click', function () {
+    var lines = ['# Notifyre manual test run — ' + new Date().toISOString().slice(0, 10), '',
+      'Target: ' + (envTarget.value === 'local' ? 'local stack' : 'live deployment'), '',
+      '| # | Journey | Result | Notes |', '|---|---|---|---|'];
+    journeys.forEach(function (art) {
+      var r = results[art.dataset.j] || {};
+      var mark = { pass: '✅ pass', fail: '❌ fail', skip: '⏭ skip' }[r.status] || '—';
+      lines.push('| ' + art.dataset.j + ' | ' + art.dataset.title + ' | ' + mark + ' | ' +
+        (r.note || '').replace(/\|/g, '\\|').replace(/\n/g, ' ') + ' |');
+    });
+    var text = lines.join('\n');
+    var btn = this;
+    var done = function () { btn.textContent = 'Copied ✓'; setTimeout(function () { btn.textContent = 'Copy results as Markdown'; }, 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    else { fallbackCopy(text); done(); }
+  });
+
+  document.getElementById('reset-btn').addEventListener('click', function () {
+    if (!confirm('Clear every Pass/Fail/Skip mark and note on this page?')) return;
+    results = {};
+    save(STORE_KEY, results);
+    journeys.forEach(function (art) { art.querySelector('.result textarea').value = ''; });
+    render();
+  });
+})();
+</script>
+</body>
+</html>
