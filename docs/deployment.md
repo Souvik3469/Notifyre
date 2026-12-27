@@ -233,7 +233,9 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
   digest scheduler, an `@Interval` that ran a `groupBy` every 300s — exactly the suspend threshold
   — with the UptimeRobot ping's `SELECT 1` on top. Fixed by making the digest event-driven (no
   Postgres query while idle; measured 0 queries in 60s idle locally) and moving the ping to
-  `/health`. **Before adding anything on a timer, ask whether it touches Postgres.** If it does
+  `/health`. **Render's health check path must also be `/health`** — it polls every few seconds, so
+pointing it at `/v1/status` alone keeps Neon awake permanently (this is what ran out December's
+allowance). **Before adding anything on a timer, ask whether it touches Postgres.** If it does
   and its period is under ~5 minutes, Neon never sleeps. When the quota is gone, every database
   call fails until the monthly reset; `/v1/status` will report `database: down`.
 
@@ -284,11 +286,11 @@ reload (this is the SameSite=None cookie actually working cross-domain, not just
 
 ✅ **Status: live** (re-confirmed 2026-10-01, running v1.4.6).
 
-⚠️ **2026-11-15: Neon's monthly compute allowance (100 CU-hours) is exhausted**, so the API is up
-but every database call fails until the allowance resets at the start of the next month. Cause and
-fix: the Neon gotcha below and `decision-log.md`'s 2026-11-15 entry. The fix
-(`fix/digest-no-polling`) needs deploying, and the UptimeRobot monitor needs re-pointing to
-`/health`, before the reset — otherwise December runs out the same way.
+⚠️ **2026-12-27: Neon's December compute allowance ran out too**, so `/v1/status` reported
+`database: down` until the monthly reset. The digest fix was live, but both timers that hit the API
+still pointed at `/v1/status` (which runs `SELECT 1`): the UptimeRobot monitor and **Render's own
+health check**, which fires every few seconds. Both now hit `/health`, which touches neither
+Postgres nor Redis. See the Neon gotcha below.
 
 ⚠️ **This service was suspended 2026-09-18 → 2026-10-01 (~12.5 days)** by Render's bandwidth quota,
 caused by a Redis-quota retry storm — see the Gotchas entry below, the Runbook at the bottom, and
