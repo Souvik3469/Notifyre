@@ -16,6 +16,10 @@ digest out, routed by each user's preferences.
 [Quickstart](#quickstart) ·
 [Docs](#documentation)
 
+**Try it without signing up:** log in at [notifyre.vercel.app](https://notifyre.vercel.app/login)
+with `demo@example.com` / `notifyre-demo`. It is a shared test-mode project with sample data;
+emails it sends are suppressed and never reach an inbox.
+
 <img src="docs/images/landing.png" alt="Notifyre landing page: one call in, every channel out" width="900">
 
 </div>
