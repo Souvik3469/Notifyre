@@ -289,10 +289,14 @@ notification.queue
   - Priority: TRANSACTIONAL > MARKETING (⚠️ not implemented — no priority field is set on enqueue)
 
 digest.queue (Phase 3 — ⚠️ built 2026-08-17, two stages rather than the single cron sketched here)
-  - Stage 1: DigestSchedulerService, a real @nestjs/schedule interval (DIGEST_INTERVAL_SECONDS,
-    default 300s = 5 min, matching the plan) — not a BullMQ repeatable job. Queries
-    PendingDigestItem for distinct (project, user, notificationType, channel) groups with
-    unprocessed rows and enqueues one PROCESS_DIGEST job per group onto this queue.
+  - Stage 1: DigestSchedulerService — ⚠️ event-driven since 2026-11-15. When NotificationWorker
+    writes a PendingDigestItem it schedules one delayed PROCESS_DIGEST job for that (project, user,
+    notificationType, channel) group, firing at the end of the current window
+    (DIGEST_INTERVAL_SECONDS, default 300s = 5 min). The job ID is the group hash + window index,
+    so every item in a window shares one job. A sweep at boot schedules any group with
+    unprocessed rows (leftovers, permanently failed jobs). Was a @nestjs/schedule interval that
+    queried Postgres every 300s even when idle — that kept Neon from ever scaling to zero and
+    exhausted its free compute quota (decision-log.md, 2026-11-15).
   - Stage 2: DigestWorker (a real BullMQ processor on this queue) builds one summary notification
     per group and enqueues it to notification.queue via channelsOverride (so it can't be re-deferred
     into another digest) — this is the "enqueues to notification.queue" part of the original plan.
@@ -357,9 +361,9 @@ api/worker split — deploying a second "worker" service today would just boot a
 full copy of everything, not a leaner worker-only process. Splitting them is still to be built; set
 `NODE_ROLE=all` for now (the only value that reflects what the code actually does).
 
-⚠️ Single-instance-only for now: `digest-scheduler.service.ts`'s `@Interval` runs per-process. If
-`apps/api` is ever scaled to 2+ instances, each would tick independently and could double-process
-the same digest batch — revisit before scaling horizontally.
+⚠️ ~~Single-instance-only for now: `digest-scheduler.service.ts`'s `@Interval` runs per-process.~~
+Resolved 2026-11-15: digest jobs now carry a deterministic job ID per group and window, so a
+second instance scheduling the same group adds nothing — BullMQ keeps one job.
 ```
 
 ---

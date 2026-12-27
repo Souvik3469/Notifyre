@@ -34,6 +34,7 @@ describe('NotificationWorker', () => {
   };
   let providerFactory: { getProvider: jest.Mock };
   let provider: { name: string; send: jest.Mock };
+  let digestScheduler: { schedule: jest.Mock };
   let worker: NotificationWorker;
 
   beforeEach(() => {
@@ -57,10 +58,13 @@ describe('NotificationWorker', () => {
       log: jest.fn().mockResolvedValue(undefined),
     };
 
+    digestScheduler = { schedule: jest.fn().mockResolvedValue(undefined) };
+
     worker = new NotificationWorker(
       routingService as never,
-      deliveryService as never,
+      deliveryService,
       providerFactory as never,
+      digestScheduler as never,
     );
   });
 
@@ -98,6 +102,7 @@ describe('NotificationWorker', () => {
       'notif_1',
     );
     expect(prisma.pendingDigestItem.createMany).not.toHaveBeenCalled();
+    expect(digestScheduler.schedule).not.toHaveBeenCalled();
   });
 
   it('writes a PendingDigestItem per digest channel and never sends or transitions to SENDING when fully deferred', async () => {
@@ -123,6 +128,17 @@ describe('NotificationWorker', () => {
       where: { id: 'notif_1' },
       data: { channelsResolved: ['email'] },
     });
+    expect(digestScheduler.schedule).toHaveBeenCalledWith({
+      projectId: 'proj_1',
+      userId: 'usr_1',
+      notificationType: 'order.shipped',
+      channel: 'email',
+    });
+    // The digest job must not be able to run before the rows it processes exist.
+    expect(
+      (prisma.pendingDigestItem.createMany as jest.Mock).mock
+        .invocationCallOrder[0],
+    ).toBeLessThan(digestScheduler.schedule.mock.invocationCallOrder[0]);
     // Fully deferred is not a failure and not "sending" — status is left as-is (QUEUED).
     expect(deliveryService.updateNotificationStatus).not.toHaveBeenCalled();
     expect(provider.send).not.toHaveBeenCalled();
@@ -151,6 +167,10 @@ describe('NotificationWorker', () => {
     expect(provider.send).toHaveBeenCalledTimes(1);
     expect(deliveryService.resolveNotificationStatus).toHaveBeenCalledWith(
       'notif_1',
+    );
+    expect(digestScheduler.schedule).toHaveBeenCalledTimes(1);
+    expect(digestScheduler.schedule).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: 'email' }),
     );
   });
 

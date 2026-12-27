@@ -483,10 +483,11 @@ rules (above). Implemented Phase 3 (2026-08-17):
 1. A notification's channel resolves to `DIGEST` at send time (`RoutingService`) → instead of
    delivering immediately, a `PendingDigestItem` row is written and the original notification's
    status stays `queued` (not a failure — just not delivered yet).
-2. A periodic scheduler (`DigestSchedulerService`, interval controlled by
-   `DIGEST_INTERVAL_SECONDS`, default 300 = 5 minutes) groups pending items by
-   project + user + notification type + **channel**, and enqueues one `PROCESS_DIGEST` job per
-   group.
+2. Writing that row also schedules one delayed `PROCESS_DIGEST` job for its group
+   (project + user + notification type + **channel**), firing at the end of the current digest
+   window (`DIGEST_INTERVAL_SECONDS`, default 300 = 5 minutes). Further items for the same group
+   in the same window share that one job. ⚠️ Until 2026-11-15 this was a periodic scheduler that
+   queried Postgres every interval whether or not anything was pending — see `decision-log.md`.
 3. `DigestWorker` builds one summary notification per group (count + a generic aggregate
    message — there's no per-type "digest template"), and sends it through the normal
    notification pipeline with the channel forced via `channelsOverride` (so the summary itself can

@@ -2120,3 +2120,62 @@ or create path gets a parallel e2e test, not just a sequential one.
 **Still open:** the fixed-window boundary burst (`security-audit.md` #11) is unchanged. A send whose
 row was created but whose enqueue then failed still answers `duplicate: true` to a retry, so that
 notification is never queued. That needs a status-aware retry or an outbox and is left for its own pass.
+
+## 2026-11-15 — Neon's compute quota ran out: the digest scheduler never let Postgres sleep
+
+**What happened.** Neon's console reported 100.15 of 100 free CU-hours used for November by the
+15th — "You've used all of your monthly compute allowance." Until the reset, every database call
+from the API fails. This is the item the 2026-10-01 entry left open ("Neon compute hours have never
+been checked. The same always-on pattern that metered Redis commands also meters Neon compute").
+
+**Why.** Neon's free plan suspends compute after **5 minutes with no queries**. Two things queried
+on a timer:
+
+1. `DigestSchedulerService` was an `@Interval(DIGEST_INTERVAL_SECONDS)` running a
+   `pendingDigestItem.groupBy` every **300s** — exactly the suspend threshold — whether or not
+   anything was pending. On its own this kept the database awake permanently.
+2. The UptimeRobot keep-alive hit `GET /v1/status` every 10 minutes, which runs `SELECT 1`. It also
+   keeps the Render instance awake, which is what let (1) tick around the clock instead of only
+   while the service was in use.
+
+Always-on at Neon's minimum 0.25 CU is 6 CU-hours/day, so 100 CU-hours lasts ~16-17 days; cold
+starts and real traffic briefly scaling above 0.25 CU bring that in a little. The arithmetic
+matches running out on the 15th, and it would have recurred every month.
+
+**Fix: digests are scheduled by events, not discovered by polling.** When `NotificationWorker`
+writes a `PendingDigestItem`, it calls `DigestSchedulerService.schedule()`, which adds one delayed
+`PROCESS_DIGEST` job for that (project, user, type, channel) group, firing at the end of the
+current window. Nothing touches Postgres while the product is idle. Details that matter:
+
+- **The job ID is `digest-<group hash>-<window index>`.** Repeat schedules within a window collapse
+  into one job (BullMQ ignores an add whose ID exists). Including the window index matters: with a
+  per-group ID alone, an item arriving while that group's job is *running* would be dropped as a
+  duplicate and orphaned; with the window in the ID, it lands in the next window's job. The group
+  is hashed because BullMQ rejects `:` in custom IDs and `userId`/`type` are caller-supplied.
+- **Scheduling happens after `createMany` commits**, so a job can never fire before its rows exist.
+  If the Redis add fails, the notification job fails and BullMQ retries it, which can write the
+  item twice (one inflated count in the summary). That was preferred over swallowing the error.
+- **A sweep at boot** (`onApplicationBootstrap`) schedules every group that still has unprocessed
+  rows — covering rows left from the old scheduler at deploy time and groups whose job failed
+  permanently. A failure there is logged at `error` and not rethrown: an unreachable database at
+  boot (an exhausted quota, for instance) must not stop the API starting.
+- **Semantics unchanged**: a summary still goes out at most one interval after the group's first
+  deferred item, same as the old tick. `DIGEST_INTERVAL_SECONDS` keeps its meaning (window length).
+- **Multi-instance is now safe** as a side effect — the old `@Interval` ticked per process and
+  could double-process a batch; deterministic job IDs make a second instance's schedule a no-op.
+- `@nestjs/schedule` had no other user, so it and `ScheduleModule.forRoot()` were removed.
+
+**Verified locally** on the real stack with `DIGEST_INTERVAL_SECONDS=20`: three sends deferred to
+digest at 16:46:21 UTC produced one "3 new order.shipped updates" summary at 16:46:40 — the window
+boundary — even though workers idle with `drainDelay: 300` (a delayed add wakes the blocked worker,
+same marker mechanism as the 2026-09-11 entry). With Prisma query logging on, **0 Postgres queries
+in 60 seconds of idle** (the old code made one every 20s at that setting). 192 unit (+6) and 19 e2e
+tests pass.
+
+**Also changed: UptimeRobot should hit `/health`, not `/v1/status`.** `/health` (v1.5.0) touches
+neither Postgres nor Redis and keeps Render awake just as well. This is a setting in UptimeRobot,
+not code — `deployment.md` step 7 now says so.
+
+**Lesson, added to `deployment.md`'s gotchas:** on Neon, any timer that queries Postgres with a
+period under ~5 minutes keeps the database awake permanently. Before adding anything on a timer,
+check whether it touches Postgres, not just Redis.
