@@ -33,7 +33,10 @@ async function bootstrap() {
   app.use(
     '/v1/notifications',
     (req: Request, res: Response, next: NextFunction) => {
-      if (Number(req.headers['content-length'] ?? 0) > NOTIFICATION_BODY_LIMIT_BYTES) {
+      if (
+        Number(req.headers['content-length'] ?? 0) >
+        NOTIFICATION_BODY_LIMIT_BYTES
+      ) {
         res.status(413).json({
           error: {
             code: 'PAYLOAD_TOO_LARGE',

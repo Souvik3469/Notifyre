@@ -26,9 +26,9 @@ describe('findSecretProblems', () => {
 
   it('flags the placeholder even with surrounding whitespace', () => {
     // .env parsers vary on trailing spaces; a padded placeholder is still public.
-    expect(findSecretProblems(env({ SESSION_SECRET: `  ${PLACEHOLDER} ` }))).toEqual([
-      { name: 'SESSION_SECRET', reason: 'placeholder' },
-    ]);
+    expect(
+      findSecretProblems(env({ SESSION_SECRET: `  ${PLACEHOLDER} ` })),
+    ).toEqual([{ name: 'SESSION_SECRET', reason: 'placeholder' }]);
   });
 
   it('flags secrets shorter than 32 characters', () => {
@@ -41,21 +41,24 @@ describe('findSecretProblems', () => {
     const problems = findSecretProblems(
       env({ JWT_SECRET: PLACEHOLDER, API_KEY_SECRET: PLACEHOLDER }),
     );
-    expect(problems.map((p) => p.name)).toEqual(['JWT_SECRET', 'API_KEY_SECRET']);
+    expect(problems.map((p) => p.name)).toEqual([
+      'JWT_SECRET',
+      'API_KEY_SECRET',
+    ]);
   });
 });
 
 describe('assertSecretsAreReal', () => {
   it('throws in production when a placeholder is present', () => {
-    expect(() => assertSecretsAreReal(env({ JWT_SECRET: PLACEHOLDER }))).toThrow(
-      /Refusing to start/,
-    );
+    expect(() =>
+      assertSecretsAreReal(env({ JWT_SECRET: PLACEHOLDER })),
+    ).toThrow(/Refusing to start/);
   });
 
   it('names the offending variable and how to fix it', () => {
-    expect(() => assertSecretsAreReal(env({ JWT_SECRET: PLACEHOLDER }))).toThrow(
-      /JWT_SECRET[\s\S]*openssl rand -hex 32/,
-    );
+    expect(() =>
+      assertSecretsAreReal(env({ JWT_SECRET: PLACEHOLDER })),
+    ).toThrow(/JWT_SECRET[\s\S]*openssl rand -hex 32/);
   });
 
   it('does not throw in production when every secret is real', () => {
@@ -70,7 +73,9 @@ describe('assertSecretsAreReal', () => {
         log,
       ),
     ).not.toThrow();
-    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('JWT_SECRET'));
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('JWT_SECRET'),
+    );
   });
 
   it('stays silent outside production when the secrets are real', () => {
