@@ -33,12 +33,25 @@ describe('InAppProvider', () => {
 
     expect(redis.publish).toHaveBeenCalledTimes(1);
     const [channel, message] = redis.publish.mock.calls[0];
-    expect(channel).toBe('notify:usr_1');
+    expect(channel).toBe('notify:proj_1:usr_1');
     expect(JSON.parse(message)).toMatchObject({
       title: 'Shipped',
       body: 'On its way',
       actionUrl: 'https://track.example.com',
     });
+  });
+
+  it('publishes the same userId in two projects to two different channels', async () => {
+    const redis = makeRedis();
+    const provider = new InAppProvider(redis as never);
+
+    await provider.send(makePayload({ projectId: 'proj_a', userId: '1' }));
+    await provider.send(makePayload({ projectId: 'proj_b', userId: '1' }));
+
+    expect(redis.publish.mock.calls.map(([channel]) => channel)).toEqual([
+      'notify:proj_a:1',
+      'notify:proj_b:1',
+    ]);
   });
 
   it('drops a javascript: actionUrl instead of forwarding it to the widget', async () => {

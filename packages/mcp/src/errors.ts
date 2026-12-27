@@ -4,8 +4,6 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 export interface ToolErrorContext {
   tool: string
   isSend?: boolean
-  /** True when the caller supplied idempotencyKey rather than letting it be derived. */
-  explicitIdempotencyKey?: boolean
 }
 
 const API_KEY_PATTERN = /nfy_(live|test)_[A-Za-z0-9]+/g
@@ -16,21 +14,16 @@ const SEND_CAVEAT =
   'Retrying with exactly the same arguments, on the same UTC day, is safe, because the idempotency key ' +
   'deduplicates it. A retry with different arguments is a new notification and can send a second one.'
 
-// A send that failed server-side may still have been accepted. The API answers a reused
-// explicit key with a 500 forever once its 24h dedup cache entry has expired (the DB unique
-// constraint is permanent and the P2002 is uncaught), and its 500 body is always generic, so
-// the only signal available here is whether the caller chose the key themselves.
-function describeUncertainSend(context: ToolErrorContext): string {
-  const base =
-    'The outcome of this attempt is uncertain: the notification may or may not have been accepted for delivery. ' +
-    'An identical retry (exactly the same arguments) is safe, because the idempotency key deduplicates it.'
-  if (!context.explicitIdempotencyKey) {
-    return `${base} If an identical retry fails the same way, stop and tell the user the service is having problems.`
-  }
+// A send that failed server-side may still have been accepted, so the retry advice rests on
+// the idempotency key. Until 2026-11-22 the API also answered a reused explicit key with a 500
+// once its 24h cache entry expired, and this text carried a caveat for that. The API now
+// returns the original as a duplicate for any reused key, so derived and explicit keys get the
+// same advice (docs/mcp.md §7.1).
+function describeUncertainSend(): string {
   return (
-    `${base} You supplied an explicit idempotencyKey: if this key was already used for a send more than ` +
-    '24 hours ago, the API rejects it on every attempt. So retry at most once; if it fails again, stop and ' +
-    'report the failure to the user. Choose a new key only if this is genuinely a different notification.'
+    'The outcome of this attempt is uncertain: the notification may or may not have been accepted for delivery. ' +
+    'An identical retry (exactly the same arguments) is safe, because the idempotency key deduplicates it. ' +
+    'If an identical retry fails the same way, stop and tell the user the service is having problems.'
   )
 }
 
@@ -117,7 +110,7 @@ function describeApiError(error: NotifyreApiError, context: ToolErrorContext): s
       if (context.isSend) {
         return (
           'The Notifyre API failed with a server-side error. The request was attempted 3 times. ' +
-          `This is not fixable by changing parameters. ${describeUncertainSend(context)}`
+          `This is not fixable by changing parameters. ${describeUncertainSend()}`
         )
       }
       return (
@@ -129,7 +122,7 @@ function describeApiError(error: NotifyreApiError, context: ToolErrorContext): s
       if (error.status === 0 || error.status >= 500) {
         const base = 'The Notifyre API returned an error that could not be interpreted'
         return context.isSend
-          ? `${base}. ${describeUncertainSend(context)}`
+          ? `${base}. ${describeUncertainSend()}`
           : `${base}, so the outcome is unknown. Retrying may succeed.`
       }
       return (

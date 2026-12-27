@@ -120,7 +120,7 @@ and delivery status the same way. The SDK and widget aren't published to npm yet
 
 | Package | Tests | Against |
 |---|---|---|
-| `apps/api` | 192 unit + 19 e2e | e2e runs on real Postgres and Redis |
+| `apps/api` | 272 unit + 28 e2e | e2e runs on real Postgres and Redis |
 | `packages/mcp` | 118 | a real MCP client over an in-memory transport |
 | `apps/dashboard` | 131 | Vitest and jsdom; includes a WCAG contrast check on the design tokens |
 | `apps/widget` | 48 | jsdom, mocked socket.io-client |
@@ -142,8 +142,6 @@ The decisions behind the code are written down, including the ones that went wro
 - **Building the MCP server.** Seven places the design turned out to be wrong once checked against
   the code, and how an agent-facing error contract differs from an HTTP one
   ([`mcp-design.md`](docs/mcp-design.md), [`mcp.md`](docs/mcp.md)).
-- **A security audit, run before going public**, with each finding marked fixed, partially fixed
-  or open ([`security-audit.md`](docs/security-audit.md)).
 - **Hand-rolled auth**: session cookies and Google OAuth without a library, and the bugs only a
   live deployment surfaced ([`decision-log.md`](docs/decision-log.md), 2026-08-18 and 2026-08-30).
 
@@ -155,7 +153,7 @@ multiple projects per account, the widget, the SDK and the MCP server.
 Not built: push, SMS, webhooks, team roles, email verification and password reset. Known gaps are
 recorded rather than hidden. For example, email can currently only be reached with an explicit
 `channels` list, which bypasses preferences. The open items are in
-[`decision-log.md`](docs/decision-log.md) and [`security-audit.md`](docs/security-audit.md).
+[`decision-log.md`](docs/decision-log.md).
 
 ## Repo layout
 
@@ -178,7 +176,8 @@ docs/           Design docs, API contract, runbooks, decision log
 |---|---|
 | [`api-contract.md`](docs/api-contract.md) | Every endpoint, request, response and error code, plus WebSocket events |
 | [`development.md`](docs/development.md) | Running locally, environment variables, architecture, CI |
-| [`testing.md`](docs/testing.md) | The test suites and a manual walkthrough |
+| [`user-journeys.md`](docs/user-journeys.md) | Every feature as a user journey, with step-by-step steps to test it |
+| [`testing.md`](docs/testing.md) | The test suites and a database-level manual walkthrough |
 | [`deployment.md`](docs/deployment.md) | The production runbook and incident checklist |
 | [`decision-log.md`](docs/decision-log.md) | Why the implementation diverged from the original design, and when |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release history for the API and dashboard (v1.5.0) |

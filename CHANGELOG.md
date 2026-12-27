@@ -19,6 +19,25 @@ file or by these tags.
   session.
 
 ### Fixed
+- **Live in-app notifications are scoped to their project.** The Redis channel and Socket.io room
+  were keyed by `userId` alone, and `userId` is the customer's own string, so a widget token for
+  `"1"` in one project received every other project's live notifications for `"1"`. Both keys now
+  include the project (`notify:{projectId}:{userId}`, `room:{projectId}:{userId}`), and a token
+  without a `projectId` is rejected. Widget clients need no change.
+- **Duplicate sends no longer return 500.** Two identical `POST /v1/notifications` at the same
+  moment both missed the Redis dedup entry, and every one after the first hit the database's unique
+  constraint and got `500 INTERNAL_ERROR`. The same happened, permanently, to any key replayed after
+  its 24h cache entry expired. The unique constraint violation is now caught and the original
+  notification returned as `duplicate: true`. Signup and template create had the same
+  check-then-create gap and now answer `409`, not `500`.
+- **Rate limits and the login lockout hold under parallel requests.** Every counter read the count
+  and wrote it back as a separate step, so overlapping requests all saw the same number: 120
+  parallel requests all passed the 100/min limit, and 15 parallel wrong-password logins all reached
+  the password check. Counters now increment atomically in Redis, and the lockout counts the attempt
+  before the password check.
+- **MCP:** the explicit-`idempotencyKey` "rejected after 24 hours" caveat is gone from
+  `send_notification`'s errors and description, since the API no longer does that.
+
 - **Digests no longer keep the database awake.** The digest scheduler queried Postgres every 5
   minutes even with nothing pending, which is exactly Neon's scale-to-zero threshold, so the
   database never slept and the free plan's monthly compute ran out by the 15th. Deferring a

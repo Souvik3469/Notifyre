@@ -149,7 +149,7 @@ it's outside Nest's lifecycle, which is exactly why `NotificationsGateway` needs
    req.project from the session's active-project pointer (falls back to the account's first
    project) — the SDK/curl path and the dashboard's session-cookie path both end up at the same
    req.project, never both checked on one request
-2. RateLimitGuard: Redis INCR on ratelimit:global:{projectId}:{windowStart}, 100/min cap
+2. RateLimitGuard: sliding-window Lua script on ratelimit:global:{projectId}, 100 per any 60s
 3. Controller: ValidationPipe validates SendNotificationDto (whitelist, forbid unknown fields)
 4. NotificationsService.send():
    - dedup check: Redis get nfy:dedup:{projectId}:{idempotencyKey}
@@ -160,8 +160,8 @@ it's outside Nest's lifecycle, which is exactly why `NotificationsGateway` needs
    - RoutingService.resolve() — checks UserPreference (cached 5min under prefs:{projectId}:{userId}:{type})
    - ProviderFactory.getProvider(channel) → EmailProvider or InAppProvider
    - DeliveryService.log() writes a delivery_logs row at SENDING, then DELIVERED/FAILED
-6. If channel = inapp: InAppProvider publishes to Redis pub/sub channel notify:{userId}
-   → NotificationsGateway (subscribed to notify:* since boot) → Socket.io room room:{userId}
+6. If channel = inapp: InAppProvider publishes to Redis pub/sub channel notify:{projectId}:{userId}
+   → NotificationsGateway (subscribed to notify:* since boot) → Socket.io room room:{projectId}:{userId}
 ```
 That's also exactly the data **Analytics** reads back out of (`delivery_logs`) and what
 **`mark_read`** writes into (`notifications.read_at`).
@@ -207,8 +207,8 @@ jobs:
       4. build @notifyre/types + @notifyre/database   # packages/*/dist — see below
       5. prisma migrate deploy                 # non-interactive (unlike `migrate dev`, no prompt)
       6. npm run lint --workspace=@notifyre/api
-      7. npm test --workspace=@notifyre/api           # 192 unit tests, mocked prisma
-      8. npm run test:e2e --workspace=@notifyre/api   # 19 e2e tests, REAL postgres+redis services
+      7. npm test --workspace=@notifyre/api           # 272 unit tests, mocked prisma
+      8. npm run test:e2e --workspace=@notifyre/api   # 28 e2e tests, REAL postgres+redis services
 
   sdk-widget-dashboard:                     # no real infra needed — runs in parallel with `api`
     steps:

@@ -47,6 +47,17 @@ describe('TemplatesService', () => {
       expect(prisma.template.create).not.toHaveBeenCalled();
     });
 
+    it('turns a lost race on the (project, name) unique index into the same 409, not a 500', async () => {
+      (prisma.template.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.template.create as jest.Mock).mockRejectedValue(
+        Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+      );
+
+      await expect(service.create('proj_1', makeDto())).rejects.toThrow(
+        DuplicateError,
+      );
+    });
+
     it('flattens the nested email/inapp content into the Template row', async () => {
       (prisma.template.findUnique as jest.Mock).mockResolvedValue(null);
       (prisma.template.create as jest.Mock).mockResolvedValue({

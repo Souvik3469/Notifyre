@@ -33,7 +33,9 @@ describe('applySecurityHeaders', () => {
   });
 
   it('sets a restrictive content-security-policy on normal routes', async () => {
-    const res = await request(app.getHttpServer()).get('/v1/status').expect(200);
+    const res = await request(app.getHttpServer())
+      .get('/v1/status')
+      .expect(200);
 
     const csp = res.headers['content-security-policy'];
     expect(csp).toContain("default-src 'self'");
@@ -46,14 +48,18 @@ describe('applySecurityHeaders', () => {
   });
 
   it('sets nosniff and frame protection', async () => {
-    const res = await request(app.getHttpServer()).get('/v1/status').expect(200);
+    const res = await request(app.getHttpServer())
+      .get('/v1/status')
+      .expect(200);
 
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
   });
 
   it('sets HSTS', async () => {
-    const res = await request(app.getHttpServer()).get('/v1/status').expect(200);
+    const res = await request(app.getHttpServer())
+      .get('/v1/status')
+      .expect(200);
 
     expect(res.headers['strict-transport-security']).toContain('max-age=');
   });
@@ -69,11 +75,15 @@ describe('applySecurityHeaders', () => {
   it('still forbids framing of /docs', async () => {
     const res = await request(app.getHttpServer()).get('/docs').expect(200);
 
-    expect(res.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(res.headers['content-security-policy']).toContain(
+      "frame-ancestors 'none'",
+    );
   });
 
   it('allows cross-origin reads, since the dashboard is on another origin', async () => {
-    const res = await request(app.getHttpServer()).get('/v1/status').expect(200);
+    const res = await request(app.getHttpServer())
+      .get('/v1/status')
+      .expect(200);
 
     expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
   });

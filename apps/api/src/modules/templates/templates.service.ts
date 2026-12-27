@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { prisma } from '@notifyre/database';
+import { prisma, type Template } from '@notifyre/database';
 import {
   NotFoundError,
   DuplicateError,
   ConflictError,
 } from '../../common/errors';
+import { isUniqueViolation } from '../../common/prisma-errors';
 import type { CreateTemplateDto } from './dto/create-template.dto';
 import type { UpdateTemplateDto } from './dto/update-template.dto';
 
@@ -20,19 +21,31 @@ export class TemplatesService {
       );
     }
 
-    const template = await prisma.template.create({
-      data: {
-        projectId,
-        name: dto.name,
-        type: dto.type,
-        emailSubject: dto.email?.subject,
-        emailHtml: dto.email?.html,
-        emailText: dto.email?.text,
-        inappTitle: dto.inapp?.title,
-        inappBody: dto.inapp?.body,
-        inappActionUrl: dto.inapp?.actionUrl,
-      },
-    });
+    let template: Template;
+    try {
+      template = await prisma.template.create({
+        data: {
+          projectId,
+          name: dto.name,
+          type: dto.type,
+          emailSubject: dto.email?.subject,
+          emailHtml: dto.email?.html,
+          emailText: dto.email?.text,
+          inappTitle: dto.inapp?.title,
+          inappBody: dto.inapp?.body,
+          inappActionUrl: dto.inapp?.actionUrl,
+        },
+      });
+    } catch (err) {
+      // Two creates with one name can both pass the check above; the unique index on
+      // (projectId, name) refuses the second. Give it the same 409 the check would have.
+      if (isUniqueViolation(err)) {
+        throw new DuplicateError(
+          `Template "${dto.name}" already exists for this project`,
+        );
+      }
+      throw err;
+    }
 
     return {
       id: template.id,

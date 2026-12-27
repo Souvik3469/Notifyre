@@ -225,7 +225,7 @@ Send a notification. Returns immediately (202) — delivery is async.
 |---|---|---|---|
 | `userId` | string | Yes | Developer's user ID (opaque) |
 | `type` | string | Yes | Notification type, e.g. `order.shipped` |
-| `idempotencyKey` | string | Yes | Unique per notification. Same key = returns existing result. ⚠️ 2026-10-27: only for **24 hours** — the dedup lookup is a Redis entry with a 24h TTL, but `notifications` also has a permanent `@@unique([projectId, idempotencyKey])` that nothing catches, so a key replayed after its cache entry expires returns an unhandled `500 INTERNAL_ERROR`, permanently (reproduced locally, see `decision-log.md`'s 2026-10-27 entry). Recommended fix, not yet made: catch Prisma `P2002` in `NotificationsService.send()` and return the existing notification as `duplicate: true`. Until then, never reuse a key |
+| `idempotencyKey` | string | Yes | Unique per notification. Same key = returns the existing notification with `duplicate: true`, forever, and nothing is sent again. The 24h Redis entry is only a fast path; the permanent `@@unique([projectId, idempotencyKey])` is what enforces it, including for concurrent identical sends (fixed 2026-11-22; before that a key replayed after 24h, or racing another send, returned `500`). Never reuse a key for a different notification: it will be deduplicated, not sent |
 | `templateId` | string | No | Use a saved template. Required if no inline content |
 | `data` | object | Yes | Template variables or inline content fields |
 | `data.emailSubject` | string | No | Inline subject (only if no templateId) |

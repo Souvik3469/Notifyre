@@ -15,8 +15,8 @@ vars, migrations and seeding an API key, is in the [development guide](../../doc
 
 ```bash
 npm run start:dev     # http://localhost:3001, Swagger at /docs
-npm test              # 192 unit tests, mocked Postgres/Redis
-npm run test:e2e      # 19 e2e tests against real Postgres + Redis
+npm test              # 272 unit tests, mocked Postgres/Redis
+npm run test:e2e      # 28 e2e tests against real Postgres + Redis
 npm run lint
 ```
 
@@ -28,5 +28,4 @@ of `sanitize-html`, and Render runs 24 too.
 - Endpoint reference: [`docs/api-contract.md`](../../docs/api-contract.md)
 - How a send flows through the system: [`docs/system-design.md`](../../docs/system-design.md)
 - Why things are the way they are: [`docs/decision-log.md`](../../docs/decision-log.md)
-- Security posture and open findings: [`docs/security-audit.md`](../../docs/security-audit.md)
 - Production runbook: [`docs/deployment.md`](../../docs/deployment.md)

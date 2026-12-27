@@ -153,7 +153,7 @@ describe('NotificationsGateway', () => {
       });
 
       await gateway.handleSetPreferences(socket, {
-        preferences: 'garbage' as never,
+        preferences: 'garbage',
       });
 
       expect(preferencesService.upsertMany).toHaveBeenCalledWith(
@@ -163,6 +163,68 @@ describe('NotificationsGateway', () => {
           preferences: [],
         },
       );
+    });
+  });
+
+  // security-audit.md #16: the same opaque userId exists in many projects, so the room must be
+  // project-scoped or one project's widget token receives another project's notifications.
+  describe('project isolation of live notifications', () => {
+    function makeConnectingSocket(token: string | undefined) {
+      return {
+        handshake: { auth: { token } },
+        data: {},
+        join: jest.fn().mockResolvedValue(undefined),
+        disconnect: jest.fn(),
+      } as unknown as Socket & { join: jest.Mock; disconnect: jest.Mock };
+    }
+
+    function gatewayWithToken(payload: unknown) {
+      const jwtService = { verify: jest.fn().mockReturnValue(payload) };
+      return new NotificationsGateway(
+        jwtService as never,
+        {} as never,
+        preferencesService as unknown as PreferencesService,
+      );
+    }
+
+    it("joins a room scoped to the token's projectId as well as its userId", async () => {
+      const socket = makeConnectingSocket('tok');
+      await gatewayWithToken({
+        userId: '1',
+        projectId: 'proj_a',
+      }).handleConnection(socket);
+
+      expect(socket.join).toHaveBeenCalledWith('room:proj_a:1');
+      expect(socket.disconnect).not.toHaveBeenCalled();
+    });
+
+    it('disconnects a verified token that carries no projectId', async () => {
+      const socket = makeConnectingSocket('tok');
+      await gatewayWithToken({ userId: '1' }).handleConnection(socket);
+
+      expect(socket.join).not.toHaveBeenCalled();
+      expect(socket.disconnect).toHaveBeenCalled();
+    });
+
+    it("forwards a message only to its own project's room for that userId", () => {
+      const emit = jest.fn();
+      const to = jest.fn().mockReturnValue({ emit });
+      gateway.server = { to } as never;
+
+      gateway.forwardToRoom('notify:proj_b:1', JSON.stringify({ id: 'n1' }));
+
+      expect(to).toHaveBeenCalledTimes(1);
+      expect(to).toHaveBeenCalledWith('room:proj_b:1');
+      expect(emit).toHaveBeenCalledWith('notification', { id: 'n1' });
+    });
+
+    it('drops a message on an unscoped (pre-fix format) channel instead of guessing a room', () => {
+      const to = jest.fn();
+      gateway.server = { to } as never;
+
+      gateway.forwardToRoom('notify:1', JSON.stringify({ id: 'n1' }));
+
+      expect(to).not.toHaveBeenCalled();
     });
   });
 });

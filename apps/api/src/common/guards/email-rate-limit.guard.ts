@@ -1,19 +1,15 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  Injectable,
-  Inject,
-} from '@nestjs/common';
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import type { Cache } from 'cache-manager';
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { InjectRedis } from '@nestjs-modules/ioredis';
+import type Redis from 'ioredis';
 import type { Request } from 'express';
 import { RateLimitError } from '../errors';
+import { admitInSlidingWindow } from '../redis/sliding-window';
 
-const WINDOW_MS = 15 * 60 * 1000; // matches the IP limiters' window
+const WINDOW_MS = 15 * 60 * 1000; // sliding, matches the IP limiters' window
 const MAX_ATTEMPTS = 10; // per email address per window, regardless of source IP
 
-export function emailRateLimitKey(email: string, windowStart: number): string {
-  return `ratelimit:email:${email}:${windowStart}`;
+export function emailRateLimitKey(email: string): string {
+  return `ratelimit:email:${email}`;
 }
 
 /**
@@ -33,7 +29,7 @@ export function emailRateLimitKey(email: string, windowStart: number): string {
  */
 @Injectable()
 export class EmailRateLimitGuard implements CanActivate {
-  constructor(@Inject(CACHE_MANAGER) private readonly cache: Cache) {}
+  constructor(@InjectRedis() private readonly redis: Redis) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
@@ -44,17 +40,17 @@ export class EmailRateLimitGuard implements CanActivate {
     if (typeof raw !== 'string' || raw.length === 0) return true;
 
     const email = raw.trim().toLowerCase();
-    const windowStart = Math.floor(Date.now() / WINDOW_MS);
-    const key = emailRateLimitKey(email, windowStart);
-
-    const current = (await this.cache.get<number>(key)) ?? 0;
-    if (current >= MAX_ATTEMPTS) {
+    const admitted = await admitInSlidingWindow(
+      this.redis,
+      emailRateLimitKey(email),
+      MAX_ATTEMPTS,
+      WINDOW_MS,
+    );
+    if (!admitted) {
       throw new RateLimitError(
         'Too many attempts for this email address — try again later',
       );
     }
-
-    await this.cache.set(key, current + 1, WINDOW_MS);
     return true;
   }
 }

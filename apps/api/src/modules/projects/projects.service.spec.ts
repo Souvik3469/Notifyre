@@ -6,17 +6,23 @@ import { NotFoundError, ForbiddenError } from '../../common/errors';
 jest.mock('@notifyre/database', () => ({
   prisma: {
     project: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
-    apiKey: { create: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+    apiKey: {
+      create: jest.fn(),
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
+    },
   },
 }));
 
 describe('ProjectsService', () => {
   let service: ProjectsService;
+  const cache = { del: jest.fn() };
   const user = { id: 'user_1' } as User;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new ProjectsService();
+    service = new ProjectsService(cache as never);
   });
 
   describe('createProject', () => {
@@ -172,17 +178,22 @@ describe('ProjectsService', () => {
         id: 'proj_1',
         ownerId: 'user_1',
       });
-      (prisma.apiKey.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+      (prisma.apiKey.findFirst as jest.Mock).mockResolvedValue(null);
 
       await expect(
         service.revokeApiKey(user, 'proj_1', 'key_missing'),
       ).rejects.toThrow(NotFoundError);
+      expect(prisma.apiKey.updateMany).not.toHaveBeenCalled();
+      expect(cache.del).not.toHaveBeenCalled();
     });
 
     it('revokes the key by setting revokedAt when it exists under that project', async () => {
       (prisma.project.findUnique as jest.Mock).mockResolvedValue({
         id: 'proj_1',
         ownerId: 'user_1',
+      });
+      (prisma.apiKey.findFirst as jest.Mock).mockResolvedValue({
+        keyHash: 'hash_1',
       });
       (prisma.apiKey.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
 
@@ -192,6 +203,21 @@ describe('ProjectsService', () => {
         where: { id: 'key_1', projectId: 'proj_1' },
         data: { revokedAt: expect.any(Date) },
       });
+    });
+
+    it('drops the cached key so the revoked key fails on the very next request', async () => {
+      (prisma.project.findUnique as jest.Mock).mockResolvedValue({
+        id: 'proj_1',
+        ownerId: 'user_1',
+      });
+      (prisma.apiKey.findFirst as jest.Mock).mockResolvedValue({
+        keyHash: 'hash_1',
+      });
+      (prisma.apiKey.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+      await service.revokeApiKey(user, 'proj_1', 'key_1');
+
+      expect(cache.del).toHaveBeenCalledWith('auth:apikey:hash_1');
     });
   });
 });

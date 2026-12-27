@@ -16,6 +16,7 @@ import { CurrentProject } from '../../common/decorators/project.decorator';
 import type { Project } from '@notifyre/database';
 import { NotificationsService } from './notifications.service';
 import { SendNotificationDto } from './dto/send-notification.dto';
+import { ListNotificationsDto } from './dto/list-notifications.dto';
 
 @ApiTags('Notifications')
 @ApiSecurity('api-key')
@@ -36,19 +37,9 @@ export class NotificationsController {
   @ApiOperation({ summary: 'List notifications' })
   findAll(
     @CurrentProject() project: Project,
-    @Query('userId') userId?: string,
-    @Query('type') type?: string,
-    @Query('status') status?: string,
-    @Query('limit') limit?: string,
-    @Query('cursor') cursor?: string,
+    @Query() query: ListNotificationsDto,
   ) {
-    return this.notificationsService.findAll(project.id, {
-      userId,
-      type,
-      status,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      cursor,
-    });
+    return this.notificationsService.findAll(project.id, query);
   }
 
   @Get(':id')

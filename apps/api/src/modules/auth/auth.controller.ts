@@ -19,6 +19,7 @@ import { AppException } from '../../common/errors';
 import { AuthRateLimitGuard } from '../../common/guards/auth-rate-limit.guard';
 import { IpRateLimitGuard } from '../../common/guards/ip-rate-limit.guard';
 import { EmailRateLimitGuard } from '../../common/guards/email-rate-limit.guard';
+import { RouteIpRateLimit } from '../../common/guards/route-ip-rate-limit.guard';
 import {
   SessionGuard,
   SESSION_COOKIE_NAME,
@@ -69,6 +70,14 @@ export class AuthController {
   }
 
   @Get('google')
+  // Each hit writes a 10-minute CSRF state key to Redis. A person clicks this a handful of
+  // times; 30 per 15 minutes leaves room for a shared office IP and stops a flood. Its own
+  // counter, never IpRateLimitGuard's: that one is signup's budget (security-audit.md #15).
+  @RouteIpRateLimit({
+    route: 'google',
+    maxRequests: 30,
+    windowMs: 15 * 60 * 1000,
+  })
   @ApiOperation({ summary: "Redirect to Google's OAuth consent screen" })
   async googleLogin(@Res() res: Response) {
     try {

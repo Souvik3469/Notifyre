@@ -12,7 +12,8 @@ import { BUILD_INFO, uptimeSeconds } from '../../common/build-info';
 export class HealthController {
   @Get()
   @ApiOperation({
-    summary: 'Liveness probe and deployed build identity — no authentication required',
+    summary:
+      'Liveness probe and deployed build identity — no authentication required',
   })
   health() {
     return {

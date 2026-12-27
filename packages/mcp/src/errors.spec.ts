@@ -151,29 +151,19 @@ describe('describeError', () => {
     expect(text).not.toMatch(/retry later/i)
   })
 
-  test('send INTERNAL_ERROR with an explicit key: at most one retry and the 24-hour caveat', () => {
-    const text = describeError(new NotifyreApiError(500, 'INTERNAL_ERROR', 'An unexpected error occurred'), {
-      ...send,
-      explicitIdempotencyKey: true,
-    })
-    expect(text).toMatch(/outcome of this attempt is uncertain/i)
-    expect(text).toMatch(/more than 24 hours ago/)
-    expect(text).toMatch(/rejects it on every attempt/)
-    expect(text).toMatch(/retry at most once/i)
-    expect(text).toMatch(/stop and report/i)
-    expect(text).toMatch(/new key only if this is genuinely a different notification/i)
-    expect(text).not.toMatch(/retry later/i)
+  test('an explicit key gets the same advice as a derived one: the API no longer 500s on a reused key', () => {
+    const err = new NotifyreApiError(500, 'INTERNAL_ERROR', 'An unexpected error occurred')
+    const text = describeError(err, send)
+    expect(text).toMatch(/stop and tell the user/i)
+    expect(text).not.toMatch(/24 hours/)
+    expect(text).not.toMatch(/retry at most once/i)
   })
 
-  test('send UNKNOWN_ERROR >=500 with an explicit key carries the same 24-hour caveat', () => {
-    const text = describeError(new NotifyreApiError(502, 'UNKNOWN_ERROR', 'bad gateway'), {
-      ...send,
-      explicitIdempotencyKey: true,
-    })
+  test('send UNKNOWN_ERROR >=500 is described as an uncertain send, with no 24-hour caveat', () => {
+    const text = describeError(new NotifyreApiError(502, 'UNKNOWN_ERROR', 'bad gateway'), send)
     expect(text).toMatch(/outcome of this attempt is uncertain/i)
     expect(text).not.toMatch(/outcome is unknown/i)
-    expect(text).toMatch(/retry at most once/i)
-    expect(text).toMatch(/24 hours/)
+    expect(text).not.toMatch(/24 hours/)
   })
 
   test('non-send INTERNAL_ERROR text is unchanged', () => {

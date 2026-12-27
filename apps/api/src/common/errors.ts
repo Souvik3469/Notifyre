@@ -57,6 +57,16 @@ export class UnprocessableError extends AppException {
   }
 }
 
+export class BreachedPasswordError extends AppException {
+  constructor() {
+    super(
+      'PASSWORD_BREACHED',
+      'This password has appeared in a known data breach. Choose a different one.',
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    );
+  }
+}
+
 export class RateLimitError extends AppException {
   constructor(message = 'Rate limit exceeded') {
     super('RATE_LIMITED', message, HttpStatus.TOO_MANY_REQUESTS);

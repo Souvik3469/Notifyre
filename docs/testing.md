@@ -2,16 +2,21 @@
 
 How Notifyre is tested — the automated suites in every package, and a guided manual walkthrough
 (Postman + Prisma Studio + the API logs) that shows each feature's effect on the database. Run the
-stack first: see [`development.md`](development.md).
+stack first: see [`development.md`](development.md). To test the product the way a user
+would, feature by feature, use [`user-journeys.md`](user-journeys.md) instead.
 
 ## Automated
 From `apps/api`:
-- `npm test` — 192 unit tests across 28 suites (services, guards, providers, the validation-error
+- `npm test` — 272 unit tests across 35 suites (services, guards, providers, the validation-error
   formatter, the security-headers and secret-strength checks added 2026-11-01, `/health`, one
   controller (`auth.controller.ts`, the only one with real branching logic) — mocked DB/Redis)
-- `npm run test:e2e` — 19 e2e tests against **real** Postgres + Redis (signup → create-project →
+- `npm run test:e2e` — 28 e2e tests against **real** Postgres + Redis (signup → create-project →
   send-notification flow, signup/login/session/logout, multi-project switching, Google OAuth
-  redirect failure paths, auth rejection, validation, templates)
+  redirect failure paths, auth rejection, validation, templates, and **concurrency**: parallel
+  identical sends, a key replayed after its cache entry is gone, parallel identical template
+  creates, a 120-request burst against the 100/min limit, and a parallel login burst against the
+  lockout). The concurrency block listens on a real port first; supertest's per-request servers
+  reset connections under a 120-request burst
 
 Both also run in CI on every push/PR to `main`.
 
@@ -152,7 +157,8 @@ const socket = io('http://localhost:3001/widget', { auth: { token: '<paste the t
 socket.on('notification', console.log)
 ```
 Send a fresh notification for that same `userId` via Postman and watch the event arrive live — this
-hop (`notify:{userId}` → Redis pub/sub → `NotificationsGateway` → Socket.io room) never touches
+hop (`notify:{projectId}:{userId}` → Redis pub/sub → `NotificationsGateway` → Socket.io room
+`room:{projectId}:{userId}`) never touches
 Postgres at all.
 
 The same socket also drives the widget's embeddable preference center — try it right after the

@@ -7,6 +7,7 @@ import type {
   SendResult,
 } from './provider.interface';
 import { renderTemplate } from './template.renderer';
+import { inappChannel } from '../websocket/inapp-channel';
 
 @Injectable()
 export class InAppProvider implements NotificationProvider {
@@ -29,7 +30,10 @@ export class InAppProvider implements NotificationProvider {
     };
 
     // Publish to Redis channel — WebSocket server subscribes and pushes to client
-    await this.redis.publish(`notify:${payload.userId}`, JSON.stringify(event));
+    await this.redis.publish(
+      inappChannel(payload.projectId, payload.userId),
+      JSON.stringify(event),
+    );
 
     return { messageId: payload.notificationId };
   }

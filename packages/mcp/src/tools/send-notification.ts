@@ -111,7 +111,7 @@ export function registerSendNotification(server: McpServer, client: Notifyre): v
         'date, so an identical retry the same day is safely deduplicated (the original is returned with ' +
         'duplicate: true) and an identical send on a later day goes out as new. Pass an explicit ' +
         'idempotencyKey only when you have a real business identifier (e.g. an order id); an explicit key ' +
-        'must never be reused for a different notification, and the API rejects a key reused after 24 hours. ' +
+        'must never be reused for a different notification: a reused key always returns the original and sends nothing. ' +
         'After a successful call do not send again. To check delivery status, call get_notification at ' +
         'most once, after a delay, and only if the user asked; never poll.',
       inputSchema,
@@ -130,7 +130,7 @@ export function registerSendNotification(server: McpServer, client: Notifyre): v
           structuredContent: { ...result } as unknown as Record<string, unknown>,
         }
       } catch (e) {
-        return toolError(e, { tool: TOOL, isSend: true, explicitIdempotencyKey: idempotencyKey !== undefined })
+        return toolError(e, { tool: TOOL, isSend: true })
       }
     },
   )

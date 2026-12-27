@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type { Cache } from 'cache-manager';
 import { randomBytes, createHash } from 'crypto';
 import { prisma, type Project, type User } from '@notifyre/database';
 import { NotFoundError, ForbiddenError } from '../../common/errors';
@@ -11,6 +13,8 @@ const KEY_PREFIX_DISPLAY_LENGTH = 13; // e.g. "nfy_test_ab12"
 
 @Injectable()
 export class ProjectsService {
+  constructor(@Inject(CACHE_MANAGER) private readonly cache: Cache) {}
+
   async createProject(user: User, dto: CreateProjectDto) {
     const project = await prisma.project.create({
       data: {
@@ -74,11 +78,19 @@ export class ProjectsService {
 
   async revokeApiKey(user: User, projectId: string, keyId: string) {
     await this.assertOwnership(user, projectId);
+    const key = await prisma.apiKey.findFirst({
+      where: { id: keyId, projectId },
+      select: { keyHash: true },
+    });
+    if (!key) throw new NotFoundError('API key');
     const result = await prisma.apiKey.updateMany({
       where: { id: keyId, projectId },
       data: { revokedAt: new Date() },
     });
     if (result.count === 0) throw new NotFoundError('API key');
+    // ApiKeyGuard caches a resolved key for 5 minutes and only checks revokedAt on a cache miss.
+    // Drop the entry so a revoked key stops working on the next request, not up to 5 minutes later.
+    await this.cache.del(`auth:apikey:${key.keyHash}`);
   }
 
   private async assertOwnership(

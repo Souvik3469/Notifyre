@@ -91,8 +91,11 @@ spending metered Upstash commands; `/v1/status` carries the same block under `bu
    - Attaches project to request: req.project = { id, name, ... }
 
 3. RateLimitGuard
-   - Checks sliding window counter in Redis for this API key
-   - Key: ratelimit:{projectId}:{windowStart}
+   - Sliding 1-minute window in Redis for this project: one Lua script drops entries older
+     than the window, counts the rest, and records the request only if under 100
+     (`common/redis/sliding-window.ts`, since 2026-12-11; was a fixed-window INCR). Atomic, so two
+     requests can never both take the last slot
+   - Key: ratelimit:global:{projectId} (sorted set, one member per admitted request)
    - Over limit → 429 Too Many Requests
    - Applied to every project-scoped route (Notifications, Templates, Preferences, Widget) — the
      one exception is `POST /v1/projects`, which has no project yet at request time and uses a
@@ -103,9 +106,12 @@ spending metered Upstash commands; `/v1/status` carries the same block under `bu
    - Calls notification.service.create()
 
 5. notification.service.create()
-   - Checks idempotency: GET Redis key nfy:dedup:{projectId}:{idempotencyKey}
+   - Checks idempotency: GET Redis key nfy:dedup:{projectId}:{idempotencyKey} (fast path only)
    - If exists → return existing notificationId (no duplicate)
-   - Creates Notification record in DB (status: QUEUED)
+   - Creates Notification record in DB (status: QUEUED). The unique index on
+     (projectId, idempotencyKey) is the real dedup guard: if it refuses the insert (a concurrent
+     identical send won, or the 24h cache entry expired), the existing row is returned as a
+     duplicate and nothing is enqueued
    - Sets dedup key in Redis with 24h TTL
    - Adds job to notification.queue: { notificationId, projectId, userId, type, data, templateId }
    - Returns { notificationId }
@@ -127,9 +133,11 @@ spending metered Upstash commands; `/v1/status` carries the same block under `bu
        - BullMQ handles retry with exponential backoff
 
 8. [In-app channel path]
-   - inapp.provider.send() publishes to Redis channel: notify:{userId}
+   - inapp.provider.send() publishes to Redis channel: notify:{projectId}:{userId}
    - ws.server is subscribed to all notify:* channels
-   - ws.server emits to Socket.io room: userId
+   - ws.server emits to Socket.io room: room:{projectId}:{userId}
+     (⚠️ 2026-11-17: both were keyed by userId alone until this date, which leaked live
+     notifications across projects sharing a userId — security-audit.md #16)
    - Widget receives 'notification' event, updates bell in real time
 ```
 
@@ -152,10 +160,10 @@ Widget init: initNotifyre({ projectId, userId, token })
    - Extracts userId + projectId
    - Attaches to socket
 
-4. Socket joins room: socket.join(`room:${userId}`)
+4. Socket joins room: socket.join(`room:${projectId}:${userId}`)  (⚠️ project-scoped since 2026-11-17)
 
 5. On notification event from Redis Pub/Sub:
-   - ws.server emits to room: socket.to(`room:${userId}`).emit('notification', payload)
+   - ws.server emits to room: socket.to(`room:${projectId}:${userId}`).emit('notification', payload)
 
 6. Widget receives event, updates UI immediately
 ```
@@ -221,13 +229,18 @@ auth:apikey:{hashedKey}                     → JSON(Project)           TTL: 5 m
 # Idempotency / deduplication
 nfy:dedup:{projectId}:{idempotencyKey}      → notificationId           TTL: 24h
 
-# Rate limiting (sliding window)
-ratelimit:global:{projectId}:{windowTs}     → count                    TTL: 1 min window
-ratelimit:ip:{ip}:{windowTs}                → count                    TTL: 15 min window
+# Rate limiting (sliding-window log since 2026-12-11: a sorted set scored by request time in ms,
+# trimmed and counted in one Lua script, common/redis/sliding-window.ts; was a fixed-window INCR)
+ratelimit:global:{projectId}                → zset of admitted requests TTL: 1 min after last admit
+ratelimit:ip:{ip}                           → zset                     TTL: 15 min after last admit
                                              (POST /v1/auth/signup only — ⚠️ moved here 2026-08-18
                                               from the old public POST /v1/projects, which it no
                                               longer guards since project creation now requires a
                                               logged-in session; not in the original design)
+ratelimit:email:{email}                     → zset                     TTL: 15 min (signup + login, per address)
+ratelimit:ip:{route}:{ip}                   → zset                     TTL: the route's window
+                                             (RouteIpRateLimitGuard: status 60/min, google 30/15 min —
+                                              each route its own key, never ratelimit:ip:{ip})
 ratelimit:user:{projectId}:{userId}:{channel}:{windowTs} → count       TTL: 1h window
                                              ⚠️ not implemented — design intent only
 
@@ -241,19 +254,24 @@ session:{token}:project                     → projectId                TTL: 7 
                                               the session's currently *active* project; falls back
                                               to the account's first-owned project if unset/stale;
                                               deleted alongside session:{token} on logout)
-authfail:{ip}                               → count                    TTL: 15 min window
-                                             (failed /v1/auth/login attempts only, not all requests)
+authfail:{ip}                               → zset of attempts         TTL: 15 min, refreshed per attempt
+                                             (/v1/auth/login attempts since the last success: the
+                                              guard records the attempt before the password check, a
+                                              success deletes it. Changed 2026-11-22 from "service
+                                              increments on failure", which let a parallel burst past
+                                              the limit. Sliding since 2026-12-11; refused attempts
+                                              are recorded too, so sustained guessing stays locked out)
 oauth:google:state:{state}                  → '1'                      TTL: 10 min
                                              (⚠️ added 2026-08-30 — one-time-use CSRF guard for the
                                               Google login redirect flow, written by GET
                                               /v1/auth/google, verified-then-deleted by the
                                               callback; deliberately not sharing IpRateLimitGuard's
-                                              ratelimit:ip:{ip}:{windowStart} key — see
+                                              ratelimit:ip:{ip} key — see
                                               security-audit.md finding #15 for why that would have
                                               been wrong)
 
 # In-app pub/sub channel
-notify:{userId}                             → (pub/sub channel, no storage)
+notify:{projectId}:{userId}                 → (pub/sub channel, no storage; project-scoped since 2026-11-17)
 ```
 
 ---

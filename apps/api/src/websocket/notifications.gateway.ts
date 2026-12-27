@@ -15,6 +15,11 @@ import type Redis from 'ioredis';
 import { prisma } from '@notifyre/database';
 import { ChannelType } from '@notifyre/types';
 import { PreferencesService } from '../modules/preferences/preferences.service';
+import {
+  INAPP_CHANNEL_PATTERN,
+  parseInappChannel,
+  widgetRoom,
+} from './inapp-channel';
 
 interface WidgetToken {
   userId: string;
@@ -82,17 +87,25 @@ export class NotificationsGateway
     // Duplicate the Redis connection for subscribing (ioredis requirement)
     this.subscriber = this.redis.duplicate();
 
-    await this.subscriber.psubscribe('notify:*');
+    await this.subscriber.psubscribe(INAPP_CHANNEL_PATTERN);
 
     this.subscriber.on(
       'pmessage',
       (_pattern: string, channel: string, message: string) => {
-        const userId = channel.replace('notify:', '');
-        this.server
-          .to(`room:${userId}`)
-          .emit('notification', JSON.parse(message));
+        this.forwardToRoom(channel, message);
       },
     );
+  }
+
+  forwardToRoom(channel: string, message: string): void {
+    const target = parseInappChannel(channel);
+    if (!target) {
+      this.logger.warn(`Dropped in-app message on unrecognized channel`);
+      return;
+    }
+    this.server
+      .to(widgetRoom(target.projectId, target.userId))
+      .emit('notification', JSON.parse(message));
   }
 
   async onModuleDestroy() {
@@ -105,20 +118,37 @@ export class NotificationsGateway
     try {
       const token = socket.handshake.auth['token'] as string | undefined;
       if (!token) {
-        socket.disconnect();
+        this.rejectConnection(socket, 'no token');
         return;
       }
 
       const payload = this.jwtService.verify<WidgetToken>(token);
+      if (!payload.projectId || !payload.userId) {
+        this.rejectConnection(socket, 'token missing projectId or userId');
+        return;
+      }
       const data = getSocketData(socket);
       data.userId = payload.userId;
       data.projectId = payload.projectId;
 
-      await socket.join(`room:${payload.userId}`);
+      await socket.join(widgetRoom(payload.projectId, payload.userId));
       this.logger.log(`Widget connected: userId=${payload.userId}`);
-    } catch {
-      socket.disconnect();
+    } catch (err) {
+      // The error's name (TokenExpiredError, JsonWebTokenError, ...) is the signal worth
+      // aggregating. Never the token, and never the message: jsonwebtoken can echo token
+      // contents in it (e.g. "jwt malformed" variants).
+      this.rejectConnection(
+        socket,
+        err instanceof Error ? err.name : 'unknown error',
+      );
     }
+  }
+
+  // security-audit.md #10: a rejected connection used to leave no trace, so token probing or a
+  // forged-token run was invisible. Logged at warn so it can be counted and alerted on.
+  private rejectConnection(socket: Socket, reason: string): void {
+    this.logger.warn(`Widget connection rejected: ${reason}`);
+    socket.disconnect();
   }
 
   handleDisconnect(socket: Socket) {

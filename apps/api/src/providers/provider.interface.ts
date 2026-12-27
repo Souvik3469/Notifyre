@@ -1,5 +1,7 @@
 export interface SendPayload {
   notificationId: string;
+  /** Scopes the in-app pub/sub channel — userId alone is not unique across projects. */
+  projectId: string;
   userId: string;
   type: string;
   /**
