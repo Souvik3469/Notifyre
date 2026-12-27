@@ -133,9 +133,11 @@ spending metered Upstash commands; `/v1/status` carries the same block under `bu
        - BullMQ handles retry with exponential backoff
 
 8. [In-app channel path]
-   - inapp.provider.send() publishes to Redis channel: notify:{userId}
+   - inapp.provider.send() publishes to Redis channel: notify:{projectId}:{userId}
    - ws.server is subscribed to all notify:* channels
-   - ws.server emits to Socket.io room: userId
+   - ws.server emits to Socket.io room: room:{projectId}:{userId}
+     (⚠️ 2026-11-17: both were keyed by userId alone until this date, which leaked live
+     notifications across projects sharing a userId — security-audit.md #16)
    - Widget receives 'notification' event, updates bell in real time
 ```
 
@@ -158,10 +160,10 @@ Widget init: initNotifyre({ projectId, userId, token })
    - Extracts userId + projectId
    - Attaches to socket
 
-4. Socket joins room: socket.join(`room:${userId}`)
+4. Socket joins room: socket.join(`room:${projectId}:${userId}`)  (⚠️ project-scoped since 2026-11-17)
 
 5. On notification event from Redis Pub/Sub:
-   - ws.server emits to room: socket.to(`room:${userId}`).emit('notification', payload)
+   - ws.server emits to room: socket.to(`room:${projectId}:${userId}`).emit('notification', payload)
 
 6. Widget receives event, updates UI immediately
 ```
@@ -269,7 +271,7 @@ oauth:google:state:{state}                  → '1'                      TTL: 10
                                               been wrong)
 
 # In-app pub/sub channel
-notify:{userId}                             → (pub/sub channel, no storage)
+notify:{projectId}:{userId}                 → (pub/sub channel, no storage; project-scoped since 2026-11-17)
 ```
 
 ---

@@ -2179,3 +2179,32 @@ not code — `deployment.md` step 7 now says so.
 **Lesson, added to `deployment.md`'s gotchas:** on Neon, any timer that queries Postgres with a
 period under ~5 minutes keeps the database awake permanently. Before adding anything on a timer,
 check whether it touches Postgres, not just Redis.
+
+---
+
+## 2026-11-17 — Live in-app notifications were keyed by userId alone, and leaked across projects
+
+A follow-up security review found that the real-time path — `InAppProvider` publishing to
+`notify:{userId}`, `NotificationsGateway` forwarding to `room:{userId}` — never used the
+`projectId` the widget JWT already carried. Since `userId` is the customer's own opaque string, any
+free signup could mint a token for a common value like `"1"` and receive (or inject into) every
+other project's live notifications for that user. Recorded as `security-audit.md` #16, Critical.
+
+**Fix:** both keys now include the project — `notify:{projectId}:{userId}`,
+`room:{projectId}:{userId}` — built in one place (`websocket/inapp-channel.ts`) so the publisher and
+the gateway can't disagree. `SendPayload` gained `projectId` (the worker was already passing it at
+runtime, just untyped). Parsing splits on the first colon after the prefix: `projectId` is a UUID,
+so a `userId` containing colons survives intact.
+
+**Deploy consequence, accepted:** a message published by the old build in the seconds around a
+deploy uses the unscoped format; the new gateway drops it (logged at `warn`) rather than guess a
+room. The notification row and its delivery log are unaffected, but the widget has no history
+fetch (it only shows what arrives over the socket), so that push never reaches the bell. Limited to
+in-flight sends during the restart. Widget clients need no change; they never see room names.
+
+**Why the earlier audit missed it:** finding #1 described exactly this outcome but framed it as
+requiring a leaked `JWT_SECRET`, which read as "the room is safe as long as the token is." The
+token was fine; the room it unlocked was shared. Proven live both ways: a two-account script with
+the same `userId` showed each socket receiving both projects' notifications on the old code, and
+only its own after the fix.
+

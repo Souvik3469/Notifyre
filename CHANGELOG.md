@@ -19,6 +19,11 @@ file or by these tags.
   session.
 
 ### Fixed
+- **Live in-app notifications are scoped to their project.** The Redis channel and Socket.io room
+  were keyed by `userId` alone, and `userId` is the customer's own string, so a widget token for
+  `"1"` in one project received every other project's live notifications for `"1"`. Both keys now
+  include the project (`notify:{projectId}:{userId}`, `room:{projectId}:{userId}`), and a token
+  without a `projectId` is rejected. Widget clients need no change.
 - **Duplicate sends no longer return 500.** Two identical `POST /v1/notifications` at the same
   moment both missed the Redis dedup entry, and every one after the first hit the database's unique
   constraint and got `500 INTERNAL_ERROR`. The same happened, permanently, to any key replayed after
