@@ -18,7 +18,8 @@ digest out, routed by each user's preferences.
 
 **Try it without signing up:** log in at [notifyre.vercel.app](https://notifyre.vercel.app/login)
 with `demo@example.com` / `notifyre-demo`. It is a shared test-mode project with sample data;
-emails it sends are suppressed and never reach an inbox.
+emails it sends are suppressed and never reach an inbox. `node scripts/seed-demo.mjs` recreates or
+repairs it.
 
 <img src="docs/images/landing.png" alt="Notifyre landing page: one call in, every channel out" width="900">
 
