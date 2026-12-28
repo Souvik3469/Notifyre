@@ -42,7 +42,7 @@ curl -X POST https://notifyre-api.onrender.com/v1/notifications \
 ```
 
 It returns `202` once the job is durable. Notifyre decides where the notification goes, delivers
-it, retries what fails and records every step.
+it and records every step, failures included.
 
 ## Features
 
