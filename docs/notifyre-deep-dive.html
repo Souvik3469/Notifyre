@@ -116,6 +116,7 @@
   <div class="brand">Notifyre</div>
   <div class="brand-sub">Full-stack deep dive</div>
 
+  <a class="lvl1" href="#changes-dec">What changed since Oct 30</a>
   <a class="lvl1" href="#overview">0. System Overview</a>
   <a class="lvl3" href="#monorepo-map">Monorepo map</a>
   <a class="lvl3" href="#auth-models">Two auth models</a>
@@ -130,7 +131,8 @@
   <a class="lvl3" href="#guard-apikey">ApiKeyGuard</a>
   <a class="lvl3" href="#guard-session">SessionGuard</a>
   <a class="lvl3" href="#guard-either">ApiKeyOrSessionGuard</a>
-  <a class="lvl3" href="#guard-ratelimit">Rate-limit guards</a>
+  <a class="lvl3" href="#guard-ratelimit">Rate-limit guards (sliding window)</a>
+  <a class="lvl3" href="#races">The seven races</a>
   <a class="lvl3" href="#module-auth">modules/auth/</a>
   <a class="lvl3" href="#module-projects">modules/projects/</a>
 
@@ -183,6 +185,8 @@
   <a class="lvl1" href="#incidents">11. Production incidents</a>
   <a class="lvl3" href="#inc-quota">Upstash quota exhaustion</a>
   <a class="lvl3" href="#inc-outage">The 12.5-day outage</a>
+  <a class="lvl3" href="#inc-neon-nov">Neon compute: digest polling</a>
+  <a class="lvl3" href="#inc-neon-dec">Neon compute: health checks</a>
 
   <a class="lvl1" href="#gotchas">12. Fragile points &amp; gotchas</a>
   <a class="lvl1" href="#interview">13. Interview Q&amp;A prompts</a>
@@ -198,7 +202,23 @@
 
 <div class="box fact">
   <span class="tag">How to read this doc</span>
-  <p>Every subsystem gets three passes: <strong>HLD</strong> (a one-line purpose per file, in a table), <strong>LLD</strong> (function-by-function, in expandable <code>▸</code> panels — click to open), and <strong>Intuition</strong> (blue boxes) explaining <em>why</em> that shape was chosen over the obvious alternative. Amber/red boxes flag genuine fragility found by reading the real code, not speculation. Purple boxes are interview-angle notes. Section 9 walks every user journey end-to-end through the actual function calls; section 10 collects every "this could bite you" moment in one place; section 11 turns all of it into rehearsable interview answers.</p>
+  <p>Every subsystem gets three passes: <strong>HLD</strong> (a one-line purpose per file, in a table), <strong>LLD</strong> (function-by-function, in expandable <code>▸</code> panels — click to open), and <strong>Intuition</strong> (blue boxes) explaining <em>why</em> that shape was chosen over the obvious alternative. Amber/red boxes flag genuine fragility found by reading the real code, not speculation. Purple boxes are interview-angle notes. Section 10 walks every user journey end-to-end through the actual function calls; section 11 covers the four production incidents; section 12 collects every "this could bite you" moment in one place; section 13 turns all of it into rehearsable interview answers.</p>
+</div>
+
+<div class="box fact" id="changes-dec">
+  <span class="tag">What changed since the 2026-10-30 refresh (reading guide — updated 2026-12-28 against <code>main</code>)</span>
+  <p>Everything below is edited into its own section rather than bolted on here; this box is just the map. If you only have an hour, read these in order.</p>
+  <ul>
+    <li><strong>Seven check-then-act races fixed</strong> (2026-11-22, "a check isn't a lock") — dedup, three rate limiters, the login lockout, signup, template create. The unique index / one atomic Redis step now makes each decision. → <a href="#races">§2 The seven races</a>, <a href="#module-notifications">§3 notifications</a></li>
+    <li><strong>Rate limiters are now real sliding windows</strong> (2026-12-11): one Lua script over a Redis sorted set, replacing fixed-window counters; a per-email limiter on signup/login (2026-11-01) and a per-route IP limiter for <code>GET /v1/auth/google</code> and <code>GET /v1/status</code> (2026-12-10). → <a href="#guard-ratelimit">§2 Rate-limit guards</a></li>
+    <li><strong>Digests are scheduled from events, not polled</strong> (2026-11-15): delayed BullMQ jobs with deterministic IDs + a boot sweep; <code>@Interval</code> and <code>@nestjs/schedule</code> are gone. → <a href="#module-digest">§3 digest</a>, <a href="#inc-neon-nov">§11.3</a></li>
+    <li><strong>Live in-app notifications scoped by project</strong> (found 2026-11-17, merged 2026-12-27): channel <code>notify:{projectId}:{userId}</code>, room <code>room:{projectId}:{userId}</code>. → <a href="#gateway">§3 gateway</a></li>
+    <li><strong>Security fixes</strong>: test-mode projects never send real email; production refuses placeholder/short secrets; helmet security headers; breached-password check at signup (HaveIBeenPwned); body limits (1 MB / 100 KB for sends); instant API-key revocation; widget socket rejections logged with a reason; <code>GET /v1/notifications</code> query validated by a DTO. → <a href="#api-bootstrap">§1</a>, <a href="#module-auth">§2 auth</a>, <a href="#providers">§3 providers</a></li>
+    <li><strong>Health checks split</strong>: <code>/health</code> (v1.5.0, 2026-11-01) touches no DB/Redis; <code>/v1/status</code> runs <code>SELECT 1</code> + Redis <code>PING</code>. Two Neon compute exhaustions (Nov 15, Dec 27) came from timers hitting Postgres. → <a href="#module-status">§4 status</a>, <a href="#inc-neon-dec">§11.4</a></li>
+    <li><strong>MCP</strong>: the 24-hour explicit-key caveat was dropped once the API stopped 500-ing on reused keys. → <a href="#mcp-idempotency">§9.4</a></li>
+    <li><strong>Other</strong>: SDK and widget now default to the live API <code>https://notifyre-api.onrender.com</code> (the old default domain never existed); shared demo account <code>demo@example.com</code> / <code>notifyre-demo</code> (a test-mode project, reseeded idempotently by <code>scripts/seed-demo.mjs</code>); AGPL-3.0 licence; CI on Node 24.</li>
+    <li><strong>Current numbers</strong>: <code>@notifyre/api</code> + <code>@notifyre/dashboard</code> at <strong>1.5.0</strong> (everything after 2026-11-01 sits under <code>[Unreleased]</code> in the CHANGELOG). API: <strong>272 unit tests / 35 suites</strong> and <strong>28 e2e</strong> (real Postgres + Redis, including the parallel-request concurrency block). MCP: <strong>118 tests / 12 suites</strong>. SDK 24, widget 48, dashboard 131 (per <code>docs/testing.md</code>).</li>
+  </ul>
 </div>
 
 <hr class="sep" id="overview">
@@ -243,7 +263,7 @@
 
 <h3 id="send-flow-overview">The notification-send flow, 10,000 ft</h3>
 <div class="flow vertical">
-  <div class="step"><span class="n">HTTP</span><br><span class="pill post">POST</span> <code>/v1/notifications</code> → guard checks auth+rate limit → DTO validated → dedup check</div>
+  <div class="step"><span class="n">HTTP</span><br><span class="pill post">POST</span> <code>/v1/notifications</code> → guard checks auth+rate limit → DTO validated → dedup check (Redis fast path; the DB unique index is the real guard)</div>
   <div class="arrow">↓</div>
   <div class="step"><span class="n">DB + QUEUE</span><br><code>Notification</code> row created (<code>QUEUED</code>) → job pushed onto BullMQ <code>notification</code> queue, optionally delayed</div>
   <div class="arrow">↓</div>
@@ -253,7 +273,7 @@
   <div class="arrow">↓</div>
   <div class="step"><span class="n">STATUS</span><br><code>DeliveryService.resolveNotificationStatus</code> aggregates the logs into the notification's final status</div>
 </div>
-<p>Digest channels skip the "SEND" step entirely and instead accumulate as <code>PendingDigestItem</code> rows, later swept up by a separate scheduler into one combined summary notification that re-enters this exact same pipeline. Full trace in <a href="#j-digest">§9.5</a>.</p>
+<p>Digest channels skip the "SEND" step entirely and instead accumulate as <code>PendingDigestItem</code> rows; writing them schedules one delayed <code>PROCESS_DIGEST</code> job per group, which fires at the end of the current digest window and produces one combined summary notification that re-enters this exact same pipeline. Full trace in <a href="#j-digest">§10.5</a>.</p>
 
 <hr class="sep" id="api-core">
 <h2>1. apps/api — Bootstrap &amp; Cross-Cutting Infrastructure</h2>
@@ -264,20 +284,24 @@
 
 <details><summary>LLD — exact boot sequence</summary><div class="inner">
 <ol>
-<li><code>NestFactory.create(AppModule)</code></li>
+<li><code>NestFactory.create(AppModule, { bodyParser: false })</code> — ⚠️ 2026-12-10: body parsing is configured explicitly below instead of relying on the framework default, "which can change silently across upgrades".</li>
+<li>In production only, <code>app.set('trust proxy', 1)</code> — behind Render's proxy, otherwise <code>req.ip</code> is the proxy's address for every request and every per-IP rate-limit bucket collapses into one.</li>
+<li><code>applySecurityHeaders(app)</code> (<code>common/security-headers.ts</code>, ⚠️ added 2026-11-01) — helmet. <code>/docs</code> gets a relaxed script/style policy so Swagger UI renders (still <code>frame-ancestors 'none'</code>). The two policies dispatch <em>exclusively</em> rather than layering: helmet writes the same header names in both, so a global instance registered after a scoped one silently overwrote the exception — the first attempt had exactly that bug and its test caught it.</li>
+<li>⚠️ 2026-12-10: payload limits. A middleware on <code>/v1/notifications</code> returns <code>413 PAYLOAD_TOO_LARGE</code> when <code>Content-Length</code> exceeds 100 KB; then <code>useBodyParser('json'|'urlencoded', { limit: '1mb' })</code> for everything else (a chunked send with no <code>Content-Length</code> is still capped by the 1 MB parser limit).</li>
 <li><code>app.use(cookieParser(process.env.SESSION_SECRET))</code> — <strong>must</strong> run before the validation pipe/guards, since <code>SessionGuard</code> (via <code>extractSessionToken()</code>) reads <code>request.signedCookies</code>, which only exists once <code>cookie-parser</code> middleware has run.</li>
 <li><code>app.useGlobalPipes(createGlobalValidationPipe())</code> — <code>whitelist: true, forbidNonWhitelisted: true, transform: true</code>, with a custom <code>exceptionFactory</code> that flattens class-validator's error tree into the app's <code>{error:{code,message,details}}</code> convention.</li>
 <li><code>app.useWebSocketAdapter(new IoAdapter(app))</code></li>
 <li><code>app.enableCors({ origin: CORS_ORIGINS.split(','), credentials: true })</code> — <code>credentials: true</code> is what allows the session cookie to actually be sent/received cross-origin from the dashboard's dev server.</li>
-<li>Swagger setup at <code>/docs</code>, registering both an <code>api-key</code> bearer scheme and a <code>session</code> cookie scheme.</li>
-<li><code>app.listen(API_PORT)</code>.</li>
+<li>Swagger setup at <code>/docs</code>, registering both an <code>api-key</code> bearer scheme and a <code>session</code> cookie scheme. The version string comes from <code>BUILD_INFO</code> (read from <code>package.json</code>), not a hardcoded literal.</li>
+<li><code>app.listen(PORT ?? API_PORT ?? 3001)</code> — Render injects <code>PORT</code>.</li>
 </ol>
-<p><strong>app.module.ts import order</strong> (infra first, feature modules after): <code>ConfigModule.forRoot({isGlobal:true, load:[configuration], validate})</code> → <code>ScheduleModule.forRoot()</code> (enables <code>@Interval()</code>) → <code>RedisModule.forRootAsync</code> (raw ioredis, used via <code>@InjectRedis()</code>) → <code>BullModule.forRootAsync</code> (BullMQ's own connection to the <em>same</em> Redis) → <code>CacheModule.registerAsync({isGlobal:true, ...Keyv+@keyv/redis})</code> (this is what backs every <code>CACHE_MANAGER</code> injection: dedup cache, preference cache, rate-limit counters, auth-failure counters) → <code>JwtModule.registerAsync({global:true, ...})</code> (used only by the widget-token minting) → <code>GuardsModule</code> → then all feature modules.</p>
+<p><strong>app.module.ts import order</strong> (infra first, feature modules after): <code>ConfigModule.forRoot({isGlobal:true, load:[configuration], validate})</code> → <code>RedisModule.forRootAsync</code> (raw ioredis, used via <code>@InjectRedis()</code>) → <code>BullModule.forRootAsync</code> (BullMQ's own connection to the <em>same</em> Redis) → <code>CacheModule.registerAsync({isGlobal:true, ...Keyv+@keyv/redis})</code> (this is what backs every <code>CACHE_MANAGER</code> injection: dedup cache, preference cache, API-key cache) → <code>JwtModule.registerAsync({global:true, ...})</code> (used only by the widget-token minting) → <code>GuardsModule</code> → then all feature modules.</p>
+<p>⚠️ 2026-11-15: <code>ScheduleModule.forRoot()</code> is gone, and with it the <code>@nestjs/schedule</code> dependency — its only user was the digest <code>@Interval</code>, replaced by event-scheduled delayed jobs (<a href="#module-digest">§3</a>).</p>
 </div></details>
 
 <div class="box why">
 <span class="tag">Why three separate Redis-backed abstractions instead of one</span>
-<p>Raw <code>ioredis</code> (via <code>@InjectRedis()</code>) is used where the app needs a Redis-native primitive with no cache semantics: pub/sub (<code>inapp.provider.ts</code>, the gateway's subscriber), a health check (<code>status.service.ts</code>), or a session store that the app itself fully owns the TTL semantics for (<code>SessionGuard</code>). <code>CACHE_MANAGER</code> (Keyv) is used everywhere the access pattern is genuinely "cache-aside with a TTL" (API-key resolution, preference reads, rate-limit counters, auth-failure counters, the notification dedup key) — using the generic interface here means swapping the cache backend later wouldn't touch business logic. BullMQ gets its own connection because it manages its own Redis data structures (streams, sorted sets for delays) that would conflict with treating Redis as a plain key-value store.</p>
+<p>Raw <code>ioredis</code> (via <code>@InjectRedis()</code>) is used where the app needs a Redis-native primitive with no cache semantics: pub/sub (<code>inapp.provider.ts</code>, the gateway's subscriber), a health check (<code>status.service.ts</code>), a session store that the app itself fully owns the TTL semantics for (<code>SessionGuard</code>), or — ⚠️ since 2026-11-22 — every rate limiter and the login lockout, which need an <em>atomic</em> read-and-write (a Lua script) that <code>cache-manager</code> cannot express (it has no increment, let alone a script). <code>CACHE_MANAGER</code> (Keyv) is used everywhere the access pattern is genuinely "cache-aside with a TTL" (API-key resolution, preference reads, the notification dedup key) — using the generic interface here means swapping the cache backend later wouldn't touch business logic. BullMQ gets its own connection because it manages its own Redis data structures (streams, sorted sets for delays) that would conflict with treating Redis as a plain key-value store.</p>
 </div>
 
 <h3 id="api-config">config/</h3>
@@ -286,12 +310,14 @@
 
 <details><summary>LLD — required vs optional env vars</summary><div class="inner">
 <p><strong>Required at boot</strong> (a <code>class-validator</code> DTO, <code>@IsString @IsNotEmpty</code>, no default): <code>DATABASE_URL</code>, <code>REDIS_URL</code>, <code>JWT_SECRET</code>, <code>API_KEY_SECRET</code>, <code>SESSION_SECRET</code>. Missing any of these throws synchronously inside <code>ConfigModule.forRoot()</code>, crashing the process before it ever binds a port.</p>
+<p><strong>⚠️ 2026-11-01 — secret strength</strong> (<code>config/secret-strength.ts</code>, wired into the boot validator): non-empty wasn't enough, because the placeholder published in the committed <code>.env.example</code> satisfies "non-empty" and is known to everyone (and <code>JWT_SECRET</code> signs every widget token). In <strong>production</strong> the API refuses to start if <code>JWT_SECRET</code>, <code>API_KEY_SECRET</code> or <code>SESSION_SECRET</code> equals the published placeholder or is under 32 characters, naming the variable and printing the <code>openssl</code> fix. Outside production it only warns — refusing there would mean a fresh clone of a public repo can't <code>npm run dev</code>, a real cost that buys no safety.</p>
 <p><strong>Optional, defaulted in code, not validated at boot</strong>: <code>RESEND_API_KEY</code>/<code>RESEND_FROM_EMAIL</code> (app boots fine, email sends would just fail at send time with an empty key), <code>CORS_ORIGINS</code> (defaults to <code>http://localhost:3000</code>), <code>NODE_ROLE</code> (defaults <code>all</code>), <code>DIGEST_INTERVAL_SECONDS</code> (read directly via <code>process.env</code> inside <code>digest-scheduler.service.ts</code>, <em>not</em> through <code>ConfigService</code> — see why below).</p>
 </div></details>
 
 <div class="box why">
-<span class="tag">Why DIGEST_INTERVAL_SECONDS bypasses ConfigService</span>
-<p><code>@Interval(ms)</code>'s argument is evaluated when the class is <em>decorated</em> — i.e. at module-definition time, before Nest's dependency-injection container even exists. <code>ConfigService</code> literally cannot be injected yet at that point, so the interval constant is computed once, directly from <code>process.env</code>, at the top of the file: <code>const DIGEST_INTERVAL_MS = Number(process.env.DIGEST_INTERVAL_SECONDS ?? 300) * 1000</code>.</p>
+<span class="tag">Why DIGEST_INTERVAL_SECONDS bypasses ConfigService (and why that reason is now historical)</span>
+<p>It was originally forced: <code>@Interval(ms)</code>'s argument is evaluated when the class is <em>decorated</em> — at module-definition time, before Nest's DI container exists — so <code>ConfigService</code> couldn't be injected yet, and the constant was computed once, directly from <code>process.env</code>, at the top of the file: <code>export const DIGEST_INTERVAL_MS = Number(process.env.DIGEST_INTERVAL_SECONDS ?? 300) * 1000</code>.</p>
+<p>⚠️ 2026-11-15: the <code>@Interval</code> is gone (<a href="#module-digest">§3</a>). The constant is still read the same way, but it is now only used inside <code>DigestSchedulerService.schedule()</code> at runtime, where <code>ConfigService</code> <em>would</em> be available — so this is a leftover, not a constraint. Its meaning is unchanged: the <strong>digest window length</strong>.</p>
 </div>
 
 <h3 id="api-errors">Errors, the global filter, and the validation pipe</h3>
@@ -307,9 +333,10 @@
 <tr><td><code>UnauthorizedError(msg)</code></td><td>UNAUTHORIZED</td><td>401</td><td>Missing/invalid/expired API key or session</td></tr>
 <tr><td><code>InvalidCredentialsError()</code></td><td>INVALID_CREDENTIALS</td><td>401</td><td>Login failure — message is always the same generic text</td></tr>
 <tr><td><code>ForbiddenError(msg)</code></td><td>FORBIDDEN</td><td>403</td><td>Ownership mismatch (project you don't own)</td></tr>
-<tr><td><code>DuplicateError(msg)</code></td><td>DUPLICATE</td><td>409</td><td>Email already registered, template name collision</td></tr>
+<tr><td><code>DuplicateError(msg)</code></td><td>DUPLICATE</td><td>409</td><td>Email already registered, template name collision — ⚠️ since 2026-11-22 also the answer when the DB unique index refuses a concurrent duplicate (<code>P2002</code>), instead of a 500</td></tr>
 <tr><td><code>ConflictError(msg)</code></td><td>CONFLICT</td><td>409</td><td>Deleting a template still in use</td></tr>
 <tr><td><code>UnprocessableError(msg)</code></td><td>UNPROCESSABLE</td><td>422</td><td>Referenced template doesn't exist at send time</td></tr>
+<tr><td><code>BreachedPasswordError()</code></td><td>PASSWORD_BREACHED</td><td>422</td><td>⚠️ added 2026-12-10 — signup password found in HaveIBeenPwned</td></tr>
 <tr><td><code>RateLimitError(msg)</code></td><td>RATE_LIMITED</td><td>429</td><td>Every rate-limit guard</td></tr>
 </table>
 <p><code>AppException extends HttpException</code>, and the constructor does <code>super({error:{code,message}}, status)</code> — meaning the final JSON body is baked into the exception <em>at construction time</em>, not computed later by the filter.</p>
@@ -318,13 +345,13 @@
 
 <div class="box gotcha">
 <span class="tag">Fragile spot</span>
-<p><code>ProviderFactory.getProvider()</code> throws a <strong>plain <code>Error</code></strong>, not an <code>AppException</code> subclass — a direct deviation from <code>coding.md</code>'s "never throw plain Error from services" rule. It matters here specifically because that plain throw is what fires when a project's channel list references <code>push</code>/<code>sms</code>, which have no registered provider — see the "stuck at SENDING forever" bug in <a href="#gotchas">§10</a>.</p>
+<p><code>ProviderFactory.getProvider()</code> throws a <strong>plain <code>Error</code></strong>, not an <code>AppException</code> subclass — a direct deviation from <code>coding.md</code>'s "never throw plain Error from services" rule. It matters here specifically because that plain throw is what fires when a project's channel list references <code>push</code>/<code>sms</code>, which have no registered provider — see the "stuck at SENDING forever" bug in <a href="#gotchas">§12</a>.</p>
 </div>
 
 <hr class="sep" id="api-guards">
 <h2>2. apps/api — Auth &amp; Guards</h2>
 
-<p>Five guards, one shared module. Read them in this order — each builds on the last:</p>
+<p>Three auth guards, five rate-limit guards (⚠️ was three before 2026-11-01), one shared module. Read them in this order — each builds on the last:</p>
 
 <h3 id="guard-apikey">ApiKeyGuard</h3>
 <div class="filecard"><span class="path">common/guards/api-key.guard.ts</span><div class="purpose">Authenticates the programmatic API — resolves and caches which <code>Project</code> a raw key belongs to.</div></div>
@@ -344,8 +371,8 @@ request.project = record.project
 </div></details>
 
 <div class="box gotcha">
-<span class="tag">Real security-relevant staleness window</span>
-<p>Because the resolved project is cached for 5 minutes <em>keyed only by hash</em>, and <code>revokedAt</code> is only checked on a cache <strong>miss</strong>, a key revoked at 12:00:00 that was last resolved (and cached) at 11:59:00 will keep authenticating successfully until roughly 12:04:00 — the revocation doesn't take effect until the cache entry naturally expires. This is structurally identical to the preferences cache staleness tradeoff (§4), but that one is a UX nuisance; this one is an actual access-control gap worth naming explicitly if asked "what would you change about this system."</p>
+<span class="tag">Was: a 5-minute revocation blind spot — ✅ fixed 2026-12-10</span>
+<p>Because the resolved project is cached for 5 minutes <em>keyed only by hash</em>, and <code>revokedAt</code> is only checked on a cache <strong>miss</strong>, a key revoked at 12:00:00 that was cached at 11:59:00 used to keep authenticating until roughly 12:04:00. The guard itself is unchanged; the fix is on the write side: <code>ProjectsService.revokeApiKey()</code> now reads the key's <code>keyHash</code> first, sets <code>revokedAt</code>, then <code>cache.del(`auth:apikey:${keyHash}`)</code>, so a revoked key fails on the very next request. Interview point: fixing a cache-staleness bug at the <em>invalidation</em> site rather than shortening the TTL keeps the hot path (one Redis read per API call) untouched. Still true: a cache hit skips the <code>lastUsedAt</code> update, so that field is approximate.</p>
 </div>
 
 <h3 id="guard-session">SessionGuard</h3>
@@ -396,34 +423,89 @@ request.project = project
 </div>
 
 <h3 id="guard-ratelimit">Rate-limit guards</h3>
-<div class="filecard"><span class="path">common/guards/rate-limit.guard.ts</span><div class="purpose">100 req/min per project.</div></div>
-<div class="filecard"><span class="path">common/guards/ip-rate-limit.guard.ts</span><div class="purpose">10 req/15min per IP — for routes with no project/session yet (signup).</div></div>
-<div class="filecard"><span class="path">common/guards/auth-rate-limit.guard.ts</span><div class="purpose">10 <em>failed</em> logins/15min per IP — checks a counter it doesn't itself increment.</div></div>
+<p>⚠️ Rewritten twice since 2026-10-30: made atomic on 2026-11-22 (Lua <code>INCR</code> + <code>PEXPIRE</code>), then made genuinely sliding on 2026-12-11 (Lua over a sorted set). All five now share one helper, <code>common/redis/sliding-window.ts</code>, on the raw ioredis client. Limits and 429 responses never changed.</p>
+<div class="filecard"><span class="path">common/guards/rate-limit.guard.ts</span><div class="purpose">100 requests per project in any 60s. Key <code>ratelimit:global:{projectId}</code>.</div></div>
+<div class="filecard"><span class="path">common/guards/ip-rate-limit.guard.ts</span><div class="purpose">10 per IP in any 15 min — for routes with no project/session yet (signup). Key <code>ratelimit:ip:{ip}</code>.</div></div>
+<div class="filecard"><span class="path">common/guards/auth-rate-limit.guard.ts</span><div class="purpose">The login lockout: 10 attempts per IP since the last success, sliding 15 min. Key <code>authfail:{ip}</code>. ⚠️ 2026-11-22: counts the attempt <em>before</em> the password check (it used to only read a counter the service incremented on failure).</div></div>
+<div class="filecard"><span class="path">common/guards/email-rate-limit.guard.ts</span><div class="purpose">⚠️ added 2026-11-01. 10 per email address in any 15 min, regardless of source IP, on signup <em>and</em> login. Key <code>ratelimit:email:{email}</code> (trimmed, lower-cased).</div></div>
+<div class="filecard"><span class="path">common/guards/route-ip-rate-limit.guard.ts</span><div class="purpose">⚠️ added 2026-12-10 (replacing a one-off status limiter). Applied with <code>@RouteIpRateLimit({ route, maxRequests, windowMs })</code>; the route name is in the key, <code>ratelimit:ip:{route}:{ip}</code>, so one route never spends another's budget. Used on <code>GET /v1/auth/google</code> (30 / 15 min) and <code>GET /v1/status</code> (60 / min). Applied without the decorator it throws — fails closed.</div></div>
 
-<details><summary>LLD — the counting algorithm (same shape, three places)</summary><div class="inner">
-<pre><code>windowStart = Math.floor(Date.now() / WINDOW_MS)
-key = `ratelimit:{scope}:{id}:${windowStart}`
-current = cache.get(key) ?? 0
-if (current &gt;= MAX) throw RateLimitError()
-cache.set(key, current + 1, WINDOW_MS)
+<details><summary>LLD — the sliding-window log (one Lua script, <code>admitInSlidingWindow</code>)</summary><div class="inner">
+<pre><code>-- KEYS[1] = the limiter's key; ARGV = now, window, limit, member, countRejected
+ZREMRANGEBYSCORE key -inf (now - window)      -- forget requests older than the window
+admitted = ZCARD key &lt; limit                  -- count what's left
+if admitted or countRejected then
+  ZADD key now member                         -- member = "{nowMs}:{8 random bytes hex}"
+  if not admitted then
+    ZREMRANGEBYRANK key 0 -(limit+1)          -- keep only the newest `limit` entries
+  end
+  PEXPIRE key window                          -- key vanishes one window after the last write
+end
+return admitted
 </code></pre>
-<p><code>AuthRateLimitGuard</code> is shaped differently on purpose: it only <em>checks</em> <code>authfail:{ip}</code>, never increments it — <code>AuthService.login()</code> itself increments on a wrong password and clears the counter entirely on a correct one. This lets the guard stay a pure precondition check while the service owns the semantics of what counts as "a failure."</p>
+<ul>
+<li><strong>Why Lua:</strong> Redis runs a script as one indivisible step, so two parallel requests (in one process or across instances) can't both see <code>limit - 1</code> and both get in.</li>
+<li><strong>Why a random suffix on the member:</strong> two requests in the same millisecond would otherwise be the same sorted-set member and <code>ZADD</code> would merge them into one.</li>
+<li><strong>Refused requests are not recorded</strong> by default, so the limit means exactly "at most N admitted in any window-length span".</li>
+<li><strong><code>countRejected</code> (login lockout only):</strong> refused attempts <em>are</em> recorded, so an IP that keeps guessing stays locked out instead of getting 10 fresh guesses every 15 minutes; the trim to the newest <code>limit</code> entries stops a flood from growing the set.</li>
+<li><strong>Clock:</strong> time comes from the API process, not Redis. With several instances, clock skew of <em>s</em> ms shifts a window edge by up to <em>s</em> ms — nothing worse.</li>
+<li><strong>Lockout reset:</strong> a successful login does <code>redis.del(authfail:{ip})</code> in <code>AuthService.login()</code>, so the count is "attempts since the last success". Side effect noted in the decision log: a login that fails DTO validation now counts too, because guards run before the pipe.</li>
+</ul>
+<p>Tests: unit tests drive the guards through an in-memory fake with the script's semantics (<code>test-support/fake-sliding-window-redis.ts</code> — boundary straddles, lockout persistence, the bounded set); e2e runs the real script against real Redis with synthetic timestamps.</p>
 </div></details>
 
 <div class="box gotcha">
-<span class="tag">Naming vs reality</span>
-<p>Both comments and the architecture docs call these "sliding window" limiters. They are not — <code>Math.floor(Date.now()/WINDOW_MS)</code> is a classic <strong>fixed window</strong> counter, which allows up to 2× the stated burst right at a window boundary (99 requests at 11:59:59, 99 more at 12:00:01). Worth knowing the difference and being able to name it correctly if pressed — a true sliding window would need a sorted-set-of-timestamps approach (Redis <code>ZADD</code>/<code>ZREMRANGEBYSCORE</code>), which is more expensive and wasn't judged necessary here.</p>
+<span class="tag">Was: "sliding window" in name only — ✅ fixed 2026-12-11</span>
+<p>Until December the comments and docs called these sliding-window limiters, but the code was <code>key = ratelimit:...:${Math.floor(Date.now()/WINDOW_MS)}</code> — a <strong>fixed window</strong>, which lets up to 2× the limit through a burst that straddles a boundary (99 at 11:59:59, 99 more at 12:00:01). It is now the real thing: a sorted set of admitted-request timestamps, so <em>any</em> window-length span holds at most the limit. The cost is memory proportional to the limit per key (≤100 members for the project limiter) instead of one integer — trivial at these limits. Keys lost their window suffix; old fixed-window keys simply expired.</p>
+</div>
+
+<h3 id="races">The seven races: "a check isn't a lock" (fixed 2026-11-22)</h3>
+<p>Seven paths read shared state, decided, and wrote back in a <em>separate</em> step. Each was correct only while requests arrived one at a time.</p>
+<table>
+<tr><th>#</th><th>Path</th><th>Old shape</th><th>Fix</th></tr>
+<tr><td>1</td><td>Dedup — <code>NotificationsService.send</code></td><td>GET Redis key → <code>create</code> row → SET key. Two identical sends both miss; second <code>create</code> hits <code>@@unique([projectId, idempotencyKey])</code>; nothing caught <code>P2002</code> → 500</td><td>The unique index <em>is</em> the lock: catch <code>P2002</code>, look up the row by <code>(projectId, idempotencyKey)</code>, return it as <code>duplicate: true</code>, refill the cache. Only the request whose insert succeeded enqueues</td></tr>
+<tr><td>2</td><td><code>RateLimitGuard</code> (100/min/project)</td><td rowspan="3"><code>get</code> count → compare → <code>set</code> count + 1 via <code>cache-manager</code>. Overlapping requests read the same count; updates lost</td><td rowspan="3">One Lua script on raw ioredis — first <code>INCR</code> + <code>PEXPIRE</code> (increment, then compare; <code>INCR</code> hands every caller a distinct number), later the sorted-set script above</td></tr>
+<tr><td>3</td><td><code>IpRateLimitGuard</code> (10/15 min/IP)</td></tr>
+<tr><td>4</td><td><code>EmailRateLimitGuard</code> (10/15 min/email)</td></tr>
+<tr><td>5</td><td>Login lockout — <code>AuthRateLimitGuard</code> + <code>AuthService.login</code></td><td>Guard only <em>read</em> <code>authfail:{ip}</code>; the service incremented after the password check failed. A parallel burst all read 9 and all got through</td><td>Guard reserves the attempt atomically <em>before</em> the password check; success deletes the key</td></tr>
+<tr><td>6</td><td>Signup — <code>AuthService.signup</code></td><td><code>findUnique</code> by email → <code>create</code>; concurrent duplicates got 500</td><td rowspan="2">Catch <code>P2002</code> and throw the same <code>409 DuplicateError</code> the pre-check would have</td></tr>
+<tr><td>7</td><td>Template create — <code>TemplatesService</code></td><td><code>findUnique</code> by <code>(projectId, name)</code> → <code>create</code>; concurrent duplicates got 500</td></tr>
+</table>
+<p><strong>Measured before/after</strong> with new e2e tests that fire real parallel HTTP requests at real Postgres + Redis: 14/20 identical sends got 500 → all 202 with one row; 9/10 identical template creates got 500 → one 201 + nine 409; 120/120 passed a 100/min limit → 100 admitted / 20 refused; 15/15 parallel wrong logins reached the password check against a lockout of 10 → 10 / 5. All five tests fail on the old code and pass on the new.</p>
+<p>The helper is <code>common/prisma-errors.ts</code>'s <code>isUniqueViolation(err)</code> — it checks <code>err.code === 'P2002'</code> rather than <code>instanceof PrismaClientKnownRequestError</code>, so it still works where the database package is mocked in unit tests.</p>
+
+<div class="box why">
+<span class="tag">Why the unique index and not a Redis <code>SET NX</code> reservation for dedup</span>
+<p>A reservation would be a <em>second</em> lock that could disagree with the database — e.g. a reservation left behind by a crash would block a key that has no row. The index already exists, is permanent, and is transactional with the insert; the Redis entry stays purely as a fast path that saves a DB round trip on the common replay. The same catch also fixed the slower version of the bug: a key replayed after its 24h Redis entry expired used to 500 <em>forever</em> (the MCP adapter had worked around it — <a href="#mcp-idempotency">§9.4</a>).</p>
+</div>
+
+<div class="box gotcha">
+<span class="tag">Why months of tests never saw any of this</span>
+<ol>
+<li><strong>Node hid the cheap version.</strong> One process runs one callback at a time, so a race needs two requests to interleave at an <code>await</code> — rare under light, mostly sequential traffic.</li>
+<li><strong>Every test was sequential.</strong> Unit tests mocked the cache and asserted call arguments ("<code>set</code> was called with 43"), which <em>describes</em> the read-then-write rather than testing it. The e2e suite sent one request at a time.</li>
+<li><strong>The fast path looked like the guard.</strong> "Check Redis, then insert" reads like dedup is handled; the index that really enforced it had no error handling because it was never meant to fire.</li>
+<li><strong>Found and recorded, not fixed.</strong> The 24h case was reproduced on 2026-10-27 and worked around in MCP; the races were flagged again in a later audit; each time written down and left.</li>
+<li><strong>More than one API instance makes these routine</strong> — true parallelism, not a lucky interleaving. Fixed in the store itself, so it holds for any number of instances.</li>
+</ol>
+<p><strong>Rule going forward:</strong> a read followed by a write to shared state is a lock only if the store does both in one operation (a unique index, <code>INCR</code>, a conditional update, a transaction). Every new guard or create path gets a <em>parallel</em> e2e test.</p>
+</div>
+
+<div class="box gotcha">
+<span class="tag">Still open (from the same decision-log entry)</span>
+<p>A send whose row was created but whose <em>enqueue</em> then failed still answers <code>duplicate: true</code> to a retry, so that notification is never queued. Closing it needs a status-aware retry or an outbox.</p>
 </div>
 
 <h3 id="module-auth">modules/auth/</h3>
 <div class="filecard"><span class="path">auth.controller.ts</span><div class="purpose">Seven public/session routes: signup, login, logout, me, switch-project, plus the Google OAuth pair (⚠️ added 2026-08-30) — google, google/callback.</div></div>
-<div class="filecard"><span class="path">auth.service.ts</span><div class="purpose">bcrypt hashing, session creation/destruction, login-failure counting, active-project switching, the Google token/userinfo exchange.</div></div>
+<div class="filecard"><span class="path">auth.service.ts</span><div class="purpose">bcrypt hashing, session creation/destruction, clearing the lockout on success, active-project switching, the Google token/userinfo exchange.</div></div>
+<div class="filecard"><span class="path">pwned-password.service.ts</span><div class="purpose">⚠️ added 2026-12-10. Breached-password check at signup via HaveIBeenPwned's k-anonymity range API.</div></div>
 
 <table>
 <tr><th>Route</th><th>Guard</th><th>What it does</th></tr>
-<tr><td><span class="pill post">POST</span><code>/v1/auth/signup</code></td><td><code>IpRateLimitGuard</code></td><td>409 if email taken; else <code>bcrypt.hash(password, 12)</code>, creates <code>User</code>, starts a session, sets the cookie.</td></tr>
-<tr><td><span class="pill post">POST</span><code>/v1/auth/login</code></td><td><code>AuthRateLimitGuard</code></td><td>Look up by email, <code>bcrypt.compare</code>. Wrong → increment <code>authfail:{ip}</code>, throw <code>InvalidCredentialsError</code> (identical message whether the email or password was wrong). Right → clear the counter, start a session.</td></tr>
-<tr><td><span class="pill get">GET</span><code>/v1/auth/google</code></td><td>none</td><td>⚠️ added 2026-08-30. Mints a one-time CSRF <code>state</code> token in Redis (<code>oauth:google:state:{state}</code>, 10-min TTL), redirects to Google's consent screen. Deliberately unguarded by any rate limiter — an earlier attempt at <code>IpRateLimitGuard</code> here shared signup's own rate-limit budget and broke signup's e2e tests, since the guard's Redis key isn't scoped per-route (see the gotcha box below). If <code>GOOGLE_CLIENT_ID</code> isn't configured, redirects to <code>/login?error=google_not_configured</code> instead of erroring.</td></tr>
+<tr><td><span class="pill post">POST</span><code>/v1/auth/signup</code></td><td><code>IpRateLimitGuard</code> + <code>EmailRateLimitGuard</code> (⚠️ 2026-11-01)</td><td>409 if email taken → ⚠️ 2026-12-10: <code>422 PASSWORD_BREACHED</code> if the password is in HaveIBeenPwned → <code>bcrypt.hash(password, 12)</code>, creates <code>User</code>, starts a session, sets the cookie. ⚠️ 2026-11-22: a concurrent signup that loses the race on the email unique index gets the same 409, not a 500.</td></tr>
+<tr><td><span class="pill post">POST</span><code>/v1/auth/login</code></td><td><code>AuthRateLimitGuard</code> + <code>EmailRateLimitGuard</code> (⚠️ 2026-11-01)</td><td>⚠️ 2026-11-22: the guard has <em>already counted</em> this attempt against <code>authfail:{ip}</code> before the service runs. Look up by email, <code>bcrypt.compare</code>. Wrong → throw <code>InvalidCredentialsError</code> (identical message whether the email or password was wrong; no extra bookkeeping). Right → <code>del authfail:{ip}</code>, start a session. Net limits: 10 attempts per IP since the last success, and 10 per email address in any 15 minutes (every admitted attempt counts, success or failure).</td></tr>
+<tr><td><span class="pill get">GET</span><code>/v1/auth/google</code></td><td><code>@RouteIpRateLimit</code> 30 / 15 min (⚠️ 2026-12-10)</td><td>⚠️ added 2026-08-30. Mints a one-time CSRF <code>state</code> token in Redis (<code>oauth:google:state:{state}</code>, 10-min TTL), redirects to Google's consent screen. Was unguarded until 2026-12-10: an earlier attempt at <code>IpRateLimitGuard</code> here shared signup's budget (its key, <code>ratelimit:ip:{ip}</code>, has no route in it) and broke signup's e2e tests. The fix was a new guard whose key includes the route name (<code>ratelimit:ip:google:{ip}</code>), so it can never spend signup's budget. If <code>GOOGLE_CLIENT_ID</code> isn't configured, redirects to <code>/login?error=google_not_configured</code> instead of erroring.</td></tr>
 <tr><td><span class="pill get">GET</span><code>/v1/auth/google/callback</code></td><td>none</td><td>⚠️ added 2026-08-30. Verifies the <code>state</code>, exchanges <code>code</code> for a token via a plain <code>fetch</code> (no OAuth library), fetches the Google profile, auto-links to an existing account by email or creates one (a deliberately-invalid <code>passwordHash</code> placeholder). Success → redirects to <code>/notifications</code> (⚠️ 2026-08-31 — was the bare dashboard root until this date, see the gotcha box below); any failure → <code>/login?error=...</code>.</td></tr>
 <tr><td><span class="pill post">POST</span><code>/v1/auth/logout</code></td><td><code>SessionGuard</code></td><td>Deletes the Redis <code>session:{token}</code> key, clears the cookie. 204.</td></tr>
 <tr><td><span class="pill get">GET</span><code>/v1/auth/me</code></td><td><code>SessionGuard</code></td><td>Returns <code>{user, project, projects}</code> in one round trip — <code>projects</code> is every project the user owns, <code>project</code> is whichever is currently <em>active</em> for this session (defaults to first-created until switched), or <code>null</code> if the user owns none. This is the dashboard's entire bootstrap call.</td></tr>
@@ -445,6 +527,16 @@ cache.set(key, current + 1, WINDOW_MS)
 <p>API keys are machine-generated, high-entropy random strings — brute-forcing one is infeasible regardless of hash speed, so a fast unsalted hash is fine (and desirable, since it's checked on <em>every single API request</em>). Passwords are human-chosen and comparatively low-entropy; a fast hash makes offline brute-force/dictionary attacks against a leaked hash table cheap. bcrypt's deliberate slowness (cost factor 12 ≈ tunable work factor) and built-in salt are exactly the properties passwords need and API keys don't — reusing SHA-256 for passwords would have been a real security mistake, which is why <code>security/guidelines.md</code> calls it out explicitly.</p>
 </div>
 
+<div class="box why">
+<span class="tag">The breached-password check, and why it fails open (⚠️ added 2026-12-10)</span>
+<p><code>PwnedPasswordService</code> SHA-1s the password and sends only the <strong>first 5 hex characters</strong> to <code>api.pwnedpasswords.com/range/</code> with <code>Add-Padding: true</code> (the response is padded with zero-count decoys so its size leaks nothing); the suffix is matched locally. The password and full hash never leave the server. It runs <em>after</em> the duplicate-email check, so a taken email answers exactly as before. It <strong>fails open</strong>: a non-2xx, network error or 2-second timeout lets the signup through and logs a warning naming the cause (never the password or hash) — a third-party outage must not block signups. Tests stub <code>fetch</code>; e2e overrides the provider, so no test calls the real API.</p>
+</div>
+
+<div class="box gotcha">
+<span class="tag">Email enumeration: only partly addressed, on purpose</span>
+<p>Signup still answers "email taken" with a 409, so it distinguishes taken from free addresses. <code>EmailRateLimitGuard</code> slows repeated probing of <em>one</em> address and stops distributed credential-stuffing against one account (a residential-proxy pool can't spread the cost across IPs), but building a list costs one request per address, which no per-address limit catches. The real fix — signup that answers identically either way — conflicts with signup logging you straight in, so it's a product decision, left open and documented rather than hidden behind a guard that looks like a fix.</p>
+</div>
+
 <div class="box interview">
 <span class="tag">Interview angle: why hand-rolled sessions instead of a library like Better Auth</span>
 <p>The original Phase 0 design named Better Auth. The actual build went hand-rolled Redis sessions instead — a good "trade-off judgment" story: every other auth primitive in this codebase (API-key hashing, rate limiting) is already a small hand-rolled guard backed by the same Redis; introducing an unfamiliar framework's own adapter/session-table conventions this late, for one feature, was judged more integration risk than the convenience was worth. The honest cost: no built-in email verification or forgot-password flow — both explicitly logged as known, deliberate gaps rather than oversights.</p>
@@ -460,10 +552,10 @@ cache.set(key, current + 1, WINDOW_MS)
 
 <table>
 <tr><th>Route</th><th>Guard</th><th>Notes</th></tr>
-<tr><td><span class="pill post">POST</span><code>/v1/projects</code></td><td><code>SessionGuard</code></td><td>dto is <code>{name}</code> only — owner comes from <code>request.user</code>. <strong>Was fully public/anonymous until this feature</strong> — <code>ownerEmail</code>-in-body bootstrap is gone.</td></tr>
+<tr><td><span class="pill post">POST</span><code>/v1/projects</code></td><td><code>SessionGuard</code></td><td>dto is <code>{name}</code> only — owner comes from <code>request.user</code>. <strong>Was fully public/anonymous until this feature</strong> — <code>ownerEmail</code>-in-body bootstrap is gone. Every project is created with <code>mode: 'test'</code> and <code>defaultChannels: ['inapp']</code>, plus a first <code>nfy_test_</code> key; no endpoint changes either value.</td></tr>
 <tr><td><span class="pill get">GET</span><code>/v1/projects/me</code></td><td><code>ApiKeyGuard</code></td><td>The one deliberate holdout — lets a backend integration ask "which project is my key for" with no human login involved. Kept for the SDK.</td></tr>
 <tr><td><span class="pill patch">PATCH</span><code>/v1/projects/:id</code></td><td><code>SessionGuard</code></td><td>Rename. Ownership now checked as <code>project.ownerId === user.id</code> (fetch-then-compare), not "any valid key for that project."</td></tr>
-<tr><td>API-key CRUD trio</td><td><code>SessionGuard</code></td><td>List/create/revoke — same ownership check.</td></tr>
+<tr><td>API-key CRUD trio</td><td><code>SessionGuard</code></td><td>List/create/revoke — same ownership check. ⚠️ 2026-12-10: revoke also deletes <code>auth:apikey:{keyHash}</code> from the cache, so revocation is instant (see <a href="#guard-apikey">ApiKeyGuard</a>).</td></tr>
 </table>
 
 <details><summary>LLD — API-key issuance format</summary><div class="inner">
@@ -476,6 +568,11 @@ return { key: rawKey, ... }                            // <-- the ONLY time the 
 </code></pre>
 <p>Revocation is <code>revokedAt = now</code>, never a row delete — the row (and its <code>keyPrefix</code>/<code>lastUsedAt</code> history) stays visible in the dashboard forever, matching Stripe's "revoked keys stay listed" convention.</p>
 </div></details>
+
+<div class="box why">
+<span class="tag">Test mode is now real, not a label (⚠️ 2026-11-01)</span>
+<p>Until November, <code>'test'</code> was purely cosmetic — a prefix on the API key — while the send pipeline treated test and live identically. Since every project is created in test mode, that made a free, unverified signup into a working spam relay on this project's own Resend account and sender domain. Now <code>SendPayload</code> carries <code>projectMode</code> (the worker already had the project loaded — no extra query), and <code>EmailProvider</code> returns <code>{ messageId: 'test_{notificationId}', sandboxed: true }</code> for a test project instead of calling Resend. <strong>Validation still runs first</strong> (subject/html present, <code>data.email</code> present), so a payload that passes in test won't surprise the caller in live — suppressing the send must not double as a way to skip validation. In-app is untouched: it reaches nobody external. This is also why the shared demo account (<code>demo@example.com</code> / <code>notifyre-demo</code>, seeded by <code>scripts/seed-demo.mjs</code> through the API) can be public: its project is test-mode, so nothing it sends reaches an inbox.</p>
+</div>
 
 <div class="box interview">
 <span class="tag">Interview angle: the breaking change, made on purpose</span>
@@ -491,12 +588,12 @@ return { key: rawKey, ... }                            // <-- the ONLY time the 
 <div class="filecard"><span class="path">notifications.service.ts</span><div class="purpose">Dedup, scheduling math, row creation, job enqueue — every decision that has to happen before a worker ever sees the job.</div></div>
 <div class="filecard"><span class="path">dto/send-notification.dto.ts</span><div class="purpose">The validation boundary — <code>userId</code>, <code>type</code>, <code>idempotencyKey</code> required; <code>data</code> is free-form JSON; <code>channels</code>/<code>scheduledAt</code> optional.</div></div>
 
-<details><summary>LLD — <code>NotificationsService.send()</code>, exact step order</summary><div class="inner">
-<pre><code>// 1. Dedup fast-path
+<details><summary>LLD — <code>NotificationsService.send()</code>, exact step order (⚠️ updated 2026-11-22)</summary><div class="inner">
+<pre><code>// 1. Dedup fast path — saves a DB round trip, is NOT what makes dedup correct
 dedupKey = `nfy:dedup:${projectId}:${idempotencyKey}`
-if (cache.get(dedupKey)) {
+if (cachedId = cache.get(dedupKey)) {
   existing = prisma.notification.findUnique(cachedId)
-  if (existing) return { ...existing, duplicate: true }   // no new row, no new job
+  if (existing) return toDuplicateResponse(existing)      // duplicate: true, no new row, no new job
 }
 
 // 2. Template existence check (project-scoped — IDOR-safe)
@@ -509,8 +606,16 @@ if (dto.templateId) {
 scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : null
 delayMs = scheduledAt ? Math.max(0, scheduledAt.getTime() - Date.now()) : 0   // past timestamp → 0 → immediate
 
-// 4. Persist
-notification = prisma.notification.create({ status: 'QUEUED', channelsResolved: dto.channels ?? project.defaultChannels, scheduledAt })
+// 4. Persist — the unique index (projectId, idempotencyKey) is the real guard
+try {
+  notification = prisma.notification.create({ status: 'QUEUED', channelsResolved: dto.channels ?? project.defaultChannels, scheduledAt })
+} catch (err) {
+  if (!isUniqueViolation(err)) throw err                  // P2002 only
+  // a concurrent identical send won, or the 24h cache entry expired
+  original = prisma.notification.findUnique({ projectId_idempotencyKey: {...} })
+  cache.set(dedupKey, original.id, 24h)                   // refill the fast path
+  return toDuplicateResponse(original)                    // NO enqueue — only the winner enqueues
+}
 
 // 5. Cache the dedup key AFTER the row exists
 cache.set(dedupKey, notification.id, 24h)
@@ -524,11 +629,12 @@ notificationQueue.add('send-notification', payload, {
   delay: delayMs,
 })
 </code></pre>
+<p>⚠️ 2026-12-10: <code>GET /v1/notifications</code> now validates its query with <code>ListNotificationsDto</code> (every field a string, <code>limit</code> an integer ≥ 1, <code>cursor</code> ISO 8601). Before, a param Express parses into an array or object (<code>?status[x]=y</code>, <code>?type=a&amp;type=b</code>) reached Prisma in a shape it didn't expect and surfaced as a 500; now it's a <code>400 VALIDATION_ERROR</code>. Limits above 100 are still clamped by the service.</p>
 </div></details>
 
 <div class="box gotcha">
-<span class="tag">A real race window</span>
-<p>The dedup cache is set <em>after</em> the DB row is created (step 5, after step 4) — so two near-simultaneous requests with the same <code>idempotencyKey</code> can both miss the cache in step 1 and both attempt <code>prisma.notification.create()</code>. The schema's <code>@@unique([projectId, idempotencyKey])</code> constraint is the <em>actual</em> source of truth for idempotency — the Redis cache is purely a fast-path optimization to avoid a DB round trip on the common case. But the second <code>create()</code>'s unique-constraint violation is <strong>not caught</strong> anywhere in this function — it propagates as a raw Prisma error, hits <code>AllExceptionsFilter</code>'s generic branch, and the caller gets a <code>500 INTERNAL_ERROR</code> instead of a clean <code>duplicate: true</code> response. Narrow window, but real — a good "what would you fix" interview answer (wrap the create in a try/catch for the specific Prisma unique-violation error code and fall back to the dedup response).</p>
+<span class="tag">Was: a real race window — ✅ fixed 2026-11-22</span>
+<p>Two near-simultaneous requests with the same <code>idempotencyKey</code> could both miss the cache in step 1 and both call <code>create()</code>; the schema's <code>@@unique([projectId, idempotencyKey])</code> refused the second, but nothing caught the Prisma <code>P2002</code>, so the caller got <code>500 INTERNAL_ERROR</code> instead of <code>duplicate: true</code> (measured: 14 of 20 parallel identical sends). The same 500 hit, <em>permanently</em>, any key replayed after its 24h cache entry expired. Step 4's catch fixes both. The interview-worthy detail is the last line: only the request whose insert succeeded enqueues, so a key can never be delivered twice. Full list of the seven races: <a href="#races">§2</a>.</p>
 </div>
 
 <div class="box why">
@@ -646,13 +752,50 @@ deliveryService.resolveNotificationStatus(id)
 </div>
 
 <h3 id="module-digest">modules/digest/ + workers/digest.worker.ts</h3>
-<div class="filecard"><span class="path">digest-scheduler.service.ts</span><div class="purpose">A periodic tick that finds unprocessed digest items and fans them into per-group jobs.</div></div>
-<div class="filecard"><span class="path">workers/digest.worker.ts</span><div class="purpose">Consumes one group, builds a generic summary, re-enters the main pipeline with a bypass flag.</div></div>
+<div class="filecard"><span class="path">digest-scheduler.service.ts</span><div class="purpose">⚠️ Rewritten 2026-11-15. Schedules one delayed <code>PROCESS_DIGEST</code> job per (group, window) when a digest item is written, plus a one-off sweep at boot. Used to be an <code>@Interval</code> that polled Postgres every 300s.</div></div>
+<div class="filecard"><span class="path">workers/digest.worker.ts</span><div class="purpose">Consumes one group, builds a generic summary, re-enters the main pipeline with a bypass flag. (Unchanged.)</div></div>
 
-<details><summary>LLD</summary><div class="inner">
-<p><strong>Scheduler</strong> (<code>@Interval(DIGEST_INTERVAL_MS)</code>, default 300s): <code>prisma.pendingDigestItem.groupBy({by: ['projectId','userId','notificationType','channel'], where: {processedAt: null}})</code> — this exact 4-tuple is the batching key: same user + same notification type + same channel = one digest, but the <em>same type across two channels</em> becomes two separate summaries (a user digesting both email and in-app for <code>order.shipped</code> gets two summary notifications, since each channel needs differently-shaped content — email needs subject/html, in-app needs title/body). For each group, enqueues one <code>PROCESS_DIGEST</code> job onto the <code>digest</code> queue.</p>
-<p><strong>Worker</strong>: re-fetches (not trusts the job payload for) the current unprocessed items in that exact group — so anything that arrived <em>after</em> the scheduler's tick but before this job ran still gets swept into the same batch. Builds a generic, template-less summary (<code>"3 new order.shipped updates"</code> + a one-line aggregate body). Creates a brand-new <code>Notification</code> row with a synthetic, always-unique <code>idempotencyKey</code> (<code>digest:{...}:{Date.now()}</code>) and enqueues it onto the <strong>main notification queue</strong> with <code>channelsOverride: [channel]</code> — then marks every batched <code>PendingDigestItem</code> row <code>processedAt: now</code>.</p>
+<details><summary>LLD (event-scheduled, since 2026-11-15)</summary><div class="inner">
+<p><strong>Trigger</strong>: after <code>NotificationWorker</code>'s <code>pendingDigestItem.createMany()</code> commits, it calls <code>digestScheduler.schedule({projectId, userId, notificationType, channel})</code> once per digest channel. Scheduling <em>after</em> the rows commit means a job can never fire before its rows exist.</p>
+<pre><code>schedule(group, nowMs = Date.now()) {
+  windowIndex = Math.floor(nowMs / DIGEST_INTERVAL_MS)          // default 300s windows
+  windowEndMs = (windowIndex + 1) * DIGEST_INTERVAL_MS
+  digestQueue.add(PROCESS_DIGEST, group, {
+    jobId: `digest-${groupHash}-${windowIndex}`,                // deterministic
+    delay: windowEndMs - nowMs,                                  // fire at the window boundary
+    attempts: 3, backoff: { type: 'exponential', delay: 5000 },
+    removeOnComplete: { count: 1000 }, removeOnFail: { count: 5000 },
+  })
+}
+groupHash = sha256(JSON.stringify([projectId, userId, notificationType, channel])).hex.slice(0, 32)
+
+onApplicationBootstrap() {           // the boot sweep
+  try {
+    groups = prisma.pendingDigestItem.groupBy({ by: [projectId, userId, notificationType, channel], where: { processedAt: null } })
+    for (g of groups) schedule(g)
+  } catch (e) { logger.error(...) }  // logged, NOT rethrown — a DB that's down at boot must not stop the API
+}</code></pre>
+<ul>
+<li><strong>Why a deterministic job ID:</strong> BullMQ ignores an <code>add</code> whose job ID already exists, so many digest items for the same group in the same window collapse into one job. It also makes multiple API instances safe for free — a second instance's schedule is a no-op. (The old <code>@Interval</code> ticked per process and could double-process a batch.)</li>
+<li><strong>Why the window index is in the ID:</strong> with a per-group ID alone, an item arriving while that group's job is <em>running</em> would be dropped as a duplicate and orphaned. With the window in the ID it lands in the next window's job.</li>
+<li><strong>Why hash the group:</strong> BullMQ rejects <code>:</code> in custom job IDs, and <code>userId</code>/<code>notificationType</code> are caller-supplied strings.</li>
+<li><strong>Why the boot sweep:</strong> catches rows with no job behind them — leftovers from the old interval scheduler at deploy time, and any group whose digest job failed permanently.</li>
+<li><strong>Semantics unchanged:</strong> a summary still goes out at most one interval after the group's first deferred item. A delayed add also wakes an idle worker blocked in <code>BZPOPMIN</code> (the same marker mechanism as <a href="#inc-quota">§11.1</a>), so <code>drainDelay: 300</code> doesn't hold it back.</li>
+<li><strong>Verified</strong> locally with <code>DIGEST_INTERVAL_SECONDS=20</code>: three deferred sends at 16:46:21 UTC → one "3 new order.shipped updates" summary at 16:46:40, the window boundary. With Prisma query logging on: <strong>0 Postgres queries in 60s of idle</strong> (the old code made one every 20s at that setting).</li>
+</ul>
+<p><strong>Batching key</strong> (unchanged): the 4-tuple (project, user, type, channel). Same user + same type + same channel = one digest; the <em>same type across two channels</em> becomes two summaries, since email needs subject/html and in-app needs title/body.</p>
+<p><strong>Worker</strong> (unchanged): re-fetches (not trusts the job payload for) the current unprocessed items in that exact group — so anything that arrived after scheduling but before the job ran still gets swept into the same batch. Builds a generic, template-less summary (<code>"3 new order.shipped updates"</code> + a one-line aggregate body). Creates a brand-new <code>Notification</code> row with a synthetic, always-unique <code>idempotencyKey</code> (<code>digest:{...}:{Date.now()}</code>) and enqueues it onto the <strong>main notification queue</strong> with <code>channelsOverride: [channel]</code> — then marks every batched <code>PendingDigestItem</code> row <code>processedAt: now</code>.</p>
 </div></details>
+
+<div class="box why">
+<span class="tag">Why events instead of a timer (the Neon incident, §11.3)</span>
+<p>The old scheduler ran a <code>groupBy</code> against Postgres every 300s <em>whether or not anything was pending</em>. Neon's free plan suspends compute after 5 minutes with no queries — so a 300s timer kept the database awake permanently, and the free 100 CU-hours ran out by 2026-11-15. The lesson generalises: <strong>a poll for work is a fixed cost paid even when there is no work; scheduling from the event that creates the work costs nothing at idle.</strong> Same shape as the Upstash incident (<a href="#inc-quota">§11.1</a>), one layer down.</p>
+</div>
+
+<div class="box gotcha">
+<span class="tag">Trade-off accepted: a failed schedule can double-count one item</span>
+<p>If the Redis <code>add</code> in <code>schedule()</code> fails, the notification job fails and BullMQ retries it — which re-runs <code>createMany</code> and can write the digest item twice (one inflated count in the summary). That was preferred over swallowing the error and leaving an item with no job behind it until the next boot.</p>
+</div>
 
 <div class="box why">
 <span class="tag">Why <code>channelsOverride</code> is the anti-recursion mechanism</span>
@@ -661,13 +804,13 @@ deliveryService.resolveNotificationStatus(id)
 
 <div class="box gotcha">
 <span class="tag">A narrow at-least-once double-send risk</span>
-<p>The worker enqueues the new summary job <em>before</em> marking the batched items <code>processedAt</code> — not in one transaction (a BullMQ job-add can't participate in a Postgres transaction anyway; that would need a full outbox pattern). If the process crashes in that exact window, the next scheduler tick would find the same items still unprocessed and could produce a <em>second</em> summary notification for the same batch. Narrow, but a real, honest gap — good material for "how would you make this exactly-once" if asked.</p>
+<p>The worker enqueues the new summary job <em>before</em> marking the batched items <code>processedAt</code> — not in one transaction (a BullMQ job-add can't participate in a Postgres transaction anyway; that would need a full outbox pattern). If the process crashes in that exact window, the items are still unprocessed — a retry of the digest job (it has <code>attempts: 3</code>), the next window's job for that group, or the boot sweep would pick them up again and could produce a <em>second</em> summary notification for the same batch. (Still true after the 2026-11-15 rewrite; only the thing that re-finds the items changed.) Narrow, but a real, honest gap — good material for "how would you make this exactly-once" if asked.</p>
 </div>
 
 <h3 id="providers">providers/</h3>
-<div class="filecard"><span class="path">provider.interface.ts / provider.factory.ts</span><div class="purpose">One contract (<code>send(payload): Promise&lt;{messageId?}&gt;</code>), one lookup map by channel name.</div></div>
-<div class="filecard"><span class="path">email.provider.ts</span><div class="purpose">Resend adapter — template-or-raw content resolution, then allowlist HTML sanitization.</div></div>
-<div class="filecard"><span class="path">inapp.provider.ts</span><div class="purpose">Doesn't "send" anywhere external — publishes to Redis pub/sub for the WebSocket gateway to relay.</div></div>
+<div class="filecard"><span class="path">provider.interface.ts / provider.factory.ts</span><div class="purpose">One contract (<code>send(payload): Promise&lt;{messageId?, sandboxed?}&gt;</code>), one lookup map by channel name. <code>SendPayload</code> now also carries <code>projectId</code> and <code>projectMode</code>.</div></div>
+<div class="filecard"><span class="path">email.provider.ts</span><div class="purpose">Resend adapter — template-or-raw content resolution, then allowlist HTML sanitization. ⚠️ 2026-11-01: for a <code>projectMode: 'test'</code> project it validates, logs <code>[test mode] suppressed email</code>, and returns <code>{ sandboxed: true }</code> without calling Resend (see <a href="#module-projects">§2 projects</a>).</div></div>
+<div class="filecard"><span class="path">inapp.provider.ts</span><div class="purpose">Doesn't "send" anywhere external — publishes to Redis pub/sub (<code>notify:{projectId}:{userId}</code>, ⚠️ project-scoped since the 2026-12-27 merge) for the WebSocket gateway to relay.</div></div>
 <div class="filecard"><span class="path">template.renderer.ts</span><div class="purpose">Shared <code>{{variable}}</code> substitution + per-value HTML escaping, used by both providers.</div></div>
 
 <details><summary>LLD — the two-layer XSS defense for email HTML</summary><div class="inner">
@@ -684,15 +827,34 @@ deliveryService.resolveNotificationStatus(id)
 <p>"Why not just sanitize once, at storage time?" is a great question to be ready for. Answer: sanitizing at storage time would need to know the final rendering context up front, and a template's <code>{{variable}}</code> placeholders don't have real values until send time — sanitizing the placeholder text itself would either strip the placeholders (breaking rendering) or need to special-case them (fragile). Sanitizing at render time, after substitution, is the only point where the final, real HTML actually exists to be checked.</p>
 </div>
 
-<h3 id="gateway">websocket/notifications.gateway.ts</h3>
+<h3 id="gateway">websocket/notifications.gateway.ts + inapp-channel.ts</h3>
 <div class="filecard"><span class="path">notifications.gateway.ts</span><div class="purpose">Bridges Redis pub/sub to connected Socket.io clients; also handles the widget's read-receipt and preference-center events.</div></div>
+<div class="filecard"><span class="path">inapp-channel.ts</span><div class="purpose">⚠️ added with the 2026-11-17 fix (merged 2026-12-27). The one place the live channel and room names are built and parsed, so the publisher (<code>inapp.provider.ts</code>) and the gateway can't disagree.</div></div>
 
 <details><summary>LLD</summary><div class="inner">
-<p><strong>Startup</strong>: duplicates the injected ioredis connection (a subscribing connection can't also issue normal commands) and <code>psubscribe('notify:*')</code> — a <em>pattern</em> subscribe, matching every per-user channel <code>inapp.provider.ts</code> publishes to. On a matching message: strip the <code>notify:</code> prefix to get the <code>userId</code>, then <code>server.to(\`room:${userId}\`).emit('notification', event)</code>.</p>
-<p><strong>Connection auth</strong>: reads <code>socket.handshake.auth.token</code>, <code>jwtService.verify()</code> it — any failure (missing, tampered, expired) disconnects the socket before it ever joins a room, with the failure reason swallowed by a bare catch (a real observability gap — production widget-auth failures leave no server-side trace of <em>why</em>). On success, joins <code>room:{userId}</code> — the widget itself never joins its own room; it's entirely server-driven from a verified JWT claim.</p>
-<p><strong><code>mark_read</code></strong>: <code>prisma.notification.updateMany({ id, userId, projectId })</code> — <code>updateMany</code>, not <code>update</code>, specifically so a notification ID belonging to a different user just no-ops instead of throwing. The socket proves <em>who you are</em>, not that you own a specific notification ID you're claiming — this is the WebSocket-layer equivalent of the REST layer's project-scoped <code>findFirst</code> IDOR guard.</p>
-<p><strong><code>set_preferences</code></strong>: hand-rolled sanitization (<code>sanitizePreferenceItems</code>) since socket payloads never pass through NestJS's HTTP-only <code>ValidationPipe</code> — malformed entries are silently dropped, not rejected wholesale. Its payload type has <strong>no <code>frequency</code> field at all</strong>, meaning the widget can toggle enabled/disabled but can never set digest frequency over the socket — only the dashboard's REST path can. A real, quietly-enforced capability gap worth naming if asked "what can't the widget do."</p>
+<pre><code>inappChannel(projectId, userId) = `notify:${projectId}:${userId}`   // what InAppProvider publishes to
+widgetRoom(projectId, userId)   = `room:${projectId}:${userId}`     // the Socket.io room
+parseInappChannel(channel)      // split on the FIRST ':' after "notify:" — projectId is a UUID (no colons),
+                                // so a userId that itself contains colons survives intact; anything else → null
+</code></pre>
+<p><strong>Startup</strong>: duplicates the injected ioredis connection (a subscribing connection can't also issue normal commands) and <code>psubscribe('notify:*')</code> — a <em>pattern</em> subscribe. On a matching message, <code>forwardToRoom()</code> parses the channel into <code>{projectId, userId}</code> and does <code>server.to(widgetRoom(projectId, userId)).emit('notification', event)</code>. A channel it can't parse (e.g. a message published by the old build mid-deploy, in the unscoped format) is <strong>dropped with a warning</strong> rather than guessed at.</p>
+<p><strong>Connection auth</strong>: reads <code>socket.handshake.auth.token</code>, <code>jwtService.verify()</code> it, and ⚠️ since the fix also <strong>rejects a token missing <code>projectId</code> or <code>userId</code></strong>. On success, joins <code>room:{projectId}:{userId}</code> — the widget never chooses its room; it's entirely server-driven from verified JWT claims. ⚠️ 2026-12-10: every rejection now goes through <code>rejectConnection(socket, reason)</code>, which logs at <code>warn</code> with the reason — <code>no token</code>, <code>token missing projectId or userId</code>, or the verification error's <em>name</em> (<code>JsonWebTokenError</code>, <code>TokenExpiredError</code>, …) — then disconnects. Never the token, and never the error <em>message</em>, which jsonwebtoken can fill with token contents. It used to be a bare catch that left no trace, so token probing was invisible.</p>
+<p><strong><code>mark_read</code></strong>: <code>prisma.notification.updateMany({ id, userId, projectId })</code> — <code>updateMany</code>, not <code>update</code>, specifically so a notification ID belonging to a different user just no-ops instead of throwing. The socket proves <em>who you are</em>, not that you own a specific notification ID you're claiming — the WebSocket-layer equivalent of the REST layer's project-scoped <code>findFirst</code> IDOR guard.</p>
+<p><strong><code>set_preferences</code></strong>: hand-rolled sanitization (<code>sanitizePreferenceItems</code>) since socket payloads never pass through NestJS's HTTP-only <code>ValidationPipe</code> — malformed entries are silently dropped, not rejected wholesale. Its payload type has <strong>no <code>frequency</code> field at all</strong>, so the widget can toggle enabled/disabled but can never set digest frequency over the socket — only the dashboard's REST path can.</p>
 </div></details>
+
+<div class="box gotcha">
+<span class="tag">Critical, fixed: live in-app notifications leaked across projects (found 2026-11-17, merged 2026-12-27)</span>
+<p><strong>The bug.</strong> The channel and the room were keyed by <code>userId</code> alone — <code>notify:{userId}</code>, <code>room:{userId}</code> — even though the widget JWT already carried <code>projectId</code>. <code>userId</code> is the customer's own opaque string (<code>"1"</code>, <code>"user_123"</code>, an email), so the same value exists in many projects. Any free signup could mint a widget token for a common value like <code>"1"</code> and <strong>receive every other project's live notifications for that userId</strong> — and, symmetrically, sends in their own project for <code>"1"</code> reached other projects' widgets.</p>
+<p><strong>The fix.</strong> Both keys carry the project, built in one file so they can't drift; <code>SendPayload</code> gained a typed <code>projectId</code> (the worker was already passing it at runtime, untyped); the gateway rejects tokens without both claims. Widget clients needed no change — they never see room names.</p>
+<p><strong>Accepted deploy cost.</strong> A message published by the old build in the seconds around the deploy uses the old format; the new gateway drops it. The notification row and delivery log are unaffected, but the widget has no history fetch (it shows only what arrives over the socket), so that one push never reaches the bell.</p>
+<p><strong>Why an earlier review missed it:</strong> it had described this exact outcome but framed it as requiring a leaked <code>JWT_SECRET</code>, which read as "the room is safe as long as the token is." The token was fine; the room it unlocked was shared. <strong>Proven live both ways</strong>: a two-account script with the same <code>userId</code> showed each socket receiving both projects' notifications on the old code, and only its own after the fix.</p>
+</div>
+
+<div class="box interview">
+<span class="tag">Interview angle: authentication ≠ isolation</span>
+<p>Every layer here was "authenticated" — a signed JWT, verified server-side. The bug was in <em>namespacing</em>: a tenant-scoped identity was mapped onto a global resource name. The general check is "for every shared key, cache key, room or channel: does its name include the tenant?" — the same class of bug as the dashboard's unscoped TanStack Query keys (<a href="#dash-auth">§6</a>), but on the server, with real data crossing tenants.</p>
+</div>
 
 <hr class="sep" id="api-secondary">
 <h2>4. apps/api — Secondary Modules</h2>
@@ -730,6 +892,8 @@ deliveryService.resolveNotificationStatus(id)
 <p><code>CreateTemplateDto</code>'s <code>name</code>/<code>type</code> fields have <strong>no <code>= ''</code> default initializer</strong>, unlike almost every other DTO in the codebase — and there's an inline comment explaining exactly why: <code>UpdateTemplateDto extends PartialType(CreateTemplateDto)</code>, and class-transformer runs field initializers <em>before</em> checking whether the request actually supplied a value. A default value would make every field look "provided" to <code>@IsOptional()</code>, breaking true partial-update semantics for every <code>PUT</code>. A good example of a one-line inconsistency that's actually a deliberate, documented exception, not an oversight.</p>
 </div>
 
+<p>⚠️ 2026-11-22: <code>create()</code> still pre-checks the <code>(projectId, name)</code> unique pair, but a concurrent create that loses the race on <code>@@unique([projectId, name])</code> now gets the same <code>409 DuplicateError</code> instead of a 500 (measured before: 9 of 10 parallel identical creates got 500). Race #7 in <a href="#races">§2</a>.</p>
+
 <h3 id="module-analytics">modules/analytics/</h3>
 <details><summary>LLD — overview (groupBy) vs timeseries (raw SQL), and why they differ</summary><div class="inner">
 <pre><code>// getOverview — Prisma's query builder is expressive enough
@@ -752,8 +916,19 @@ prisma.$queryRaw`
 </div></details>
 
 <h3 id="module-status">modules/status/</h3>
-<div class="filecard"><span class="path">status.controller.ts / status.service.ts</span><div class="purpose">The one route with genuinely zero auth — a status page has to be readable by a visitor who will never be an authenticated developer.</div></div>
-<p><code>Promise.all([checkDatabase(), checkRedis()])</code> — <code>SELECT 1</code> and <code>redis.ping()</code>, each wrapped in a bare try/catch (the one place in the codebase a silent catch is arguably correct: a health check must never itself throw). Total latency is <code>max()</code>, not sum, since they run concurrently.</p>
+<div class="filecard"><span class="path">health.controller.ts</span><div class="purpose">⚠️ added 2026-11-01 (v1.5.0). <code>GET /health</code> — liveness + build identity (<code>version</code>, <code>commit</code>, <code>startedAt</code>, <code>uptimeSeconds</code>). <strong>Touches neither Postgres nor Redis, deliberately.</strong></div></div>
+<div class="filecard"><span class="path">status.controller.ts / status.service.ts</span><div class="purpose"><code>GET /v1/status</code> — the dependency check, behind no auth guard: a status page has to be readable by a visitor who will never be an authenticated developer. ⚠️ 2026-12-10: rate-limited to 60 requests per IP per minute (<code>@RouteIpRateLimit({ route: 'status', ... })</code>), since every call runs a real DB query and a Redis <code>PING</code>.</div></div>
+<p><code>/v1/status</code>: <code>Promise.all([checkDatabase(), checkRedis()])</code> — <code>SELECT 1</code> and <code>redis.ping()</code>, each wrapped in a bare try/catch (the one place in the codebase a silent catch is arguably correct: a health check must never itself throw). Total latency is <code>max()</code>, not sum, since they run concurrently. Since v1.5.0 the response also carries the same build block under <code>build</code>.</p>
+
+<div class="box why">
+<span class="tag">Why two endpoints: liveness vs dependency state</span>
+<p><strong><code>/health</code> is for machines that poll</strong> — Render's health check, the UptimeRobot keep-alive. They hit it on a short interval forever, and on this stack every dependency touch is metered: Upstash bills Redis commands, and any Postgres query resets Neon's 5-minute scale-to-zero timer. A probe that checked dependencies would spend quota continuously for information <code>/v1/status</code> already gives on demand. <strong><code>/v1/status</code> is for humans</strong> — the dashboard's status page. <strong>The commit SHA, not the version, is the load-bearing field</strong> in the build block: <code>package.json</code> only moves on a deliberate bump, so "did my push go live?" is answered by comparing <code>commit</code> to <code>git rev-parse --short HEAD</code>; Render injects <code>RENDER_GIT_COMMIT</code> and Vercel <code>VERCEL_GIT_COMMIT_SHA</code>. Uptime corroborates — a redeploy resets it to ~0.</p>
+</div>
+
+<div class="box gotcha">
+<span class="tag">The split only works if every poller uses the right one</span>
+<p>The code got this right on 2026-11-01. The <em>configuration</em> didn't: both the UptimeRobot monitor and Render's own health check still pointed at <code>/v1/status</code>, so Neon never slept and December's compute ran out too (<a href="#inc-neon-dec">§11.4</a>). Both now hit <code>/health</code>. Neither setting lives in the repo — it's in each platform's dashboard — which is why <code>docs/deployment.md</code> now states it explicitly.</p>
+</div>
 
 <h3 id="module-widget">modules/widget/ (token minting)</h3>
 <details><summary>LLD</summary><div class="inner">
@@ -769,14 +944,15 @@ prisma.$queryRaw`
 <h2>5. packages/database &amp; packages/types</h2>
 <details><summary>LLD — schema highlights &amp; the client singleton</summary><div class="inner">
 <p><strong>Every PK is a UUID</strong>, never a sequential integer — matches <code>security/guidelines.md</code>'s "never expose internal DB IDs" rule (a UUID leaks nothing about row count/creation order).</p>
-<p><strong>Composite uniques doing real work</strong>: <code>Notification.@@unique([projectId, idempotencyKey])</code> (the true idempotency guarantee, DB-enforced); <code>UserPreference.@@unique([projectId, userId, notificationType, channel])</code> (the exact upsert key preferences.service.ts targets); <code>Template.@@unique([projectId, name])</code> (per-project name collisions).</p>
-<p><strong><code>PendingDigestItem.@@index([projectId, userId, notificationType, channel, processedAt])</code></strong> exactly matches both the scheduler's <code>groupBy</code> filter and the worker's <code>findMany</code> filter — fully index-covered on both sides of the digest pipeline.</p>
+<p><strong>Composite uniques doing real work</strong>: <code>Notification.@@unique([projectId, idempotencyKey])</code> (the true idempotency guarantee, DB-enforced — and since 2026-11-22 its <code>P2002</code> is caught and turned into <code>duplicate: true</code>); <code>User.email</code> unique (signup's race backstop); <code>UserPreference.@@unique([projectId, userId, notificationType, channel])</code> (the exact upsert key preferences.service.ts targets); <code>Template.@@unique([projectId, name])</code> (per-project name collisions, now also caught → 409). In all three, the rule from the races fix applies: the index is the lock; any pre-check is just a fast path.</p>
+<p><strong><code>PendingDigestItem.@@index([projectId, userId, notificationType, channel, processedAt])</code></strong> exactly matches both the boot sweep's <code>groupBy</code> filter (the only <code>groupBy</code> left since the 2026-11-15 rewrite) and the worker's <code>findMany</code> filter — fully index-covered on both sides of the digest pipeline.</p>
 <p><strong><code>client.ts</code></strong>: a <code>globalThis</code>-stashed singleton, but <strong>only outside production</strong> — this specifically survives dev-server hot-reloads (which would otherwise open a fresh connection pool on every file save) without doing anything in a real deploy, where a fresh process per release makes the stash unnecessary. Query-level Prisma logging (<code>log: ['query','error','warn']</code>) is also dev-only, since query logs would otherwise leak parameter values — a direct instance of the "never log request/response bodies" security rule applied to the ORM layer itself.</p>
 <p><strong>packages/types</strong>: just enums (<code>NotificationStatus</code>, <code>ChannelType</code>, <code>DeliveryStatus</code>, <code>NotificationFrequency</code>) and BullMQ job-payload interfaces (<code>SendNotificationJobPayload</code>, <code>ProcessDigestJobPayload</code>) — deliberately <em>not</em> a home for REST request/response shapes (those live per-module in each app's own DTOs/types, a conscious "no premature shared-types abstraction" choice noted in the architecture docs).</p>
 </div></details>
 
 <hr class="sep" id="dashboard">
 <h2>6. apps/dashboard — Control Plane</h2>
+<p>⚠️ 2026-11-01 (v1.5.0, PRs #4, #5): UI redesign — design tokens and type scale behind a WCAG contrast gate, rebuilt UI primitives, a rebuilt landing page, and a sidebar shell with page headers, empty states and loading skeletons; 2026-11-02: landing-page Quickstart and Agents (MCP) sections, with a spec that fails if any snippet uses a <code>channels</code> override, omits <code>idempotencyKey</code>, or uses the wrong constructor. File-level details below predate the redesign where marked with older dates.</p>
 <p>Vite + React 19 SPA, TanStack Query for all data fetching, react-hook-form + zod for the one form that needs it (templates). No BFF layer — the axios client calls <code>apps/api</code> directly.</p>
 
 <h3 id="dash-auth">Auth: real login/signup replacing localStorage, plus the project switcher</h3>
@@ -863,6 +1039,7 @@ useMutation({
 
 <h3 id="dash-status">Status page</h3>
 <p>Polls every 10 seconds with a fixed <code>refetchInterval</code> — no backoff, no adaptive slowdown. Relies entirely on TanStack Query's default behavior of keeping the last successful <code>data</code> visible through a failed background refetch (rather than clearing it), which means a real backend outage produces no visible "reconnecting…" state at all — just a frozen "last checked" timestamp, until the poll eventually succeeds again. Elegant in that it needed zero custom error-UI code, but a genuine UX gap if the outage is long enough for a user to notice the timestamp isn't moving.</p>
+<p>⚠️ 2026-11-01: the foot of the page shows both builds — the API's <code>build</code> block from <code>/v1/status</code> (version, commit, uptime) and the dashboard's own version/commit baked into the bundle at build time (also on <code>window.__NOTIFYRE_BUILD__</code>). Baked in, not fetched, so a stale cached bundle reports its <em>own</em> old SHA — it tells the truth about itself. Worth knowing: because this page polls <code>/v1/status</code> (a <code>SELECT 1</code>) every 10s, an open status tab keeps Neon awake for as long as it stays open — fine for a human visit, which is exactly why machine pollers were moved to <code>/health</code>.</p>
 
 <hr class="sep" id="widget">
 <h2>7. apps/widget — Embeddable Bell</h2>
@@ -888,16 +1065,17 @@ useMutation({
 
 <p><strong>DOM safety</strong>: every user-controlled string goes through <code>.textContent</code>, never <code>.innerHTML</code>; the bell icon's SVG is built via <code>document.createElementNS</code> specifically because SVG elements require namespace-aware construction to render at all when injected through plain DOM APIs. The preference toggle listens on <code>click</code>, not <code>change</code> — a browser flips a checkbox's <code>.checked</code> <em>before</em> dispatching <code>click</code>, so reading it inside a <code>click</code> handler already reflects the new value, and unlike <code>change</code>, <code>click</code> fires reliably for both real interaction and synthetic test-dispatched events.</p>
 
-<p><strong>Socket auth</strong>: the JWT travels in the Socket.io connection handshake (<code>{auth: {token}}</code>), not a header — verified once, server-side, at <code>handleConnection</code>. The widget itself has zero manual reconnect logic; it's entirely inherited from socket.io-client's own defaults.</p>
+<p><strong>Socket auth</strong>: the JWT travels in the Socket.io connection handshake (<code>{auth: {token}}</code>), not a header — verified once, server-side, at <code>handleConnection</code>, which joins the socket to <code>room:{projectId}:{userId}</code> (⚠️ project-scoped since the 2026-12-27 merge; no widget change was needed). ⚠️ 2026-11-02: <code>DEFAULT_WS_URL</code> is now the live API, <code>https://notifyre-api.onrender.com</code> — it used to be <code>api.notifyre.dev</code>, a placeholder domain that never existed (NXDOMAIN), so a widget initialised without <code>wsUrl</code> failed with a DNS error. The widget itself has zero manual reconnect logic; it's entirely inherited from socket.io-client's own defaults.</p>
 
 <div class="box gotcha">
 <span class="tag">In-app "delivery" has no replay/persistence</span>
-<p><code>InAppProvider.send()</code> is a Redis <code>publish</code> — it succeeds (resolves) even with zero subscribers listening. There is no queue, no persistence for a push that arrives while a user's widget is offline; the DB's <code>Notification</code> row is the only durable record, and a client that reconnects later only learns about it via a separate history fetch, never a replayed real-time event. This is a reasonable, common trade-off for "real-time" features generally, but worth being able to state precisely: at-most-once delivery over the live channel, with the REST API as the reconciliation path.</p>
+<p><code>InAppProvider.send()</code> is a Redis <code>publish</code> — it succeeds (resolves) even with zero subscribers listening. There is no queue, no persistence for a push that arrives while a user's widget is offline; the DB's <code>Notification</code> row is the only durable record. ⚠️ Correction (per the 2026-11-17 decision-log entry, confirmed in <code>apps/widget/src</code>): the widget itself has <strong>no history fetch</strong> — it shows only what arrives over the socket — so a push missed while offline never appears in the bell; only a backend calling <code>GET /v1/notifications</code> (API key) can reconcile. State it precisely: at-most-once delivery over the live channel, with the REST API as the reconciliation path for servers, not for the widget.</p>
 </div>
 
 <hr class="sep" id="sdk">
 <h2>8. packages/sdk — Node.js Client</h2>
 <p>One shared <code>HttpClient</code>, six resource classes grouped by domain, composed into one <code>Notifyre</code> class.</p>
+<p>⚠️ 2026-11-02: <code>DEFAULT_BASE_URL</code> is <code>https://notifyre-api.onrender.com/v1</code>. The old default, <code>api.notifyre.dev</code>, was a Phase 0 placeholder that was never registered, so <code>new Notifyre(apiKey)</code> with no options failed with a DNS error. <code>packages/mcp</code> deliberately still requires <code>NOTIFYRE_BASE_URL</code> explicitly — for an agent tool, a silent default is worse than a startup error.</p>
 
 <details><summary>LLD — the exact retry/backoff algorithm</summary><div class="inner">
 <pre><code>MAX_ATTEMPTS = 3
@@ -929,7 +1107,7 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 
 <hr class="sep" id="mcp">
 <h2>9. packages/mcp — The Agent Interface</h2>
-<p>A stdio <strong>Model Context Protocol</strong> server over <code>@notifyre/sdk</code>, so an LLM client (Claude Desktop, Claude Code, anything MCP-speaking) can drive Notifyre. Added 2026-10-27 on <code>feat/mcp-server</code>. 12 suites / 100 tests. <strong>No changes to <code>apps/api</code>, <code>packages/sdk</code> or the database</strong> — API changes were an explicit non-goal, which is why the defects it uncovered are documented rather than fixed.</p>
+<p>A stdio <strong>Model Context Protocol</strong> server over <code>@notifyre/sdk</code>, so an LLM client (Claude Desktop, Claude Code, anything MCP-speaking) can drive Notifyre. Added 2026-10-27 on <code>feat/mcp-server</code>, merged 2026-11-01. Now <strong>118 tests across 12 suites</strong>. <strong>No changes to <code>apps/api</code>, <code>packages/sdk</code> or the database</strong> were made by the MCP work — API changes were an explicit non-goal, which is why the defects it uncovered were documented rather than fixed at the time. ⚠️ The worst of them (a reused <code>idempotencyKey</code> → permanent 500) was later fixed in the API on 2026-11-22 (<a href="#races">§2</a>), and the MCP caveat removed (<a href="#mcp-idempotency">§9.4</a>).</p>
 <p>Transport is stdio only. No HTTP transport, no MCP Resources, no MCP Prompts. Full reference, written for a machine reader: <code>docs/mcp.md</code>.</p>
 
 <h3 id="mcp-why">9.1 — Why build one</h3>
@@ -962,7 +1140,8 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
   userId, type, templateId, data, scheduledAt, utcDay
 } )                      // keys sorted recursively — data key order is irrelevant
 </code></pre>
-<p>The <strong>UTC day</strong> is in the hash for a specific reason. The Redis dedup entry has a 24h TTL but the DB constraint <code>@@unique([projectId, idempotencyKey])</code> is permanent, and nothing catches Prisma <code>P2002</code>. A pure content hash would therefore turn every repeated identical send — a daily reminder — into a permanent 500 from day two. Including the day means identical same-day retries dedup, an identical send tomorrow goes out, and <strong>a derived key can never outlive its own dedup cache entry</strong>.</p>
+<p>The <strong>UTC day</strong> is in the hash for a specific reason. The Redis dedup entry has a 24h TTL but the DB constraint <code>@@unique([projectId, idempotencyKey])</code> is permanent, and — when this was written — nothing caught Prisma <code>P2002</code>. A pure content hash would therefore have turned every repeated identical send — a daily reminder — into a permanent 500 from day two. Including the day means identical same-day retries dedup, an identical send tomorrow goes out, and <strong>a derived key can never outlive its own dedup cache entry</strong>.</p>
+<p>⚠️ 2026-11-22: the API now catches <code>P2002</code> and returns the original as <code>duplicate: true</code> for <em>any</em> reused key. The derived key keeps the UTC day — it is still what makes "the same reminder tomorrow" a <em>new</em> send rather than a duplicate — but the 500 risk is gone, so commit <code>b0660e8</code> dropped the "explicit keys are rejected after 24 hours" caveat: explicit and derived keys now get the same retry advice in <code>errors.ts</code> and the tool description.</p>
 <div class="box warn">
 <span class="tag">Known cost</span>
 <p>A retry that straddles UTC midnight can send twice. Accepted as strictly better than the alternative, which made recurring sends permanently fail.</p>
@@ -975,7 +1154,7 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 <p><strong>2. 422 for "no channels enabled".</strong> The spec's most important error string was keyed to a status the API never returns for this case. The only 422 on send is <code>Template not found</code>; channel resolution happens in <code>NotificationWorker</code> <em>after</em> the 202, marking the notification <code>FAILED</code> with no delivery logs. The do-not-re-enable policy moved to <code>get_notification</code>, keyed on status <code>failed</code> + empty timeline.</p>
 <p><strong>3. The <code>channels</code> override bypasses preferences.</strong> The plan listed it as a send input. It is a one-field opt-out defeat. Not exposed.</p>
 <p><strong>4. Missing template variables "fail at render time".</strong> <code>template.renderer.ts</code> renders an unknown variable as an empty string, silently. The spec's rationale for <code>get_template</code> was right for the wrong reason. Verified live: a send missing a variable reached <code>delivered</code> with no error.</p>
-<p><strong>5. The dedup window is 24h; the constraint is forever.</strong> Reproduced live by deleting the <code>nfy:dedup:*</code> key and replaying: three 500s. An existing API defect, annotated in <code>api-contract.md</code>, deliberately not fixed here. Recommended fix: catch <code>P2002</code> in <code>NotificationsService.send()</code> and return the existing notification as <code>duplicate: true</code>.</p>
+<p><strong>5. The dedup window is 24h; the constraint is forever.</strong> Reproduced live by deleting the <code>nfy:dedup:*</code> key and replaying: three 500s. An existing API defect, annotated in <code>api-contract.md</code>, deliberately not fixed here. Recommended fix: catch <code>P2002</code> in <code>NotificationsService.send()</code> and return the existing notification as <code>duplicate: true</code>. ✅ Exactly that shipped on 2026-11-22 (<code>docs/mcp.md</code> §7.1 now marked FIXED).</p>
 <p><strong>6. "Check again shortly" is a polling trap.</strong> An early ruling had <code>get_notification</code>'s <code>queued</code> text tell the model to check back. But a notification whose channels were all deferred to a digest stays <code>QUEUED</code> permanently. That text would have had a model poll forever against a 100/min limit — <em>the same tight-loop-against-a-metered-dependency shape as the 2026-09-18 outage</em>. The text now names the three meanings of <code>queued</code> and says check at most once more.</p>
 <p><strong>7. Email needs <code>data.email</code>.</strong> <code>email.provider.ts</code> takes the recipient from there; the spec never mentioned it, so a model following the spec would send emails that fail later.</p>
 </div></details>
@@ -993,39 +1172,40 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 <div class="flow vertical">
 <div class="step"><span class="n">1</span> Visits dashboard, no session → lands on the public landing page at <code>/</code> (⚠️ 2026-08-30: previously redirected straight to <code>/login</code> — <code>/</code> is now its own top-level route rendering <code>LandingPage</code>; ⚠️ 2026-08-31: renders unconditionally, even for an already-logged-in visitor, who instead sees "Go to dashboard" CTAs in place of "Log in"/"Get started" — see §6's gotcha box for why the original logged-in-redirects-away version had to be reversed) → clicks "Get started" / "Log in" → <code>/login</code> → optionally "Continue with Google" instead of email/password (⚠️ added 2026-08-30, see §2's <code>modules/auth/</code> table)</div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">2</span> Signs up → <code>POST /v1/auth/signup</code> (IP rate limited) → bcrypt hash, <code>User</code> created, session started, cookie set</div>
+<div class="step"><span class="n">2</span> Signs up → <code>POST /v1/auth/signup</code> (rate limited per IP <em>and</em> per email) → duplicate-email check → breached-password check (HaveIBeenPwned, fails open) → bcrypt hash, <code>User</code> created, session started, cookie set</div>
 <div class="arrow">↓</div>
 <div class="step"><span class="n">3</span> <code>GET /v1/auth/me</code> returns <code>{user, project: null}</code> → <code>RequireProject</code> renders the create-project form</div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">4</span> <code>POST /v1/projects {name}</code> (SessionGuard) → creates <code>Project</code> + a first <code>ApiKey</code> in one call → raw key shown <em>exactly once</em></div>
+<div class="step"><span class="n">4</span> <code>POST /v1/projects {name}</code> (SessionGuard) → creates a <strong>test-mode</strong> <code>Project</code> (<code>defaultChannels: ['inapp']</code>) + a first <code>nfy_test_</code> <code>ApiKey</code> in one call → raw key shown <em>exactly once</em></div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">5</span> Developer copies the key into their backend, installs the SDK, calls <code>client.notifications.send(...)</code></div>
+<div class="step"><span class="n">5</span> Developer copies the key into their backend, installs the SDK, calls <code>client.notifications.send(...)</code> (the SDK defaults to the live API since 2026-11-02). Email sends from this project are validated but suppressed — test mode.</div>
 </div>
+<p><strong>Shortcut for a reviewer:</strong> the README's shared demo login, <code>demo@example.com</code> / <code>notifyre-demo</code>, lands in an "Acme Store" test-mode project with sample templates and notifications. <code>scripts/seed-demo.mjs</code> recreates or repairs it idempotently — it logs in if the account exists, renames the project back if a visitor changed it, restores edited/deleted templates, re-sends every notification with the same idempotency key (so they dedup rather than duplicate), and, on an existing project, issues its own API key and revokes it when done.</p>
 
 <h3 id="j-email">10.2 — Send → delivered via email</h3>
 <div class="flow vertical">
-<div class="step"><span class="n">1</span> <code>ApiKeyOrSessionGuard</code> resolves project → <code>RateLimitGuard</code> checks 100/min → DTO validated</div>
+<div class="step"><span class="n">1</span> Body over 100 KB → <code>413</code> before anything else → <code>ApiKeyOrSessionGuard</code> resolves project → <code>RateLimitGuard</code> admits it into the sliding window (100 in any 60s) → DTO validated</div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">2</span> <code>NotificationsService.send</code>: dedup cache miss → <code>Notification</code> row created (<code>QUEUED</code>) → job enqueued, <code>delay: 0</code></div>
+<div class="step"><span class="n">2</span> <code>NotificationsService.send</code>: dedup cache miss → <code>Notification</code> row created (<code>QUEUED</code>; a <code>P2002</code> here returns the original as <code>duplicate: true</code> and stops) → job enqueued, <code>delay: 0</code></div>
 <div class="arrow">↓</div>
 <div class="step"><span class="n">3</span> Controller returns <code>202</code> immediately — caller never blocks on delivery</div>
 <div class="arrow">↓</div>
 <div class="step"><span class="n">4</span> <code>NotificationWorker</code> picks the job up near-instantly → <code>RoutingService.resolve()</code> → <code>{immediate:['email'], digest:[]}</code></div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">5</span> Status → <code>SENDING</code> → <code>sendToChannel</code> logs a <code>SENDING</code> row → <code>EmailProvider.send()</code>: resolve+escape+sanitize HTML → Resend API call</div>
+<div class="step"><span class="n">5</span> Status → <code>SENDING</code> → <code>sendToChannel</code> logs a <code>SENDING</code> row → <code>EmailProvider.send()</code>: resolve+escape+sanitize HTML → validate <code>data.email</code> → test-mode project? return <code>sandboxed: true</code>, no Resend call : Resend API call</div>
 <div class="arrow">↓</div>
 <div class="step"><span class="n">6</span> Logs <code>DELIVERED</code> (or <code>FAILED</code>, uncaught, no retry) → <code>resolveNotificationStatus</code> → final status written</div>
 </div>
 
 <h3 id="j-inapp">10.3 — Send → in-app, live in a connected browser</h3>
 <div class="flow vertical">
-<div class="step"><span class="n">Pre</span> Widget already connected: <code>POST /v1/widget/token</code> minted server-side → <code>socket.io-client</code> connects <code>/widget</code> with <code>{auth:{token}}</code> → JWT verified → socket joins <code>room:{userId}</code></div>
+<div class="step"><span class="n">Pre</span> Widget already connected: <code>POST /v1/widget/token</code> minted server-side → <code>socket.io-client</code> connects <code>/widget</code> with <code>{auth:{token}}</code> → JWT verified, must carry <code>projectId</code> + <code>userId</code> → socket joins <code>room:{projectId}:{userId}</code></div>
 <div class="arrow">↓</div>
 <div class="step"><span class="n">1–4</span> Same as the email flow up through routing, but <code>channel='inapp'</code></div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">5</span> <code>InAppProvider.send()</code> → <code>redis.publish('notify:{userId}', event)</code> (fire-and-forget, no subscriber check)</div>
+<div class="step"><span class="n">5</span> <code>InAppProvider.send()</code> → <code>redis.publish('notify:{projectId}:{userId}', event)</code> (fire-and-forget, no subscriber check)</div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">6</span> Gateway's pattern subscriber matches → <code>server.to('room:{userId}').emit('notification', event)</code></div>
+<div class="step"><span class="n">6</span> Gateway's pattern subscriber matches → <code>parseInappChannel()</code> → <code>server.to('room:{projectId}:{userId}').emit('notification', event)</code> (unparseable channel → dropped with a warning)</div>
 <div class="arrow">↓</div>
 <div class="step"><span class="n">7</span> Widget's <code>socket.on('notification')</code> → <code>store.add(event)</code> → badge + list re-render</div>
 <div class="arrow">↓</div>
@@ -1039,15 +1219,15 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 <div class="flow vertical">
 <div class="step"><span class="n">1</span> Preference: <code>(type='order.shipped', channel='inapp', frequency='DIGEST')</code></div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">2</span> Three separate sends → each worker run: <code>resolve()</code> puts <code>inapp</code> into <code>digest[]</code>, not <code>immediate[]</code> → 3× <code>PendingDigestItem</code> rows created, each original <code>Notification</code> stays <code>QUEUED</code> forever (by design — "handled," not "delivered")</div>
+<div class="step"><span class="n">2</span> Three separate sends → each worker run: <code>resolve()</code> puts <code>inapp</code> into <code>digest[]</code>, not <code>immediate[]</code> → 3× <code>PendingDigestItem</code> rows created, each original <code>Notification</code> stays <code>QUEUED</code> forever (by design — "handled," not "delivered"). After each <code>createMany</code>, <code>digestScheduler.schedule()</code> adds a delayed job with ID <code>digest-{groupHash}-{windowIndex}</code> — the 2nd and 3rd adds in the same window are no-ops</div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">3</span> Scheduler tick (every 300s default) → <code>groupBy</code> finds the group, count=3 → one <code>PROCESS_DIGEST</code> job enqueued</div>
+<div class="step"><span class="n">3</span> At the window boundary (300s windows by default) the one delayed <code>PROCESS_DIGEST</code> job fires — no polling, no Postgres query until then</div>
 <div class="arrow">↓</div>
 <div class="step"><span class="n">4</span> <code>DigestWorker</code>: re-fetches current unprocessed items → builds <code>"3 new order.shipped updates"</code> → new <code>Notification</code> (synthetic idempotency key) → enqueued onto the <strong>main</strong> queue with <code>channelsOverride:['inapp']</code></div>
 <div class="arrow">↓</div>
 <div class="step"><span class="n">5</span> All 3 <code>PendingDigestItem</code>s marked <code>processedAt</code></div>
 <div class="arrow">↓</div>
-<div class="step"><span class="n">6</span> Summary re-enters <code>NotificationWorker</code> → <code>channelsOverride</code> forces immediate send → same in-app flow as 9.3 → one WebSocket push, one <code>DELIVERED</code> log against the <em>new</em> notification's ID</div>
+<div class="step"><span class="n">6</span> Summary re-enters <code>NotificationWorker</code> → <code>channelsOverride</code> forces immediate send → same in-app flow as 10.3 → one WebSocket push, one <code>DELIVERED</code> log against the <em>new</em> notification's ID</div>
 </div>
 
 <h3 id="j-dashboarduser">10.6 — Dashboard user: template + preference management</h3>
@@ -1057,21 +1237,26 @@ for (attempt = 1; attempt &lt;= 3; attempt++) {
 <h3 id="j-edges">10.7 — Edge-case catalog (all confirmed in the real code)</h3>
 <table>
 <tr><th>Trigger</th><th>Actual behavior</th></tr>
-<tr><td>Duplicate <code>idempotencyKey</code> within 24h</td><td>Cache hit → returns the existing notification with <code>duplicate:true</code>, no new row/job. Concurrent near-simultaneous duplicates can both miss the cache → second DB insert throws an uncaught unique-constraint error → <code>500</code>, not a clean duplicate response.</td></tr>
+<tr><td>Duplicate <code>idempotencyKey</code> (any age)</td><td>Cache hit → returns the existing notification with <code>duplicate:true</code>, no new row/job. Concurrent duplicates, or a replay after the 24h cache entry expired, hit the unique index → <code>P2002</code> caught → same <code>duplicate:true</code> answer, cache refilled. (⚠️ Was a <code>500</code> until 2026-11-22.)</td></tr>
 <tr><td>Provider throws (e.g. Resend down, missing <code>data.email</code>)</td><td>Caught inside <code>sendToChannel</code>, logged as <code>FAILED</code>. <strong>No BullMQ retry</strong> — the job "completes" on the first attempt regardless.</td></tr>
 <tr><td>No preference row for a channel at all</td><td>Default-open: treated as enabled, <code>INSTANT</code>. Sends normally.</td></tr>
 <tr><td>Every resolved channel disabled</td><td><code>Notification.status = FAILED</code> with <strong>zero</strong> delivery-log rows — looks identical, from the DB alone, to an unrelated bug.</td></tr>
 <tr><td>Notification row deleted before a delayed job runs</td><td>Worker logs a warning and returns — job reported "completed," no retry, no trace beyond the log line. (Nothing in the current app actually deletes notifications, but the guard exists.)</td></tr>
 <tr><td>A project's default channels include <code>push</code>/<code>sms</code></td><td><code>getProvider()</code> throws before any log is written → silently swallowed by <code>Promise.allSettled</code> → notification <strong>permanently stuck at <code>SENDING</code></strong> if it was the only channel.</td></tr>
 <tr><td>Deleting a template still referenced by a notification</td><td><code>409 CONFLICT</code> — app-level count check, not a DB constraint. No soft-delete path.</td></tr>
-<tr><td>An API key revoked while its resolution is cache-warm</td><td>Keeps authenticating successfully for up to 5 minutes after revocation.</td></tr>
-<tr><td>Tampered/expired widget JWT</td><td><code>jwtService.verify()</code> throws on signature mismatch or expiry → socket disconnected before joining any room. No way to join another user's room without a token actually signed for that <code>userId</code>.</td></tr>
+<tr><td>An API key revoked while its resolution is cache-warm</td><td>Revoke deletes the cache entry → fails on the very next request. (⚠️ Was up to 5 minutes until 2026-12-10.)</td></tr>
+<tr><td>Tampered/expired widget JWT, or one missing <code>projectId</code>/<code>userId</code></td><td>Socket disconnected before joining any room, with a <code>warn</code> log naming the reason (error name only, never the token). No way to join another user's room without a token signed for that <code>projectId</code> <em>and</em> <code>userId</code>.</td></tr>
+<tr><td>Same <code>userId</code> (e.g. <code>"1"</code>) in two different projects</td><td>Each widget receives only its own project's live notifications — channel and room both include <code>projectId</code>. (⚠️ Cross-project leak until the 2026-12-27 merge.)</td></tr>
+<tr><td>Email send from a test-mode project (every project created via the API)</td><td>Validated exactly like live, then suppressed: <code>DELIVERED</code> log with a <code>test_{notificationId}</code> message ID, no Resend call.</td></tr>
+<tr><td><code>POST /v1/notifications</code> body over 100 KB (by <code>Content-Length</code>)</td><td><code>413 PAYLOAD_TOO_LARGE</code> before parsing or validation. Other routes cap at 1 MB.</td></tr>
+<tr><td>Array/object query param on <code>GET /v1/notifications</code> (<code>?type=a&amp;type=b</code>)</td><td><code>400 VALIDATION_ERROR</code> via <code>ListNotificationsDto</code>. (⚠️ Was a 500 until 2026-12-10.)</td></tr>
+<tr><td>Burst straddling a rate-limit window boundary</td><td>Still at most the limit in any window-length span (sliding window). (⚠️ Fixed windows allowed ~2× until 2026-12-11.)</td></tr>
 <tr><td>Unrecognized query param on any GET route</td><td><code>forbidNonWhitelisted:true</code> turns it into a hard <code>400 VALIDATION_ERROR</code>, not a silent strip.</td></tr>
 </table>
 
 <hr class="sep" id="incidents">
 <h2>11. Production Incidents</h2>
-<p>Two real incidents, nine days apart, on a service with two users and effectively zero traffic. Both were diagnosed by <strong>measurement rather than inference</strong>, and the second found a genuine bug in BullMQ's retry path.</p>
+<p>Four real incidents on a service with a handful of users and effectively zero traffic — every one caused by something polling a metered free tier at idle, none by user load. The first two (September) were diagnosed by <strong>measurement rather than inference</strong>, and the second found a genuine bug in BullMQ's retry path. The last two (November, December) are the same pattern one layer down, on Neon Postgres.</p>
 
 <h3 id="inc-quota">11.1 — Upstash free tier exhausted by idle polling (2026-09-11)</h3>
 <p><strong>Symptom:</strong> Upstash emailed that the 500,000 commands/month limit was gone. Two users, both the developer's own, no real traffic. So the commands were not coming from users — something was polling.</p>
@@ -1137,21 +1322,53 @@ hmget 24      del 24             evalsha 28   (+ six others at 4 each)
 <p>The generalisable lesson, now a standing rule in the repo's coding guidelines: <strong>any retry against an external service needs a bounded backoff, and "the connection is fine but every command fails" must be handled as its own case.</strong> Most retry logic — BullMQ's included — backs off only on <em>connection</em> failure, which silently omits quota exhaustion, permission errors and server-side rejection: exactly the cases that persist rather than resolve. On a metered free tier an unbounded retry loop is not a performance nuisance; it is a billing event that can take the service down via an unrelated provider.</p>
 </div>
 
+<h3 id="inc-neon-nov">11.3 — Neon compute exhausted by the digest scheduler (2026-11-15)</h3>
+<p><strong>Symptom:</strong> Neon's console reported <strong>100.15 of 100</strong> free CU-hours used for November — by the 15th. Until the monthly reset, every database call from the API fails (<code>/v1/status</code> reports <code>database: down</code>). The 2026-10-01 outage write-up had left exactly this open: "Neon compute hours have never been checked. The same always-on pattern that metered Redis commands also meters Neon compute."</p>
+<p><strong>Root cause.</strong> Neon's free plan suspends compute after <strong>5 minutes with no queries</strong>. Two things queried on a timer:</p>
+<ol>
+<li><code>DigestSchedulerService</code> was an <code>@Interval</code> running <code>pendingDigestItem.groupBy</code> every <strong>300s</strong> — <em>exactly</em> the suspend threshold — whether or not anything was pending. On its own that kept the database awake permanently.</li>
+<li>The UptimeRobot keep-alive hit <code>GET /v1/status</code> every 10 minutes, which runs <code>SELECT 1</code>. It also kept the Render instance awake, which is what let (1) tick around the clock.</li>
+</ol>
+<p><strong>The arithmetic checks out:</strong> always-on at Neon's minimum 0.25 CU = 6 CU-hours/day, so 100 CU-hours lasts ~16–17 days; cold starts and brief scale-ups bring that in a little. Running out on the 15th matches — and it would have recurred every month.</p>
+<p><strong>Fix</strong> (commit <code>aef07dd</code>): digests are <em>scheduled by events</em>, not discovered by polling — a delayed BullMQ job per (group, window) with a deterministic ID, plus a boot sweep (<a href="#module-digest">§3</a>). <code>@nestjs/schedule</code> removed. Measured: <strong>0 Postgres queries in 60s of idle</strong>, digest timing unchanged. UptimeRobot was to move to <code>/health</code> (no DB, no Redis) — a setting in UptimeRobot, not code.</p>
+<p><strong>Lesson</strong>, added to <code>deployment.md</code>'s gotchas: on Neon, any timer that queries Postgres with a period under ~5 minutes keeps the database awake permanently. Before adding anything on a timer, ask whether it touches Postgres, not just Redis.</p>
+
+<h3 id="inc-neon-dec">11.4 — Neon compute exhausted again, by health checks (2026-12-27)</h3>
+<p><strong>Symptom:</strong> Neon's <em>December</em> compute allowance ran out too; <code>/v1/status</code> reported <code>database: down</code>. The digest fix was live — so the remaining Postgres traffic at idle had to be coming from somewhere else.</p>
+<p><strong>Root cause: configuration, not code.</strong> Both timers that hit the API still pointed at <code>/v1/status</code>, which runs <code>SELECT 1</code>: the UptimeRobot monitor <em>and</em> <strong>Render's own health check</strong>, which fires every few seconds. Every few seconds is far inside Neon's 5-minute window, so the database never slept. The code had provided the right endpoint since 2026-11-01 — <code>/health</code>, deliberately dependency-free — but the platform settings that call it live outside the repo, and one of them (Render's health check path) had never been named in the runbook.</p>
+<p><strong>Fix:</strong> both now hit <code>/health</code>, which touches neither Postgres nor Redis. <code>docs/deployment.md</code> now says explicitly that <strong>Render's health check path must be <code>/health</code></strong> (PR #10), and its status section records the episode.</p>
+
+<div class="box interview">
+<span class="tag">Interview angle — the two Neon incidents as one story</span>
+<p>Same failure class as the Upstash incident, three times over: <strong>a free tier that meters idle activity, and something polling it while nobody uses the product.</strong> Upstash meters commands (BullMQ polling); Neon meters awake-time (a 300s timer, then health checks). The November fix removed the poll <em>in code</em>; December proved the remaining pollers were <em>platform configuration</em> — a liveness probe pointed at a dependency check. The design rule that falls out: <strong>liveness probes must be free</strong> (no metered dependency), dependency checks are for humans, and every poller's target is part of the system even when it's set in a dashboard rather than the repo. Honest gap to admit: there's still no alerting on Neon compute or Redis command rate — both Neon incidents were noticed from the provider's console/quota, not from monitoring.</p>
+</div>
+
 <hr class="sep" id="gotchas">
 <h2>12. Fragile Points &amp; Gotchas — Master List</h2>
-<p>Every amber/red box from above, in one place, ranked roughly by how likely each is to actually bite in production:</p>
+<p>Every amber/red box from above, in one place, ranked roughly by how likely each is to actually bite in production. ⚠️ Re-checked against <code>main</code> on 2026-12-28: four items from the October list are fixed (struck through below, with the fix), and the still-open ones from the new work are added.</p>
+<h4>Still open</h4>
 <ol>
 <li><strong>Provider failures don't trigger BullMQ retries.</strong> <code>attempts:3</code> only guards infrastructure failures; a Resend rejection is logged <code>FAILED</code> on the first and only attempt.</li>
 <li><strong>Push/SMS in a project's default channels → permanently stuck <code>SENDING</code>.</strong> No provider registered, throw happens before any log write, silently swallowed by <code>allSettled</code>.</li>
-<li><strong>API-key revocation has up to a 5-minute blind spot</strong> due to cache-hit paths never re-checking <code>revokedAt</code>.</li>
+<li><strong>Row created, enqueue failed → the key is burned.</strong> A retry with the same <code>idempotencyKey</code> gets <code>duplicate: true</code> for a notification that was never queued. Needs a status-aware retry or an outbox (recorded as open in the 2026-11-22 decision-log entry).</li>
+<li><strong>Every poller's target is configuration outside the repo.</strong> Render's health check and UptimeRobot must hit <code>/health</code>; pointing either at <code>/v1/status</code> keeps Neon awake and burns the month's compute (<a href="#inc-neon-dec">§11.4</a>). Nothing in code can enforce it, and there is no alerting on Neon compute or Redis command rate.</li>
 <li><strong>Preference cache invalidation is cross-file coupled</strong> (key format defined in <code>routing.service.ts</code>, deleted from <code>preferences.service.ts</code>) — and wildcard writes don't cascade-invalidate already-cached specific-type keys.</li>
-<li><strong>A narrow duplicate-notification race</strong> if two identical requests miss the dedup cache simultaneously — the DB constraint catches it but surfaces as an ugly <code>500</code>, not a clean response.</li>
-<li><strong>Digest summary double-send risk</strong> if the process crashes between enqueueing the summary job and marking its source items processed.</li>
-<li><strong>Widget JWT verification failures are logged with zero detail</strong> — a bare catch swallows the actual error, making production auth failures hard to diagnose.</li>
-<li><strong>Rate limiters are fixed-window, not sliding-window</strong>, despite being named/described as sliding everywhere — allows up to 2× burst at a window boundary.</li>
+<li><strong>Digest summary double-send risk</strong> if the process crashes between enqueueing the summary job and marking its source items processed — a job retry, the next window's job or the boot sweep re-finds them.</li>
+<li><strong>A failed digest schedule can double-count one item</strong> (the notification job's retry re-runs <code>createMany</code>) — accepted over losing the item.</li>
+<li><strong>Live in-app delivery is at-most-once and the widget has no history fetch</strong> — a push missed while the widget is offline (or dropped mid-deploy, as old-format messages were during the project-scoping fix) never shows in the bell.</li>
+<li><strong>No API path to live mode.</strong> Every project is created <code>mode: 'test'</code> and nothing in the API changes it, so on the hosted service email is always suppressed; real email needs the project's mode changed outside the API. (The test-mode suppression itself is the fix for a spam-relay risk.)</li>
+<li><strong>Email enumeration on signup is only partly addressed</strong> — per-address limiting slows probing one address but can't stop building a list; a product decision, documented as open.</li>
 <li><strong>Analytics overview has no loading state</strong> in the dashboard (a UI polish gap, not a backend risk).</li>
 <li><strong>The widget can't set digest frequency</strong> — its socket-side preference sanitizer has no <code>frequency</code> field, only the dashboard's REST path can.</li>
 </ol>
+<h4>Fixed since 2026-10-30</h4>
+<ul>
+<li><s>API-key revocation has up to a 5-minute blind spot.</s> ✅ 2026-12-10 — revoke deletes the <code>auth:apikey:{hash}</code> cache entry.</li>
+<li><s>A narrow duplicate-notification race surfacing as a 500.</s> ✅ 2026-11-22 — <code>P2002</code> caught, original returned as <code>duplicate: true</code>; also fixes the permanent 500 on keys replayed after 24h. One of <a href="#races">seven races</a> fixed that day.</li>
+<li><s>Widget JWT verification failures logged with zero detail.</s> ✅ 2026-12-10 — every rejection logs its reason at <code>warn</code> (error name only).</li>
+<li><s>Rate limiters are fixed-window despite being called sliding.</s> ✅ 2026-12-11 — a real sliding-window log in one Lua script.</li>
+<li><b>New and fixed in the same window:</b> live in-app notifications leaking across projects (Critical, <a href="#gateway">§3</a>); test-mode projects sending real email; placeholder secrets accepted in production; no security headers; breached passwords accepted at signup; unbounded body size; array query params 500-ing <code>GET /v1/notifications</code>; the digest <code>@Interval</code> keeping Neon awake.</li>
+</ul>
 
 <hr class="sep" id="interview">
 <h2>13. Interview Q&amp;A Prompts</h2>
@@ -1176,11 +1393,44 @@ hmget 24      del 24             evalsha 28   (+ six others at 4 each)
 </div></details>
 
 <details><summary>"How would you scale the notification-sending pipeline?"</summary><div class="inner">
-<p>The per-channel parallel send (<code>Promise.allSettled</code>) already avoids one channel blocking another. Worker concurrency is currently BullMQ's default (undocumented/unconfigured, per the system-design notes) — the first real lever would be an explicit concurrency setting on the notification queue's processor. The preference-read cache (5 min TTL) already removes a DB round trip from the hot path per unique (user, type) pair. The dedup cache removes a full row-creation round trip for genuine duplicates. The next bottleneck to look at would be the digest scheduler's <code>groupBy</code> at very large <code>PendingDigestItem</code> volumes — it's fully index-covered today, but a slow tick with no overlap protection (<code>@Interval</code> doesn't guard against overlapping runs) could double-enqueue work under load.</p>
+<p>The per-channel parallel send (<code>Promise.allSettled</code>) already avoids one channel blocking another. Worker concurrency is currently BullMQ's default (undocumented/unconfigured, per the system-design notes) — the first real lever would be an explicit concurrency setting on the notification queue's processor. The preference-read cache (5 min TTL) already removes a DB round trip from the hot path per unique (user, type) pair. The dedup cache removes a full row-creation round trip for genuine duplicates. The digest path no longer polls at all (event-scheduled delayed jobs with deterministic IDs since 2026-11-15), so adding API instances doesn't multiply digest work, and the rate limiters and dedup are now correct across instances because the decision is made in Redis/Postgres in one step (2026-11-22, 2026-12-11). The next bottleneck to look at would be the digest worker's <code>findMany</code> per group at very large <code>PendingDigestItem</code> volumes, and the per-instance Redis pub/sub fan-out for in-app (every gateway instance receives every message on <code>notify:*</code>).</p>
 </div></details>
 
 <details><summary>"What would you change if you were doing this again?"</summary><div class="inner">
-<p>A strong, specific answer beats a vague one: (1) make provider-level failures participate in BullMQ's retry mechanism instead of being absorbed silently; (2) validate a project's <code>defaultChannels</code> against actually-registered providers at write time, not just at send time, to eliminate the permanently-stuck-<code>SENDING</code> failure mode; (3) wrap the digest worker's job-enqueue + processed-marking in an outbox-pattern transaction to close the double-send window; (4) add structured logging on widget JWT verification failures instead of a bare swallow.</p>
+<p>A strong, specific answer beats a vague one: (1) make provider-level failures participate in BullMQ's retry mechanism instead of being absorbed silently; (2) validate a project's <code>defaultChannels</code> against actually-registered providers at write time, not just at send time, to eliminate the permanently-stuck-<code>SENDING</code> failure mode; (3) wrap the digest worker's job-enqueue + processed-marking in an outbox-pattern transaction to close the double-send window — the same outbox would also fix "row created, enqueue failed → key burned"; (4) write parallel tests from day one — the seven races lived for months because every test was sequential; (5) make liveness probes dependency-free from the start and put every poller's target in the runbook. (Structured logging on widget JWT rejections, previously on this list, shipped 2026-12-10.)</p>
+</div></details>
+
+<h4>New since 2026-10-30</h4>
+
+<details><summary>"Tell me about a race condition you found and fixed."</summary><div class="inner">
+<p>Lead with the pattern, then the numbers. Seven paths did read → decide → write in separate steps: notification dedup, three rate limiters (project, IP, email), the login lockout, signup, and template create. Each was correct only while requests arrived one at a time. I wrote e2e tests that fire real parallel HTTP requests at real Postgres and Redis, and on the old code: 14/20 identical sends got 500, 9/10 identical template creates got 500, 120/120 requests passed a 100/min limit, 15/15 parallel wrong logins reached the password check against a lockout of 10.</p>
+<p>The fix in one sentence: <strong>let the shared store make the decision in one step</strong>. For creates, the database's unique index <em>is</em> the lock — catch Prisma <code>P2002</code> and return the answer the pre-check would have given (<code>duplicate: true</code> for sends, 409 for signup/templates); only the request whose insert won enqueues, so a key can never deliver twice. For counters, a Lua script, so increment-and-compare is atomic. For the lockout, count the attempt <em>before</em> the password check and clear it on success.</p>
+<p>Then the reflective part, which is what makes it senior: why nobody saw it — Node's single thread hides the cheap version, every test was sequential, and unit tests asserted mock call arguments, which <em>describes</em> a read-then-write instead of testing it. Rule since: a read followed by a write is only a lock if the store does both in one operation, and every new guard or create path gets a parallel test.</p>
+<p><strong>Likely follow-up:</strong> "Why not a Redis <code>SET NX</code> reservation for dedup?" — it's a second lock that can disagree with the database (a reservation left by a crash blocks a key with no row). The index is already permanent and transactional with the insert.</p>
+</div></details>
+
+<details><summary>"Fixed window vs sliding window — what did you build and why?"</summary><div class="inner">
+<p>The limiters were documented as sliding but were fixed windows (<code>INCR</code> on a key ending in <code>floor(now / window)</code>), which lets ~2× the limit through a burst straddling the boundary. They're now a <strong>sliding-window log</strong>: a sorted set of admitted requests scored by time. One Lua script does <code>ZREMRANGEBYSCORE</code> (drop entries older than the window) → <code>ZCARD</code> (count) → if under the limit, <code>ZADD</code> + <code>PEXPIRE</code>. Lua because Redis runs a script as one indivisible step, so parallel requests across instances can't both see <code>limit − 1</code>. Members get a random suffix so two requests in the same millisecond don't merge.</p>
+<p>Two details worth volunteering: refused requests aren't recorded (so the limit is exactly "N admitted in any window"), <em>except</em> for the login lockout, which records them (<code>countRejected</code>) so an IP that keeps guessing stays locked out — and that set is trimmed to the newest N entries so a flood can't grow it. Trade-off vs a sliding-window <em>counter</em> (two fixed buckets, weighted): the log is exact but costs memory proportional to the limit; at limits of 10–100 that's nothing.</p>
+</div></details>
+
+<details><summary>"Tell me about an incident where your health check caused the outage."</summary><div class="inner">
+<p>Neon's free Postgres scales to zero after 5 idle minutes and meters awake-time. In November the compute ran out by the 15th: the digest scheduler was an <code>@Interval</code> running a <code>groupBy</code> every 300s — exactly the threshold — so the database never slept (0.25 CU × 24h = 6 CU-hours/day; 100 lasts ~16–17 days). I replaced polling with event scheduling: writing a digest item adds a delayed BullMQ job with a deterministic ID (group hash + window index), plus a boot sweep. Idle API: 0 Postgres queries in 60s.</p>
+<p>In December it ran out <em>again</em>, with the fix live. The remaining pollers were configuration: UptimeRobot and Render's own health check both hit <code>/v1/status</code>, which runs <code>SELECT 1</code> — Render's every few seconds. The code already had a dependency-free <code>/health</code>; the platform settings just weren't pointed at it, and Render's health-check path wasn't even in the runbook. Moved both, documented it.</p>
+<p>Lesson: <strong>liveness probes must not touch metered dependencies</strong>; dependency checks are for humans. And a poller's target is part of your system even when it's a field in a vendor dashboard. Honest gap: still no alerting on compute or command rate — both were noticed from the provider's quota, not monitoring.</p>
+</div></details>
+
+<details><summary>"Describe a multi-tenant isolation bug."</summary><div class="inner">
+<p>Live in-app notifications went through Redis pub/sub channel <code>notify:{userId}</code> into Socket.io room <code>room:{userId}</code>. <code>userId</code> is the customer's own string, so <code>"1"</code> exists in many projects — any free signup could mint a widget token for <code>"1"</code> in their own project and receive every other project's live notifications for <code>"1"</code>. Authentication was fine (signed JWT, verified); the namespace wasn't tenant-scoped.</p>
+<p>Fix: both keys include the project (<code>notify:{projectId}:{userId}</code>, <code>room:{projectId}:{userId}</code>), built in one module so publisher and gateway can't drift; the gateway rejects tokens missing either claim and drops unparseable channels instead of guessing. Parsing splits on the first colon because <code>projectId</code> is a UUID, so a <code>userId</code> with colons survives. Proven with a two-account script both ways. Accepted cost: in-flight old-format messages during the deploy were dropped. The earlier review had seen this outcome but framed it as needing a leaked JWT secret — the generalisable check is "does every shared key/room/channel name include the tenant?"</p>
+</div></details>
+
+<details><summary>"What does 'test mode' actually do?"</summary><div class="inner">
+<p>Originally nothing — <code>'test'</code> only changed the API-key prefix, while the pipeline sent real email for test and live alike. Since every project is created in test mode, a free unverified signup was a working spam relay on our Resend account and domain. Now the worker passes <code>projectMode</code> in the send payload (the project was already loaded — no extra query) and <code>EmailProvider</code> returns <code>sandboxed: true</code> with a <code>test_…</code> message ID instead of calling Resend. Key design point: <strong>validation runs first</strong>, so a payload that passes in test won't fail in live — suppression must not become a way to skip validation. In-app isn't suppressed; it reaches nobody external. It's also what makes a public demo login safe.</p>
+</div></details>
+
+<details><summary>"How do you schedule work without a cron/poller, and make it safe across instances?"</summary><div class="inner">
+<p>The digest rewrite: when a digest item is written, add a BullMQ job delayed until the end of the current window, with job ID <code>digest-{sha256(group)[:32]}-{windowIndex}</code>. BullMQ ignores an add whose ID exists, so repeats in a window collapse into one job and a second instance's add is a no-op. The window index in the ID matters: with a per-group ID, an item arriving while the job is running would be dropped as a duplicate. Hash because BullMQ rejects <code>:</code> in IDs and the group fields are caller-supplied. A boot sweep schedules any group with unprocessed rows (deploy leftovers, permanently failed jobs) and only logs on failure, so a dead database can't stop startup. Remaining honest gaps: a crash between enqueueing the summary and marking items processed can double-send; a failed schedule can double-count one item.</p>
 </div></details>
 
 <hr class="sep" id="glossary">
@@ -1188,17 +1438,22 @@ hmget 24      del 24             evalsha 28   (+ six others at 4 each)
 
 <div class="grid2">
 <div>
-<h4>Redis key namespace</h4>
+<h4>Redis key namespace (⚠️ updated 2026-12-28)</h4>
 <table>
-<tr><td><code>auth:apikey:{hash}</code></td><td>5 min</td></tr>
+<tr><td><code>auth:apikey:{hash}</code></td><td>5 min; deleted on revoke</td></tr>
 <tr><td><code>session:{token}</code></td><td>7 days, sliding</td></tr>
 <tr><td><code>session:{token}:project</code></td><td>7 days, sliding — active project, added 2026-08-21</td></tr>
-<tr><td><code>authfail:{ip}</code></td><td>15 min</td></tr>
-<tr><td><code>ratelimit:global:{project}:{window}</code></td><td>1 min window</td></tr>
-<tr><td><code>ratelimit:ip:{ip}:{window}</code></td><td>15 min window</td></tr>
+<tr><td><code>oauth:google:state:{state}</code></td><td>10 min, one-time</td></tr>
+<tr><td><code>authfail:{ip}</code></td><td>sorted set, sliding 15 min, max 10 entries; deleted on successful login</td></tr>
+<tr><td><code>ratelimit:global:{projectId}</code></td><td>sorted set, sliding 60s, limit 100</td></tr>
+<tr><td><code>ratelimit:ip:{ip}</code></td><td>sorted set, sliding 15 min, limit 10 (signup)</td></tr>
+<tr><td><code>ratelimit:email:{email}</code></td><td>sorted set, sliding 15 min, limit 10 (signup + login)</td></tr>
+<tr><td><code>ratelimit:ip:{route}:{ip}</code></td><td>sorted set; <code>google</code> 30/15 min, <code>status</code> 60/min</td></tr>
 <tr><td><code>prefs:{project}:{user}:{type}</code></td><td>5 min</td></tr>
-<tr><td><code>nfy:dedup:{project}:{idempotencyKey}</code></td><td>24 h</td></tr>
-<tr><td><code>notify:{userId}</code></td><td>pub/sub, no storage</td></tr>
+<tr><td><code>nfy:dedup:{project}:{idempotencyKey}</code></td><td>24 h (fast path only; the DB index is the guard)</td></tr>
+<tr><td><code>notify:{projectId}:{userId}</code></td><td>pub/sub, no storage (was <code>notify:{userId}</code>)</td></tr>
+<tr><td><code>room:{projectId}:{userId}</code></td><td>Socket.io room, not a Redis key (was <code>room:{userId}</code>)</td></tr>
+<tr><td>job ID <code>digest-{groupHash}-{windowIndex}</code></td><td>BullMQ <code>digest</code> queue, delayed to window end</td></tr>
 </table>
 </div>
 <div>
@@ -1214,12 +1469,27 @@ hmget 24      del 24             evalsha 28   (+ six others at 4 each)
 <tr><td><code>ApiKeyGuard</code></td><td>SDK-only routes</td></tr>
 <tr><td><code>SessionGuard</code></td><td>Auth + Projects (dashboard-only)</td></tr>
 <tr><td><code>ApiKeyOrSessionGuard</code></td><td>Notifications/Templates/Preferences/Analytics</td></tr>
+<tr><td><code>RateLimitGuard</code></td><td>project-scoped routes, 100/60s</td></tr>
+<tr><td><code>IpRateLimitGuard</code> + <code>EmailRateLimitGuard</code></td><td>signup</td></tr>
+<tr><td><code>AuthRateLimitGuard</code> + <code>EmailRateLimitGuard</code></td><td>login</td></tr>
+<tr><td><code>@RouteIpRateLimit</code></td><td><code>GET /v1/auth/google</code>, <code>GET /v1/status</code></td></tr>
+</table>
+<h4>Public endpoints, no auth</h4>
+<table>
+<tr><td><code>GET /health</code></td><td>liveness + build; no DB, no Redis — point pollers here</td></tr>
+<tr><td><code>GET /v1/status</code></td><td><code>SELECT 1</code> + Redis <code>PING</code> + build; for humans</td></tr>
+</table>
+<h4>Limits</h4>
+<table>
+<tr><td>Body, <code>/v1/notifications</code></td><td>100 KB → 413</td></tr>
+<tr><td>Body, everything else</td><td>1 MB</td></tr>
+<tr><td>Digest window</td><td><code>DIGEST_INTERVAL_SECONDS</code>, default 300</td></tr>
 </table>
 </div>
 </div>
 
 <footer>
-Assembled from a direct reading of the Notifyre source (apps/api, apps/dashboard, apps/widget, packages/sdk, packages/database, packages/types) — every claim above traces to an actual file and function, not a paraphrase of the architecture docs. Cross-reference <code>docs/decision-log.md</code> for the chronological "why did the plan change" narrative behind several of the choices explained here.
+Assembled from a direct reading of the Notifyre source (apps/api, apps/dashboard, apps/widget, packages/sdk, packages/mcp, packages/database, packages/types); last refreshed 2026-12-28 against <code>main</code> at <code>8a2e2cf</code> — every claim above traces to an actual file and function, not a paraphrase of the architecture docs. Cross-reference <code>docs/decision-log.md</code> for the chronological "why did the plan change" narrative behind several of the choices explained here.
 </footer>
 
 </div>
